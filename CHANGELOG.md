@@ -2,6 +2,18 @@
 
 All notable changes are documented here. The format is based on [Keep a Changelog][keep_a_changelog] and this project adheres to [Semantic Versioning][semantic_versioning].
 
+## [Unreleased](https://github.com/phalcon/phalcon/releases/tag/vx.x.x) (xxxx-xx-xx)
+
+### Changed
+
+### Added
+
+### Fixed
+
+- `Phalcon\Support\Helper\Str\Dynamic::__invoke()` failing when the text or a delimiter contains a `/` character. [#17831](https://github.com/phalcon/cphalcon/issues/17831)
+
+### Removed
+
 ## [6.0.0](https://github.com/phalcon/phalcon/releases/tag/v6.0.0) (2026-11-28)
 
 ### Changed

@@ -38,8 +38,8 @@ class Dynamic
             throw new SyntaxError($text);
         }
 
-        $left    = preg_quote($leftDelimiter);
-        $right   = preg_quote($rightDelimiter);
+        $left    = preg_quote($leftDelimiter, '/');
+        $right   = preg_quote($rightDelimiter, '/');
         $pattern = '/' . $left . '([^' . $left . $right . ']+)' . $right . '/';
         $matches = [];
 
@@ -51,7 +51,7 @@ class Dynamic
 
                 $words = explode($separator, $match[1]);
                 $word  = $words[array_rand($words)];
-                $sub   = preg_quote($match[0], $separator);
+                $sub   = preg_quote($match[0], '/');
                 $text  = (string) preg_replace(
                     '/' . $sub . '/',
                     $word,
