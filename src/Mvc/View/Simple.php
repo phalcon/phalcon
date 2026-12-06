@@ -183,6 +183,7 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
             $scopes = $this->newScope(false === $this->engines ? [] : $this->engines);
         } else {
             $mergedParams = $params;
+            $scopes       = [];
         }
 
         /**
