@@ -55,10 +55,12 @@ class CloneResult
         $instance = clone $base;
 
         /**
-         * Declared private properties must be written via reflection during
-         * hydration - see Hydration\GetPrivateProperties
+         * Declared private and protected properties must be written via
+         * reflection during hydration - see Hydration\GetPrivateProperties
+         * and Hydration\GetProtectedProperties
          */
-        $privateProperties = GetPrivateProperties::getPrivateProperties(get_class($instance));
+        $privateProperties   = GetPrivateProperties::getPrivateProperties(get_class($instance));
+        $protectedProperties = GetProtectedProperties::getProtectedProperties(get_class($instance));
 
         /**
          * Mark the object as persistent
@@ -72,6 +74,8 @@ class CloneResult
 
             if (isset($privateProperties[$key])) {
                 $privateProperties[$key]->setValue($instance, $value);
+            } elseif (isset($protectedProperties[$key])) {
+                $protectedProperties[$key]->setValue($instance, $value);
             } else {
                 self::weakWrite($instance, $key, $value);
             }
