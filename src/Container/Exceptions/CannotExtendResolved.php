@@ -37,8 +37,6 @@ class CannotExtendResolved extends Exception
 {
     /**
      * Cannot extend a resolved service
-     *
-     * @return static
      */
     public function __construct(string $name)
     {

@@ -37,8 +37,6 @@ class FrozenDefinition extends Exception
 {
     /**
      * Definition is frozen
-     *
-     * @return static
      */
     public function __construct(string $name)
     {

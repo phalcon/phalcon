@@ -37,8 +37,6 @@ class CircularAliasFound extends Exception
 {
     /**
      * Circular Alias found
-     *
-     * @return static
      */
     public function __construct(string $name)
     {

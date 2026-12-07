@@ -52,7 +52,6 @@ use Phalcon\Container\Resolver\Resolver;
 use Phalcon\Contracts\Container\ContainerTypes;
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Contracts\Container\Service\Enumerable;
-use Phalcon\Di\InjectionAwareInterface;
 use ReflectionException;
 
 use function array_key_exists;

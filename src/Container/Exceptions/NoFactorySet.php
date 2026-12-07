@@ -37,8 +37,6 @@ class NoFactorySet extends Exception
 {
     /**
      * No factory for service
-     *
-     * @return static
      */
     public function __construct(string $name)
     {

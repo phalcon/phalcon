@@ -22,7 +22,6 @@ use Phalcon\Auth\Adapter\Memory;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Guard\Config\SessionGuardConfig;
 use Phalcon\Auth\Guard\Session;
-use Phalcon\Contracts\Auth\Guard\Guard;
 use Phalcon\Encryption\Security;
 use Phalcon\Events\Manager as EventsManager;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;

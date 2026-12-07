@@ -37,8 +37,6 @@ class InvalidExtender extends Exception
 {
     /**
      * Invalid extender (not callable)
-     *
-     * @return static
      */
     public function __construct(string $service, string $key)
     {

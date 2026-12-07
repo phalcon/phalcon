@@ -16,7 +16,6 @@ namespace Phalcon\Filter\Validation\Validator;
 use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidator;
-use Phalcon\Messages\Message;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function filter_var;
