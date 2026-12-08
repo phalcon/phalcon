@@ -37,6 +37,31 @@ final class FromRequestTest extends AbstractUnitTestCase
     }
 
     /**
+     * Unit Tests Phalcon\ADR\Input\Input :: fromRequest() - a JSON body that
+     * is not an object or an array is ignored
+     *
+     * @issue https://github.com/phalcon/phalcon/issues/930
+     */
+    public function testAdrInputInputFromRequestJsonScalarIsIgnored(): void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/json';
+
+        $request = new class () extends Request {
+            public function getRawBody(): string
+            {
+                return 'null';
+            }
+        };
+        $request->getAttributes()->set('id', 42);
+
+        $input = Input::fromRequest($request);
+
+        $this->assertSame(['id' => 42], $input->toArray());
+
+        unset($_SERVER['CONTENT_TYPE']);
+    }
+
+    /**
      * Unit Tests Phalcon\ADR\Input\Input :: fromRequest() merges route attributes
      */
     public function testAdrInputInputFromRequestMergesAttributes(): void

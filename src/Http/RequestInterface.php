@@ -15,7 +15,6 @@ namespace Phalcon\Http;
 
 use Phalcon\Contracts\Http\HttpTypes;
 use Phalcon\Http\Request\FileInterface;
-use stdClass;
 
 /**
  * Interface for Phalcon\Http\Request
@@ -177,10 +176,8 @@ interface RequestInterface
 
     /**
      * Return the decoded JSON HTTP raw request body
-     *
-     * @phpstan-return array<array-key, mixed>|bool|stdClass
      */
-    public function getJsonRawBody(bool $associative = false): array | bool | stdClass;
+    public function getJsonRawBody(bool $associative = false): mixed;
 
     /**
      * Return the languages array and their quality accepted by the

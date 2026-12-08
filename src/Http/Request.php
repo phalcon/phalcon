@@ -32,7 +32,6 @@ use Phalcon\Http\Request\FileInterface;
 use Phalcon\Support\Helper\Json\Decode;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
-use stdClass;
 
 use function array_key_exists;
 use function array_merge;
@@ -660,10 +659,8 @@ class Request extends AbstractInjectionAware implements RequestInterface, Reques
 
     /**
      * Gets decoded JSON HTTP raw request body
-     *
-     * @phpstan-return array<array-key, mixed>|bool|stdClass
      */
-    public function getJsonRawBody(bool $associative = false): array | bool | stdClass
+    public function getJsonRawBody(bool $associative = false): mixed
     {
         $rawBody = $this->getRawBody();
 
@@ -671,10 +668,7 @@ class Request extends AbstractInjectionAware implements RequestInterface, Reques
             $rawBody = '{}';
         }
 
-        /** @var array<array-key, mixed>|bool|stdClass $decoded */
-        $decoded = (new Decode())->__invoke($rawBody, $associative);
-
-        return $decoded;
+        return (new Decode())->__invoke($rawBody, $associative);
     }
 
     /**

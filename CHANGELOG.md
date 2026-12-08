@@ -11,10 +11,15 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 ### Fixed
 
 - Unused imports and docblock errors reported by static analysis. [#928](https://github.com/phalcon/phalcon/issues/928)
+- `Phalcon\Http\Request::getJsonRawBody()` throwing a `TypeError` when the body is a JSON scalar or `null`. [#930](https://github.com/phalcon/phalcon/issues/930)
 - `Phalcon\Mvc\Model::cloneResult()` failing for protected properties. [#17834](https://github.com/phalcon/cphalcon/issues/17834)
 - `Phalcon\Support\Helper\Str\Dynamic::__invoke()` failing when the text or a delimiter contains a `/` character. [#17831](https://github.com/phalcon/cphalcon/issues/17831)
 
 ### Removed
+
+### Upgrade Notes
+
+- `Phalcon\Http\Request::getJsonRawBody()` and `Phalcon\Http\RequestInterface::getJsonRawBody()` now declare the return type `mixed`. Before, they declared `array | bool | stdClass`. For a JSON body that is a scalar or `null`, the method now returns the decoded value (`null`, `int`, `float` or `string`). Before, it threw a `TypeError`. A class that implements `RequestInterface` or extends `Request` with the old return type still works. Check the type of the returned value before you use it as an array or an object. [#930](https://github.com/phalcon/phalcon/issues/930)
 
 ## [6.0.0](https://github.com/phalcon/phalcon/releases/tag/v6.0.0) (2026-11-28)
 
