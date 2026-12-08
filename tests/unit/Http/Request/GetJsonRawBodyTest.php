@@ -15,12 +15,27 @@ namespace Phalcon\Tests\Unit\Http\Request;
 
 use Phalcon\Tests\Support\Page\Http;
 use Phalcon\Tests\Unit\Http\Helper\AbstractHttpBase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 use function file_put_contents;
 use function json_encode;
 
 final class GetJsonRawBodyTest extends AbstractHttpBase
 {
+    /**
+     * @return array<string, array{0: string, 1: mixed}>
+     */
+    public static function getScalarExamples(): array
+    {
+        return [
+            'null'         => ['null', null],
+            'int'          => ['123', 123],
+            'float'        => ['1.5', 1.5],
+            'string'       => ['"text"', 'text'],
+            'empty string' => ['""', ''],
+        ];
+    }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2020-03-17
@@ -57,5 +72,27 @@ final class GetJsonRawBodyTest extends AbstractHttpBase
         $request = $this->getRequestObject();
         $actual  = $request->getRawBody();
         $this->assertEmpty($actual);
+    }
+
+    /**
+     * @issue  https://github.com/phalcon/phalcon/issues/930
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-07
+     */
+    #[DataProvider('getScalarExamples')]
+    public function testHttpRequestGetJsonRawBodyScalar(
+        string $input,
+        mixed $expected
+    ): void {
+        $this->registerStream();
+
+        file_put_contents(Http::STREAM, $input);
+
+        $request = $this->getRequestObject();
+
+        $actual = $request->getJsonRawBody(true);
+        $this->assertSame($expected, $actual);
+
+        $this->unregisterStream();
     }
 }

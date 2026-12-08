@@ -96,4 +96,26 @@ final class GetPatchTest extends AbstractHttpBase
 
         $this->unregisterStream();
     }
+
+    /**
+     * @issue  https://github.com/phalcon/phalcon/issues/930
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-07
+     */
+    public function testHttpRequestGetPatchJsonScalar(): void
+    {
+        $this->registerStream();
+
+        file_put_contents(Http::STREAM, 'null');
+
+        $_SERVER['REQUEST_METHOD'] = Http::METHOD_PATCH;
+        $_SERVER['CONTENT_TYPE']   = Http::CONTENT_TYPE_JSON;
+
+        $request = $this->getRequestObject();
+
+        $actual = $request->getPatch();
+        $this->assertSame([], $actual);
+
+        $this->unregisterStream();
+    }
 }
