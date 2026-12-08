@@ -11,6 +11,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 ### Fixed
 
 - Unused imports and docblock errors reported by static analysis. [#928](https://github.com/phalcon/phalcon/issues/928)
+- `Phalcon\Http\Request::getJsonRawBody()` throwing a `TypeError` when the body is a JSON scalar or `null`. [#930](https://github.com/phalcon/phalcon/issues/930)
 - `Phalcon\Mvc\Model::cloneResult()` failing for protected properties. [#17834](https://github.com/phalcon/cphalcon/issues/17834)
 - `Phalcon\Support\Helper\Str\Dynamic::__invoke()` failing when the text or a delimiter contains a `/` character. [#17831](https://github.com/phalcon/cphalcon/issues/17831)
 
