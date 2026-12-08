@@ -17,6 +17,10 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Removed
 
+### Upgrade Notes
+
+- `Phalcon\Http\Request::getJsonRawBody()` and `Phalcon\Http\RequestInterface::getJsonRawBody()` now declare the return type `mixed`. Before, they declared `array | bool | stdClass`. For a JSON body that is a scalar or `null`, the method now returns the decoded value (`null`, `int`, `float` or `string`). Before, it threw a `TypeError`. A class that implements `RequestInterface` or extends `Request` with the old return type still works. Check the type of the returned value before you use it as an array or an object. [#930](https://github.com/phalcon/phalcon/issues/930)
+
 ## [6.0.0](https://github.com/phalcon/phalcon/releases/tag/v6.0.0) (2026-11-28)
 
 ### Changed
