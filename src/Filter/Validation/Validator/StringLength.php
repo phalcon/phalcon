@@ -17,7 +17,6 @@ use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation\AbstractValidatorComposite;
 use Phalcon\Filter\Validation\Validator\StringLength\Max;
 use Phalcon\Filter\Validation\Validator\StringLength\Min;
-use Phalcon\Messages\Message;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**

@@ -18,7 +18,6 @@ use Phalcon\Acl\RoleAwareInterface;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Exceptions\DoesNotImplement;
 use Phalcon\Auth\Exceptions\MissingHandlerContext;
-use Phalcon\Contracts\Auth\Access\Access;
 use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\Guard\Guard;
 

@@ -47,7 +47,7 @@ class Headers implements HeadersInterface, IteratorAggregate
     {
         /**
          * We need to use array_key_exists() here because raw headers have
-         * a value of `null
+         * a value of `null`
          */
         return array_key_exists(
             $name,

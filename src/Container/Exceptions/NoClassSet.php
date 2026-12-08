@@ -37,8 +37,6 @@ class NoClassSet extends Exception
 {
     /**
      * No set for service
-     *
-     * @return static
      */
     public function __construct(string $name)
     {

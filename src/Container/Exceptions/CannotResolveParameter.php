@@ -37,8 +37,6 @@ class CannotResolveParameter extends Exception
 {
     /**
      * Cannot resolve a parameter
-     *
-     * @return static
      */
     public function __construct(string $param, string $className)
     {

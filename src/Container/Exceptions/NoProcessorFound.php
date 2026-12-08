@@ -37,8 +37,6 @@ class NoProcessorFound extends Exception
 {
     /**
      * No processor found
-     *
-     * @return static
      */
     public function __construct()
     {

@@ -16,7 +16,6 @@ namespace Phalcon\Filter\Validation\Validator\File\Resolution;
 use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\Validator\File\AbstractFile;
-use Phalcon\Messages\Message;
 
 use function is_array;
 

@@ -37,8 +37,6 @@ class ServiceNotFound extends Exception
 {
     /**
      * Service not found
-     *
-     * @return static
      */
     public function __construct(string $name)
     {

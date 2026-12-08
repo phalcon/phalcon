@@ -15,7 +15,6 @@ namespace Phalcon\Filter\Validation\Validator\StringLength;
 
 use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
-use Phalcon\Messages\Message;
 
 use function is_array;
 

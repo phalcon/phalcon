@@ -337,7 +337,7 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
     /**
      * Sets the cookie's sign key.
      *
-     * The `$signKey' MUST be at least 32 characters long
+     * The `$signKey` MUST be at least 32 characters long
      * and generated using a cryptographically secure pseudo random generator.
      *
      * Use NULL to disable cookie signing.

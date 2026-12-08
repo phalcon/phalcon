@@ -37,8 +37,6 @@ class ServiceNotRegistered extends Exception
 {
     /**
      * Service not registered
-     *
-     * @return static
      */
     public function __construct(string $name)
     {
