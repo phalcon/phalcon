@@ -42,6 +42,9 @@
     "allow-plugins": {
       "infection/extension-installer": true,
       "dealerdirect/phpcodesniffer-composer-installer": true
+    },
+    "platform": {
+      "php": "8.1.99"
     }
   },
   "autoload": {
