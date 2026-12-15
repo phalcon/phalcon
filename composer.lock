@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "77669b947c11f63515fb3b4f5ffb8d59",
+    "content-hash": "528535dc513cd1648f8cae045a16ae0a",
     "packages": [
         {
             "name": "matthiasmullie/minify",
@@ -1736,16 +1736,16 @@
         },
         {
             "name": "phalcon/quill",
-            "version": "v0.5.0",
+            "version": "v0.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phalcon/quill.git",
-                "reference": "75a9ecb08726fdb3b33e0b28798bcaa4691221fb"
+                "reference": "566ddb8dd2bd29cc1fa36819bdd0c77abde0f115"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phalcon/quill/zipball/75a9ecb08726fdb3b33e0b28798bcaa4691221fb",
-                "reference": "75a9ecb08726fdb3b33e0b28798bcaa4691221fb",
+                "url": "https://api.github.com/repos/phalcon/quill/zipball/566ddb8dd2bd29cc1fa36819bdd0c77abde0f115",
+                "reference": "566ddb8dd2bd29cc1fa36819bdd0c77abde0f115",
                 "shasum": ""
             },
             "require": {
@@ -1756,6 +1756,7 @@
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.95",
+                "phalcon/code-quality": "^1.0",
                 "phalcon/talon": "^1.0.0",
                 "phalcon/zephir": "dev-development",
                 "phpstan/phpstan": "^2",
@@ -1788,7 +1789,7 @@
             ],
             "support": {
                 "issues": "https://github.com/phalcon/quill/issues",
-                "source": "https://github.com/phalcon/quill/tree/v0.5.0"
+                "source": "https://github.com/phalcon/quill/tree/v0.6.0"
             },
             "funding": [
                 {
@@ -1800,8 +1801,8 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2026-09-02T01:58:49+00:00",
-            "published-time": "2026-09-02T01:59:59+00:00"
+            "time": "2026-11-26T02:46:00+00:00",
+            "published-time": "2026-11-26T02:46:33+00:00"
         },
         {
             "name": "phalcon/talon",
