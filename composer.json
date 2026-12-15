@@ -26,7 +26,7 @@
     "pds/skeleton": "^1.0",
     "phalcon/annotations": "^1.0",
     "phalcon/quill": "^0.5.0",
-    "phalcon/talon": "^1.0.0",
+    "phalcon/talon": "^2.0.0",
     "phalcon/code-quality": "^1.0",
     "phpbench/phpbench": "^1.4",
     "phpstan/phpstan": "^2.2",
