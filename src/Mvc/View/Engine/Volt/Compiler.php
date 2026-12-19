@@ -67,10 +67,12 @@ use function ord;
 use function preg_replace;
 use function preg_replace_callback;
 use function realpath;
+use function rename;
 use function serialize;
 use function sprintf;
 use function strlen;
 use function trigger_error;
+use function uniqid;
 use function unserialize;
 
 /**
@@ -778,8 +780,19 @@ class Compiler implements InjectionAwareInterface
         /**
          * Always use file_put_contents to write files instead of write the file
          * directly, this respect the open_basedir directive
+         *
+         * Write to a temporary file, then move it into place with one
+         * rename(). Other processes then never read a partial file.
          */
-        if ($this->phpFilePutContents($compiledPath, $finalCompilation) === false) {
+        $tmpPath = $compiledPath . '.tmp.' . uniqid('', true);
+
+        if ($this->phpFilePutContents($tmpPath, $finalCompilation) === false) {
+            throw new VoltDirectoryNotWritable();
+        }
+
+        if (!rename($tmpPath, $compiledPath)) {
+            $this->phpUnlink($tmpPath);
+
             throw new VoltDirectoryNotWritable();
         }
 
