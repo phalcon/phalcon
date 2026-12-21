@@ -380,7 +380,7 @@ class Sqlite extends PdoAdapter
                 $rawDefault = $field[4] ?? '';
 
                 if (
-                    !empty($rawDefault) &&
+                    '' !== $rawDefault &&
                     0 !== strcasecmp($rawDefault, "null")
                 ) {
                     $definition["default"] = preg_replace(
