@@ -142,6 +142,17 @@ class Annotation
         $type  = $expr["type"];
 
         switch ($type) {
+            /**
+             * The attributes reader gives a value that PHP resolved. Give it
+             * back without a change, because there is no tree to walk. This
+             * case must be the first one: PHP checks the case labels in
+             * order, and the labels below use the docblock parser
+             * (phalcon/annotations), which is optional.
+             */
+            case self::T_RESOLVED:
+                $value = $expr["value"];
+                break;
+
             case Opcode::INTEGER->value:
             case Opcode::DOUBLE->value:
             case Opcode::STRING->value:
@@ -159,14 +170,6 @@ class Annotation
 
             case Opcode::TRUE->value:
                 $value = true;
-                break;
-
-                /**
-                 * The attributes reader gives a value that PHP resolved. Give it
-                 * back without a change, because there is no tree to walk.
-                 */
-            case self::T_RESOLVED:
-                $value = $expr["value"];
                 break;
 
             case Opcode::ARRAY->value:

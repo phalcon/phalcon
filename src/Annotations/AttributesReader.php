@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Annotations;
 
-use Phalcon\Annotations\Docblock\Scanner\Opcode;
 use Phalcon\Contracts\Annotations\AnnotationsTypes;
 use ReflectionAttribute;
 use ReflectionClass;
@@ -48,6 +47,13 @@ class AttributesReader implements ReaderInterface
      * place of a Phalcon one.
      */
     public const PHALCON_NAMESPACE = "Phalcon\\Annotations\\";
+
+    /**
+     * Type of an annotation node (PHANNOT_T_ANNOTATION). It has the same
+     * value as the type that the docblock parser gives, so that the parser
+     * package (phalcon/annotations) is not necessary to read attributes.
+     */
+    private const T_ANNOTATION = 300;
 
     /**
      * Reads attributes from the class, its constants, properties and methods
@@ -212,7 +218,7 @@ class AttributesReader implements ReaderInterface
              * whichever reader filled it.
              */
             $node = [
-                "type" => Opcode::ANNOTATION->value,
+                "type" => self::T_ANNOTATION,
                 "name" => $name,
                 "file" => $file,
                 "line" => $line,

@@ -148,4 +148,37 @@ final class ParseTest extends AbstractUnitTestCase
         $this->assertSame(1, $parsing['properties']['name'][0]['line']);
         $this->assertGreaterThan(1, $parsing['methods']['indexAction'][0]['line']);
     }
+
+    /**
+     * An internal class and its methods have no file. The built-in Attribute
+     * class has the attribute #[Attribute(Attribute::TARGET_CLASS)] in all
+     * the supported PHP versions, and its constructor has no attribute.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-21
+     */
+    public function testParseSetsTheFileOfAnInternalClassToEvalCode(): void
+    {
+        $reader   = new AttributesReader();
+        $expected = [
+            'class' => [
+                [
+                    'type'      => 300,
+                    'name'      => 'Attribute',
+                    'file'      => 'eval code',
+                    'line'      => 0,
+                    'arguments' => [
+                        [
+                            'expr' => [
+                                'type'  => Annotation::T_RESOLVED,
+                                'value' => 1,
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        ];
+
+        $this->assertSame($expected, $reader->parse('Attribute'));
+    }
 }
