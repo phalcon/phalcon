@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model;
 
+use Phalcon\Annotations\Exceptions\InvalidSourceTable;
+use Phalcon\Annotations\Models\MetaData\Source;
 use Phalcon\Contracts\Mvc\Model\Relation\CacheKeyProvider;
 use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Adapter\AdapterInterface;
@@ -1320,21 +1322,16 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     }
 
     /**
-     * Returns the mapped source for a model
+     * Returns the mapped source for a model. An explicit source takes
+     * precedence over a class-level Source attribute when AttributesReader
+     * is configured, followed by the uncamelized class name.
      */
     public function getModelSource(ModelInterface $model): string
     {
         $entityName = mb_strtolower(get_class($model));
-        $modelArray = explode("\\", get_class($model));
-
-        // Extract the real class name from the namespaced class
-        $modelName = array_pop($modelArray);
 
         if (!isset($this->sources[$entityName])) {
-            $this->setModelSource(
-                $model,
-                $this->toUncamelize($modelName)
-            );
+            $this->setModelSource($model, $this->getDefaultModelSource($model));
         }
 
         return $this->prefix . $this->sources[$entityName];
@@ -2326,6 +2323,42 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         $collectionEntries = $this->$collection;
 
         return isset($collectionEntries[$keyRelation]);
+    }
+
+    /**
+     * Resolves an unset source. Reading attributes is opt-in so the default
+     * docblock reader never parses a model just to determine its table name.
+     *
+     * @throws Exception
+     */
+    private function getDefaultModelSource(ModelInterface $model): string
+    {
+        $modelArray = explode("\\", get_class($model));
+
+        // Extract the real class name from the namespaced class
+        $modelName = array_pop($modelArray);
+        $source    = $this->toUncamelize($modelName);
+
+        if (
+            $this->container === null ||
+            !$this->container->has("annotations")
+        ) {
+            return $source;
+        }
+
+        $annotations = $this->container->getShared("annotations");
+
+        try {
+            $table = Source::getTableFromAdapter($annotations, get_class($model));
+        } catch (InvalidSourceTable $exception) {
+            throw new Exception($exception->getMessage(), 0, $exception);
+        }
+
+        if ($table !== null) {
+            return $table;
+        }
+
+        return $source;
     }
 
     /**
