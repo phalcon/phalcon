@@ -5367,28 +5367,12 @@ abstract class Model extends AbstractInjectionAware implements
 
         if ($useDynamicUpdate && is_array($snapshot)) {
             foreach ($nonPrimary as $field) {
-                $changed = false;
-                if (is_array($columnMap)) {
-                    if (
-                        !isset($columnMap[$field]) &&
-                        !Settings::get("orm.ignore_unknown_columns")
-                    ) {
-                        throw new ColumnNotInTableMap($field, get_class($this));
-                    }
+                $updateColumn = $this->getUpdateColumn($field, $columnMap, $automaticAttributes, $bindDataTypes);
 
-                    $attributeField = $columnMap[$field];
-                } else {
-                    $attributeField = $field;
-                }
-                if (!array_key_exists($attributeField, $automaticAttributes)) {
-                    /**
-                     * Check a bind type for field to update
-                     */
-                    if (!isset($bindDataTypes[$field])) {
-                        throw new BindTypeNotDefined($field, get_class($this));
-                    }
+                if ($updateColumn !== null) {
+                    [$attributeField, $bindType] = $updateColumn;
 
-                    $bindType = $bindDataTypes[$field];
+                    $changed = false;
 
                     /**
                      * Get the field's value
@@ -5498,31 +5482,10 @@ abstract class Model extends AbstractInjectionAware implements
              * in primary key attributes are ignored
              */
             foreach ($nonPrimary as $field) {
-                /**
-                 * Check if the model has a column map
-                 */
-                if (is_array($columnMap)) {
-                    if (
-                        !isset($columnMap[$field]) &&
-                        !Settings::get("orm.ignore_unknown_columns")
-                    ) {
-                        throw new ColumnNotInTableMap($field, get_class($this));
-                    }
+                $updateColumn = $this->getUpdateColumn($field, $columnMap, $automaticAttributes, $bindDataTypes);
 
-                    $attributeField = $columnMap[$field];
-                } else {
-                    $attributeField = $field;
-                }
-
-                if (!array_key_exists($attributeField, $automaticAttributes)) {
-                    /**
-                     * Check a bind type for field to update
-                     */
-                    if (!isset($bindDataTypes[$field])) {
-                        throw new BindTypeNotDefined($field, get_class($this));
-                    }
-
-                    $bindType = $bindDataTypes[$field];
+                if ($updateColumn !== null) {
+                    [$attributeField, $bindType] = $updateColumn;
 
                     /**
                      * Get the field's value
@@ -7299,5 +7262,51 @@ abstract class Model extends AbstractInjectionAware implements
 
         // If there is a message, it returns false otherwise true
         return !count($messages);
+    }
+
+    /**
+     * Returns the attribute name and the bind type of a column to update.
+     * Returns null when the column is an automatic attribute.
+     *
+     * @param array<string, string>|null $columnMap
+     * @param array<string, mixed>       $automaticAttributes
+     * @param array<string, mixed>       $bindDataTypes
+     *
+     * @return array{0: string, 1: mixed}|null
+     */
+    private function getUpdateColumn(
+        string $field,
+        ?array $columnMap,
+        array $automaticAttributes,
+        array $bindDataTypes
+    ): ?array {
+        /**
+         * Check if the model has a column map
+         */
+        if (is_array($columnMap)) {
+            if (
+                !isset($columnMap[$field]) &&
+                !Settings::get("orm.ignore_unknown_columns")
+            ) {
+                throw new ColumnNotInTableMap($field, get_class($this));
+            }
+
+            $attributeField = $columnMap[$field];
+        } else {
+            $attributeField = $field;
+        }
+
+        if (array_key_exists($attributeField, $automaticAttributes)) {
+            return null;
+        }
+
+        /**
+         * Check a bind type for field to update
+         */
+        if (!isset($bindDataTypes[$field])) {
+            throw new BindTypeNotDefined($field, get_class($this));
+        }
+
+        return [$attributeField, $bindDataTypes[$field]];
     }
 }
