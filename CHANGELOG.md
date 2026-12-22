@@ -10,10 +10,11 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Mvc\Model` throwing an `Error` for typed properties that were never set in `save()`, `delete()` and `getChangedFields()`. [#939](https://github.com/phalcon/phalcon/issues/939)
 - `Phalcon\Annotations\AttributesReader` requiring the `phalcon/annotations` package to read PHP attributes. [#938](https://github.com/phalcon/phalcon/issues/938)
 - `Phalcon\Mvc\Model\Manager::getModelSource()` ignoring `Source` attributes when `AttributesReader` is configured. [#937](https://github.com/phalcon/phalcon/issues/937)
 - Unused imports and docblock errors reported by static analysis. [#928](https://github.com/phalcon/phalcon/issues/928)
-- `Phalcon\Db\Adapter\Pdo\Sqlite::describeColumns()` dropping a column default of `0`, which made `Phalcon\Mvc\Model::create()` reject a valid insert. [#939](https://github.com/phalcon/phalcon/issues/939)
+- `Phalcon\Db\Adapter\Pdo\Sqlite::describeColumns()` dropping a column default of `0`. [#939](https://github.com/phalcon/phalcon/issues/939)
 - `Phalcon\Http\Request::getJsonRawBody()` throwing a `TypeError` when the body is a JSON scalar or `null`. [#930](https://github.com/phalcon/phalcon/issues/930)
 - `Phalcon\Mvc\View\Engine\Volt\Compiler::compileFile()` writing partial compiled files when several processes compile at the same time. [#17839](https://github.com/phalcon/cphalcon/issues/17839)
 - `Phalcon\Mvc\Model::cloneResult()` failing for protected properties. [#17834](https://github.com/phalcon/cphalcon/issues/17834)

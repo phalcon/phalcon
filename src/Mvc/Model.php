@@ -2586,7 +2586,7 @@ abstract class Model extends AbstractInjectionAware implements
              * If the attribute is currently set in the object add it to the
              * conditions
              */
-            if (!property_exists($this, $attributeField)) {
+            if (!array_key_exists($attributeField, get_object_vars($this))) {
                 throw new PrimaryKeyAttributeNotSet($attributeField, get_class($this));
             }
 
@@ -3031,13 +3031,21 @@ abstract class Model extends AbstractInjectionAware implements
          * Check every attribute in the model
          */
         $changed = [];
+
+        /**
+         * As the Zephir `fetch value, this->{name}`: a property is set when it
+         * has a value, null included. A typed property that was never set is
+         * not in this list.
+         */
+        $properties = get_object_vars($this);
+
         foreach ($allAttributes as $name => $item) {
             /**
              * If some attribute is not present in the snapshot, we assume the
-             * record as changed. array_key_exists() / property_exists() are
-             * used so a snapshot or model property that legitimately holds
-             * `null` (e.g. a nullable DB column loaded from a fresh row) is
-             * not mistaken for absent. [#17042]
+             * record as changed. array_key_exists() is used so a snapshot or
+             * model property that legitimately holds `null` (e.g. a nullable
+             * DB column loaded from a fresh row) is not mistaken for absent.
+             * [#17042]
              */
             if (!array_key_exists($name, $snapshot)) {
                 $changed[] = $name;
@@ -3050,7 +3058,7 @@ abstract class Model extends AbstractInjectionAware implements
              * record as changed. cphalcon cannot read a property with a
              * numeric name, thus that attribute is also changed.
              */
-            if (!is_string($name) || !property_exists($this, $name)) {
+            if (!is_string($name) || !array_key_exists($name, $properties)) {
                 $changed[] = $name;
 
                 continue;
@@ -5006,6 +5014,13 @@ abstract class Model extends AbstractInjectionAware implements
         }
 
         /**
+         * As the Zephir `fetch value, this->{field}`: a property is set when
+         * it has a value, null included. A typed property that was never set
+         * is not in this list.
+         */
+        $properties = get_object_vars($this);
+
+        /**
          * All fields in the model makes part or the INSERT
          */
         foreach ($attributes as $field) {
@@ -5045,7 +5060,7 @@ abstract class Model extends AbstractInjectionAware implements
                     $values[]                  = $rawValue;
                     $bindTypes[]               = $bindType;
                     $snapshot[$attributeField] = $rawValue;
-                } elseif (is_string($attributeField) && property_exists($this, $attributeField)) {
+                } elseif (is_string($attributeField) && array_key_exists($attributeField, $properties)) {
                     $value = $this->$attributeField;
                     if ($value === null && array_key_exists($field, $defaultValues)) {
                         $snapshot[$attributeField]           = $defaultValues[$field];
@@ -5129,7 +5144,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * Check if the developer set an explicit value for the column
              */
-            if (property_exists($this, $attributeField)) {
+            if (array_key_exists($attributeField, $properties)) {
                 $value = $this->$attributeField;
                 if ($value === null || $value === "") {
                     if ($useExplicitIdentity) {
@@ -5343,30 +5358,21 @@ abstract class Model extends AbstractInjectionAware implements
             $columnMap = $metaData->getColumnMap($this);
         }
 
+        /**
+         * As the Zephir `fetch value, this->{field}`: a property is set when
+         * it has a value, null included. A typed property that was never set
+         * is not in this list, so its column is not updated.
+         */
+        $properties = get_object_vars($this);
+
         if ($useDynamicUpdate && is_array($snapshot)) {
             foreach ($nonPrimary as $field) {
-                $changed = false;
-                if (is_array($columnMap)) {
-                    if (
-                        !isset($columnMap[$field]) &&
-                        !Settings::get("orm.ignore_unknown_columns")
-                    ) {
-                        throw new ColumnNotInTableMap($field, get_class($this));
-                    }
+                $updateColumn = $this->getUpdateColumn($field, $columnMap, $automaticAttributes, $bindDataTypes);
 
-                    $attributeField = $columnMap[$field];
-                } else {
-                    $attributeField = $field;
-                }
-                if (!array_key_exists($attributeField, $automaticAttributes)) {
-                    /**
-                     * Check a bind type for field to update
-                     */
-                    if (!isset($bindDataTypes[$field])) {
-                        throw new BindTypeNotDefined($field, get_class($this));
-                    }
+                if ($updateColumn !== null) {
+                    [$attributeField, $bindType] = $updateColumn;
 
-                    $bindType = $bindDataTypes[$field];
+                    $changed = false;
 
                     /**
                      * Get the field's value
@@ -5378,7 +5384,7 @@ abstract class Model extends AbstractInjectionAware implements
                         $values[]                     = $rawValue;
                         $bindTypes[]                  = $bindType;
                         $newSnapshot[$attributeField] = $rawValue;
-                    } elseif (is_string($attributeField) && property_exists($this, $attributeField)) {
+                    } elseif (is_string($attributeField) && array_key_exists($attributeField, $properties)) {
                         $value = $this->$attributeField;
                         /**
                          * If the field is not part of the snapshot we add them as changed
@@ -5476,31 +5482,10 @@ abstract class Model extends AbstractInjectionAware implements
              * in primary key attributes are ignored
              */
             foreach ($nonPrimary as $field) {
-                /**
-                 * Check if the model has a column map
-                 */
-                if (is_array($columnMap)) {
-                    if (
-                        !isset($columnMap[$field]) &&
-                        !Settings::get("orm.ignore_unknown_columns")
-                    ) {
-                        throw new ColumnNotInTableMap($field, get_class($this));
-                    }
+                $updateColumn = $this->getUpdateColumn($field, $columnMap, $automaticAttributes, $bindDataTypes);
 
-                    $attributeField = $columnMap[$field];
-                } else {
-                    $attributeField = $field;
-                }
-
-                if (!array_key_exists($attributeField, $automaticAttributes)) {
-                    /**
-                     * Check a bind type for field to update
-                     */
-                    if (!isset($bindDataTypes[$field])) {
-                        throw new BindTypeNotDefined($field, get_class($this));
-                    }
-
-                    $bindType = $bindDataTypes[$field];
+                if ($updateColumn !== null) {
+                    [$attributeField, $bindType] = $updateColumn;
 
                     /**
                      * Get the field's value
@@ -5512,7 +5497,7 @@ abstract class Model extends AbstractInjectionAware implements
                         $values[]                     = $rawValue;
                         $bindTypes[]                  = $bindType;
                         $newSnapshot[$attributeField] = $rawValue;
-                    } elseif (is_string($attributeField) && property_exists($this, $attributeField)) {
+                    } elseif (is_string($attributeField) && array_key_exists($attributeField, $properties)) {
                         $value = $this->$attributeField;
 
                         /**
@@ -7277,5 +7262,51 @@ abstract class Model extends AbstractInjectionAware implements
 
         // If there is a message, it returns false otherwise true
         return !count($messages);
+    }
+
+    /**
+     * Returns the attribute name and the bind type of a column to update.
+     * Returns null when the column is an automatic attribute.
+     *
+     * @param array<string, string>|null $columnMap
+     * @param array<string, mixed>       $automaticAttributes
+     * @param array<string, mixed>       $bindDataTypes
+     *
+     * @return array{0: string, 1: mixed}|null
+     */
+    private function getUpdateColumn(
+        string $field,
+        ?array $columnMap,
+        array $automaticAttributes,
+        array $bindDataTypes
+    ): ?array {
+        /**
+         * Check if the model has a column map
+         */
+        if (is_array($columnMap)) {
+            if (
+                !isset($columnMap[$field]) &&
+                !Settings::get("orm.ignore_unknown_columns")
+            ) {
+                throw new ColumnNotInTableMap($field, get_class($this));
+            }
+
+            $attributeField = $columnMap[$field];
+        } else {
+            $attributeField = $field;
+        }
+
+        if (array_key_exists($attributeField, $automaticAttributes)) {
+            return null;
+        }
+
+        /**
+         * Check a bind type for field to update
+         */
+        if (!isset($bindDataTypes[$field])) {
+            throw new BindTypeNotDefined($field, get_class($this));
+        }
+
+        return [$attributeField, $bindDataTypes[$field]];
     }
 }
