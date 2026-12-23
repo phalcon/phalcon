@@ -12,6 +12,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Filter\Validation` checking `allowEmpty` only on the first field of a combined fields validator. [#17832](https://github.com/phalcon/cphalcon/issues/17832)
 - `Phalcon\Support\Helper\Arr\Order::__invoke()` removing the items that are not arrays or objects, which cphalcon keeps. [#17847](https://github.com/phalcon/cphalcon/issues/17847)
 - `Phalcon\Cli\Dispatcher::callActionMethod()` failing for CLI options that the action cannot accept by name. [#17846](https://github.com/phalcon/cphalcon/issues/17846)
 - `Phalcon\Storage\Adapter\Stream` keeping the dots of a key in the folder names, so that a key could make a `..` folder. [#17842](https://github.com/phalcon/cphalcon/issues/17842)
@@ -31,6 +32,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Upgrade Notes
 
+- A combined fields validator (for example `Uniqueness`) with `allowEmpty` is now skipped if any of its fields is empty. Before, only the first field decided. [#17832](https://github.com/phalcon/cphalcon/issues/17832)
 - `Phalcon\Support\Helper\Arr\Order::__invoke()` now returns all the items of the collection. Before, it kept only the last item for each attribute value. Code that used it to remove duplicates must now do that itself. [#17847](https://github.com/phalcon/cphalcon/issues/17847)
 - `Phalcon\Http\Request::getJsonRawBody()` and `Phalcon\Http\RequestInterface::getJsonRawBody()` now declare the return type `mixed`. Before, they declared `array | bool | stdClass`. For a JSON body that is a scalar or `null`, the method now returns the decoded value (`null`, `int`, `float` or `string`). Before, it threw a `TypeError`. A class that implements `RequestInterface` or extends `Request` with the old return type still works. Check the type of the returned value before you use it as an array or an object. [#930](https://github.com/phalcon/phalcon/issues/930)
 

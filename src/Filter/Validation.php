@@ -805,17 +805,17 @@ class Validation extends Injectable implements ValidationInterface
         mixed $field,
         ValidatorInterface $validator
     ): bool {
-        $results = [];
-
         if (is_array($field)) {
+            /**
+             * Skip the validator if one of the fields is empty and allowed to
+             * be empty. A composite unique index works the same way: the
+             * database does not compare a row that has a NULL in one of the
+             * columns of the index
+             */
             foreach ($field as $singleField) {
-                $results[] = $this->preChecking($singleField, $validator);
-
-                if (true === in_array(false, $results)) {
-                    return false;
+                if (true === $this->preChecking($singleField, $validator)) {
+                    return true;
                 }
-
-                return true;
             }
         } else {
             /** @phpstan-var string $field */
