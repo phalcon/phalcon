@@ -15,7 +15,7 @@
     "ext-xml": "*",
     "matthiasmullie/minify": "^1.3",
     "phalcon/phql": "^1.0",
-    "phalcon/traits": "^4.1",
+    "phalcon/traits": "^4.3",
     "phalcon/volt": "^1.0"
   },
   "require-dev": {
