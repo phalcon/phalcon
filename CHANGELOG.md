@@ -8,6 +8,8 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Added
 
+- `Phalcon\Storage\Adapter\Stream` options `dirChunkLength` and `dirDepth` to set the length of the folder names and the number of folder levels. [#17842](https://github.com/phalcon/cphalcon/issues/17842)
+
 ### Fixed
 
 - `Phalcon\Storage\Adapter\Stream` keeping the dots of a key in the folder names, so that a key could make a `..` folder. [#17842](https://github.com/phalcon/cphalcon/issues/17842)

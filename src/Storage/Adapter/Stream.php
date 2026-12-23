@@ -63,6 +63,13 @@ class Stream extends AbstractAdapter
     use FileTrait;
     use WeakTypesTrait;
 
+    /**
+     * @var positive-int
+     */
+    protected int $dirChunkLength = 2;
+
+    protected int $dirDepth = 0;
+
     protected string $prefix     = 'ph-strm';
 
     protected string $storageDir = '';
@@ -86,9 +93,28 @@ class Stream extends AbstractAdapter
             );
         }
 
+        /** @var int $dirChunkLength */
+        $dirChunkLength = $this->getArrVal($options, 'dirChunkLength', 2, 'int');
+        if ($dirChunkLength < 1) {
+            throw new InvalidConfiguration(
+                "The 'dirChunkLength' option must be greater than 0"
+            );
+        }
+
+        /** @var int $dirDepth */
+        $dirDepth = $this->getArrVal($options, 'dirDepth', 0, 'int');
+        if ($dirDepth < 0) {
+            throw new InvalidConfiguration(
+                "The 'dirDepth' option must be 0 or greater"
+            );
+        }
+
         /**
          * Lets set some defaults and options here
          */
+        $this->dirChunkLength = $dirChunkLength;
+        $this->dirDepth       = $dirDepth;
+
         self::weakWrite(
             $this,
             'storageDir',
@@ -292,7 +318,12 @@ class Stream extends AbstractAdapter
         $dirPrefix   = $this->toDirSeparator(
             $this->storageDir . $this->prefix
         );
-        $dirFromFile = $this->toDirFromFile($this->getKeyWithoutPrefix($key), true);
+        $dirFromFile = $this->toDirFromFile(
+            $this->getKeyWithoutPrefix($key),
+            true,
+            $this->dirChunkLength,
+            $this->dirDepth
+        );
 
         return $this->toDirSeparator($dirPrefix . $dirFromFile);
     }
