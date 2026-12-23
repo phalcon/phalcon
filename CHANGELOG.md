@@ -12,6 +12,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Support\Helper\Arr\Order::__invoke()` removing the items that are not arrays or objects, which cphalcon keeps. [#17847](https://github.com/phalcon/cphalcon/issues/17847)
 - `Phalcon\Cli\Dispatcher::callActionMethod()` failing for CLI options that the action cannot accept by name. [#17846](https://github.com/phalcon/cphalcon/issues/17846)
 - `Phalcon\Storage\Adapter\Stream` keeping the dots of a key in the folder names, so that a key could make a `..` folder. [#17842](https://github.com/phalcon/cphalcon/issues/17842)
 - `Phalcon\Db\Adapter\Pdo\Sqlite::describeColumns()` marking the columns of a composite primary key as auto-increment. [#940](https://github.com/phalcon/phalcon/issues/940)

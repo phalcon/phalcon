@@ -16,7 +16,6 @@ namespace Phalcon\Support\Helper\Arr;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_keys;
-use function is_array;
 use function is_object;
 
 use const SORT_REGULAR;
@@ -82,7 +81,13 @@ class Order
         mixed $item,
         int | string $index
     ): array {
-        if (is_array($item)) {
+        if (!is_object($item)) {
+            /**
+             * As in cphalcon: an item that is not an array gives the warning
+             * or the error of PHP for the offset access
+             *
+             * @var array<array-key, mixed> $item
+             */
             $value          = $item[$attribute];
             $values[$index] = $value ?? '';
         }
