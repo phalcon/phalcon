@@ -12,6 +12,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Cli\Dispatcher::callActionMethod()` failing for CLI options that the action cannot accept by name. [#17846](https://github.com/phalcon/cphalcon/issues/17846)
 - `Phalcon\Storage\Adapter\Stream` keeping the dots of a key in the folder names, so that a key could make a `..` folder. [#17842](https://github.com/phalcon/cphalcon/issues/17842)
 - `Phalcon\Db\Adapter\Pdo\Sqlite::describeColumns()` marking the columns of a composite primary key as auto-increment. [#940](https://github.com/phalcon/phalcon/issues/940)
 - `Phalcon\Mvc\Model` throwing an `Error` for typed properties that were never set in `save()`, `delete()` and `getChangedFields()`. [#939](https://github.com/phalcon/phalcon/issues/939)
