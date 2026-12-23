@@ -10,6 +10,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Db\Adapter\Pdo\Sqlite::describeColumns()` marking the columns of a composite primary key as auto-increment. [#940](https://github.com/phalcon/phalcon/issues/940)
 - `Phalcon\Mvc\Model` throwing an `Error` for typed properties that were never set in `save()`, `delete()` and `getChangedFields()`. [#939](https://github.com/phalcon/phalcon/issues/939)
 - `Phalcon\Annotations\AttributesReader` requiring the `phalcon/annotations` package to read PHP attributes. [#938](https://github.com/phalcon/phalcon/issues/938)
 - `Phalcon\Mvc\Model\Manager::getModelSource()` ignoring `Source` attributes when `AttributesReader` is configured. [#937](https://github.com/phalcon/phalcon/issues/937)
