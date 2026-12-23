@@ -10,6 +10,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Storage\Adapter\Stream` keeping the dots of a key in the folder names, so that a key could make a `..` folder. [#17842](https://github.com/phalcon/cphalcon/issues/17842)
 - `Phalcon\Db\Adapter\Pdo\Sqlite::describeColumns()` marking the columns of a composite primary key as auto-increment. [#940](https://github.com/phalcon/phalcon/issues/940)
 - `Phalcon\Mvc\Model` throwing an `Error` for typed properties that were never set in `save()`, `delete()` and `getChangedFields()`. [#939](https://github.com/phalcon/phalcon/issues/939)
 - `Phalcon\Annotations\AttributesReader` requiring the `phalcon/annotations` package to read PHP attributes. [#938](https://github.com/phalcon/phalcon/issues/938)

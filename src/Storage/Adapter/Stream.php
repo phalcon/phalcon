@@ -292,7 +292,7 @@ class Stream extends AbstractAdapter
         $dirPrefix   = $this->toDirSeparator(
             $this->storageDir . $this->prefix
         );
-        $dirFromFile = $this->toDirFromFile($this->getKeyWithoutPrefix($key));
+        $dirFromFile = $this->toDirFromFile($this->getKeyWithoutPrefix($key), true);
 
         return $this->toDirSeparator($dirPrefix . $dirFromFile);
     }
