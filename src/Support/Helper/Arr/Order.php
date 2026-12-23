@@ -15,7 +15,7 @@ namespace Phalcon\Support\Helper\Arr;
 
 use Phalcon\Support\Traits\WeakTypesTrait;
 
-use function array_values;
+use function array_keys;
 use function is_array;
 use function is_object;
 
@@ -24,7 +24,8 @@ use const SORT_REGULAR;
 /**
  * Sorts a collection of arrays or objects by an attribute of the object. It
  * supports ascending/descending sorts but also flags that are identical to
- * the ones used by `ksort` and `krsort`
+ * the ones used by `asort` and `arsort`. Items with an equal attribute stay in
+ * the order of the collection. A null attribute is sorted as an empty string
  */
 class Order
 {
@@ -51,55 +52,60 @@ class Order
          * (cphalcon also gives a deprecation for it)
          */
         $attribute ??= '';
-        $sorted      = [];
-        foreach ($collection as $item) {
-            /** @var array<array-key, mixed> $sorted */
-            $sorted = self::weakCallMethod($this, 'checkObject', [$sorted, $attribute, $item]);
-            /** @var array<array-key, mixed> $sorted */
-            $sorted = self::weakCallMethod($this, 'checkNonObject', [$sorted, $attribute, $item]);
+        $values      = [];
+        foreach ($collection as $index => $item) {
+            /** @var array<array-key, mixed> $values */
+            $values = self::weakCallMethod($this, 'checkObject', [$values, $attribute, $item, $index]);
+            /** @var array<array-key, mixed> $values */
+            $values = self::weakCallMethod($this, 'checkNonObject', [$values, $attribute, $item, $index]);
         }
 
-        $method = (self::ORDER_ASC === $order) ? 'ksort' : 'krsort';
-        $method($sorted, $flags);
+        $method = (self::ORDER_ASC === $order) ? 'asort' : 'arsort';
+        $method($values, $flags);
 
-        return array_values($sorted);
+        $sorted = [];
+        foreach (array_keys($values) as $index) {
+            $sorted[] = $collection[$index];
+        }
+
+        return $sorted;
     }
 
     /**
-     * @param array<array-key, mixed> $sorted
+     * @param array<array-key, mixed> $values
      *
      * @return array<array-key, mixed>
      */
     private function checkNonObject(
-        array $sorted,
+        array $values,
         string $attribute,
-        mixed $item
+        mixed $item,
+        int | string $index
     ): array {
         if (is_array($item)) {
-            /** @var array-key $key */
-            $key          = $item[$attribute];
-            $sorted[$key] = $item;
+            $value          = $item[$attribute];
+            $values[$index] = $value ?? '';
         }
 
-        return $sorted;
+        return $values;
     }
 
     /**
-     * @param array<array-key, mixed> $sorted
+     * @param array<array-key, mixed> $values
      *
      * @return array<array-key, mixed>
      */
     private function checkObject(
-        array $sorted,
+        array $values,
         string $attribute,
-        mixed $item
+        mixed $item,
+        int | string $index
     ): array {
         if (is_object($item)) {
-            /** @var array-key $key */
-            $key          = $item->$attribute;
-            $sorted[$key] = $item;
+            $value          = $item->$attribute;
+            $values[$index] = $value ?? '';
         }
 
-        return $sorted;
+        return $values;
     }
 }
