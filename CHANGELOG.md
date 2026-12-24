@@ -12,6 +12,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Filter\Validation\Validator\Identical` rejecting every value when the expected value is `0` or `"0"`. [#17849](https://github.com/phalcon/cphalcon/issues/17849)
 - `Phalcon\Filter\Validation` checking `allowEmpty` only on the first field of a combined fields validator. [#17832](https://github.com/phalcon/cphalcon/issues/17832)
 - `Phalcon\Support\Helper\Arr\Order::__invoke()` removing the items that are not arrays or objects, which cphalcon keeps. [#17847](https://github.com/phalcon/cphalcon/issues/17847)
 - `Phalcon\Cli\Dispatcher::callActionMethod()` failing for CLI options that the action cannot accept by name. [#17846](https://github.com/phalcon/cphalcon/issues/17846)

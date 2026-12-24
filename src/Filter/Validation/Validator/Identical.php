@@ -19,6 +19,7 @@ use Phalcon\Filter\Validation\AbstractValidator;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function is_array;
+use function is_numeric;
 
 /**
  * Checks if a value is identical to other
@@ -102,12 +103,12 @@ class Identical extends AbstractValidator
             $accepted = $this->getOption("value");
         }
 
-        if ($accepted) {
+        if ($accepted || is_numeric($accepted)) {
             if (is_array($accepted)) {
                 $accepted = $accepted[$field];
             }
 
-            $valid = $value == $accepted;
+            $valid = null !== $value && $value == $accepted;
         }
 
         if (!$valid) {
