@@ -13,7 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Str;
 
+use function array_pop;
+use function count;
+use function ctype_digit;
+use function end;
 use function explode;
+use function implode;
 
 /**
  * Adds a number to the end of a string or increments that number if it
@@ -30,11 +35,13 @@ class Increment
     ): string {
         $parts  = explode($separator, $text);
         $number = 1;
+        $last   = end($parts);
 
-        if (isset($parts[1])) {
-            $number = ((int)$parts[1]) + 1;
+        // Only the last part can be the number
+        if (count($parts) > 1 && ('' === $last || ctype_digit($last))) {
+            $number = (int)array_pop($parts) + 1;
         }
 
-        return $parts[0] . $separator . $number;
+        return implode($separator, $parts) . $separator . $number;
     }
 }

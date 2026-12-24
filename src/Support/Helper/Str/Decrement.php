@@ -13,7 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Str;
 
+use function array_pop;
+use function count;
+use function ctype_digit;
+use function end;
 use function explode;
+use function implode;
 
 /**
  * Removes a number from the end of a string or decrements that number if it
@@ -28,17 +33,17 @@ class Decrement
         string $text,
         string $separator = '_'
     ): string {
-        $number = 0;
-        $parts  = explode($separator, $text);
+        $parts = explode($separator, $text);
+        $last  = end($parts);
 
-        if (isset($parts[1])) {
-            $number = (int)$parts[1];
-            $number--;
-            if ($number <= 0) {
-                return $parts[0];
-            }
+        // Only the last part can be the number
+        if (count($parts) < 2 || ('' !== $last && !ctype_digit($last))) {
+            return $text;
         }
 
-        return $parts[0] . $separator . $number;
+        $number = (int)array_pop($parts) - 1;
+        $result = implode($separator, $parts);
+
+        return $number > 0 ? $result . $separator . $number : $result;
     }
 }
