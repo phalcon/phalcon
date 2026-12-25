@@ -2,7 +2,7 @@
 
 All notable changes are documented here. The format is based on [Keep a Changelog][keep_a_changelog] and this project adheres to [Semantic Versioning][semantic_versioning].
 
-## [Unreleased](https://github.com/phalcon/phalcon/releases/tag/vx.x.x) (xxxx-xx-xx)
+## [6.1.0](https://github.com/phalcon/phalcon/releases/tag/v6.1.0) (2026-12-25)
 
 ### Changed
 
