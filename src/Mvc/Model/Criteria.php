@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,18 +13,22 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Column;
 use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\InjectionAwareInterface;
 use Phalcon\Mvc\Model\Exceptions\InvalidModelName;
 use Phalcon\Mvc\Model\Query\BuilderInterface;
+use Phalcon\Mvc\ModelInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function abs;
 use function array_merge;
 use function implode;
 use function is_array;
 use function is_object;
+use function is_scalar;
 use function is_string;
 
 /**
@@ -43,43 +47,41 @@ use function is_string;
  *     ->orderBy("inv_title")
  *     ->execute();
  * ```
+ *
+ * @phpstan-import-type mvc_criteria_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_types from MvcTypes
+ * @phpstan-import-type mvc_model_cache_options from MvcTypes
+ * @phpstan-import-type mvc_model_parameters from MvcTypes
+ * @phpstan-import-type mvc_query_columns from MvcTypes
  */
 class Criteria implements CriteriaInterface, InjectionAwareInterface
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_params
      */
     protected array $bindParams;
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_types
      */
     protected array $bindTypes;
 
-    /**
-     * @var int
-     */
     protected int $hiddenParamNumber = 0;
 
-    /**
-     * @var string|null
-     */
     protected string | null $model = null;
 
     /**
-     * @var array
+     * @phpstan-var mvc_criteria_params
      */
     protected array $params = [];
 
     /**
      * Builds a Phalcon\Mvc\Model\Criteria based on an input array like $_POST
      *
-     * @param DiInterface $container
-     * @param string                 $modelName
-     * @param array                  $data
-     * @param string                 $operator
-     *
-     * @return CriteriaInterface
+     * @phpstan-param array<string, mixed> $data
      */
     public static function fromInput(
         DiInterface $container,
@@ -90,12 +92,15 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
         $conditions = [];
         $bind       = [];
 
-        if (count($data)) {
+        if (!empty($data)) {
             if ($container instanceof DiInterface) {
+                /** @var MetaDataInterface $metaData */
                 $metaData = $container->getShared("modelsMetadata");
             } else {
+                /** @var MetaDataInterface $metaData */
                 $metaData = $container->get("modelsMetadata");
             }
+            /** @var ModelInterface $model */
             $model     = new $modelName(null, $container);
             $dataTypes = $metaData->getDataTypes($model);
             $columnMap = $metaData->getReverseColumnMap($model);
@@ -105,7 +110,8 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
              */
             foreach ($data as $field => $value) {
                 $attribute = $field;
-                if (is_array($columnMap) && count($columnMap)) {
+                if (is_array($columnMap) && !empty($columnMap)) {
+                    /** @var string $attribute */
                     $attribute = $columnMap[$field];
                 }
 
@@ -120,6 +126,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
                          * For varchar types we use LIKE operator
                          */
                         $conditions[] = "[" . $field . "] LIKE :" . $field . ":";
+                        /** @var scalar $value */
                         $bind[$field] = "%" . $value . "%";
 
                         continue;
@@ -140,7 +147,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
         $criteria = new self();
         $criteria->setDI($container);
 
-        if (count($conditions)) {
+        if (!empty($conditions)) {
             $criteria->where(
                 implode(" " . $operator . " ", $conditions)
             );
@@ -155,17 +162,11 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Appends a condition to the current conditions using an AND operator
-     *
-     * @param string     $conditions
-     * @param array|null $bindParams
-     * @param array|null $bindTypes
-     *
-     * @return CriteriaInterface
      */
     public function andWhere(
         string $conditions,
-        array | null $bindParams = null,
-        array | null $bindTypes = null
+        mixed $bindParams = null,
+        mixed $bindTypes = null
     ): CriteriaInterface {
         if (isset($this->params["conditions"])) {
             $conditions = "(" . $this->params["conditions"] . ") AND (" . $conditions . ")";
@@ -221,10 +222,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * Sets the bound parameters in the criteria
      * This method replaces all previously set bound parameters
      *
-     * @param array $bindParams
-     * @param bool  $merge
-     *
-     * @return CriteriaInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
      */
     public function bind(
         array $bindParams,
@@ -247,9 +245,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * Sets the bind types in the criteria
      * This method replaces all previously set bound parameters
      *
-     * @param array $bindTypes
-     *
-     * @return CriteriaInterface
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function bindTypes(array $bindTypes): CriteriaInterface
     {
@@ -262,9 +258,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * Sets the cache options in the criteria
      * This method replaces all previously set cache options
      *
-     * @param array $cache
-     *
-     * @return CriteriaInterface
+     * @phpstan-param mvc_model_cache_options $cache
      */
     public function cache(array $cache): CriteriaInterface
     {
@@ -317,11 +311,11 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      *     ]
      * );
      *```
-     *
-     * @param string|array $columns
      */
-    public function columns(array | string $columns): CriteriaInterface
+    public function columns(mixed $columns): CriteriaInterface
     {
+        // The columns are a single column name or a list of column names.
+        /** @var mvc_query_columns $columns */
         $this->params["columns"] = $columns;
 
         return $this;
@@ -340,6 +334,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
     /**
      * Creates a query builder from criteria.
      *
+     * ```php
      * <?php
      *
      * $invoices = Invoices::query()
@@ -353,14 +348,17 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
         $container = $this->getDI();
 
         if (!is_object($container)) {
+            /** @var DiInterface $container */
             $container = Di::getDefault();
 
             $this->setDI($container);
         }
 
         if ($container instanceof DiInterface) {
+            /** @var ManagerInterface $manager */
             $manager = $container->getShared("modelsManager");
         } else {
+            /** @var ManagerInterface $manager */
             $manager = $container->get("modelsManager");
         }
 
@@ -369,17 +367,15 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
          */
         $builder = $manager->createBuilder($this->params);
 
-        $builder->from($this->model);
+        /** @var string $modelName */
+        $modelName = $this->model;
+        $builder->from($modelName);
 
         return $builder;
     }
 
     /**
      * Sets SELECT DISTINCT / SELECT ALL flag
-     *
-     * @param mixed $distinct
-     *
-     * @return CriteriaInterface
      */
     public function distinct(mixed $distinct): CriteriaInterface
     {
@@ -389,9 +385,37 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
     }
 
     /**
+     * Pre-loads the named relations when the criteria is executed
+     *
+     *```php
+     * $invoices = Invoices::query()
+     *     ->eager(["customer"])
+     *     ->where("inv_total > 100")
+     *     ->execute();
+     *```
+     *
+     * execute() forwards the parameters to Model::find(), which owns the
+     * loading, so this is a pass-through and takes the same shape: an array of
+     * dot-delimited relation paths, optionally `path => options`.
+     *
+     * Returns the concrete criteria rather than the interface because the
+     * method is deliberately not part of CriteriaInterface - adding it there
+     * would break every userland implementation.
+     *
+     * @param array $paths relation paths
+     *
+     * @phpstan-param array<array-key, mixed> $paths
+     */
+    public function eager(array $paths): Criteria
+    {
+        $this->params["eager"] = $paths;
+
+        return $this;
+    }
+
+    /**
      * Executes a find using the parameters built with the criteria
      *
-     * @return ResultsetInterface
      * @throws Exception
      */
     public function execute(): ResultsetInterface
@@ -402,15 +426,14 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
             throw new InvalidModelName();
         }
 
-        return $model::find($this->getParams());
+        /** @var ResultsetInterface $resultset */
+        $resultset = $model::find($this->getParams());
+
+        return $resultset;
     }
 
     /**
      * Adds the "for_update" parameter to the criteria
-     *
-     * @param bool $forUpdate
-     *
-     * @return CriteriaInterface
      */
     public function forUpdate(bool $forUpdate = true): CriteriaInterface
     {
@@ -422,17 +445,21 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
     /**
      * Returns the columns to be queried
      *
-     * @return string|array|null
+     * @phpstan-return mvc_query_columns|null
      */
-    public function getColumns(): string | array | null
+    public function getColumns(): array | string | null
     {
-        return $this->params["columns"] ?? null;
+        $columns = $this->params["columns"] ?? null;
+
+        /**
+         * cphalcon returns the value with no change. In weak mode, a scalar
+         * value becomes a string.
+         */
+        return is_scalar($columns) ? self::weakReturnString($columns) : $columns;
     }
 
     /**
      * Returns the conditions parameter in the criteria
-     *
-     * @return string|null
      */
     public function getConditions(): string | null
     {
@@ -441,12 +468,17 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Returns the DependencyInjector container
-     *
-     * @return DiInterface
      */
     public function getDI(): DiInterface
     {
-        return $this->params["di"];
+        /**
+         * The constructor and createBuilder() both store the container
+         * before any read.
+         */
+        /** @var DiInterface $container */
+        $container = $this->params["di"] ?? null;
+
+        return $container;
     }
 
     /**
@@ -474,7 +506,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * - An array with 'number' and 'offset' keys if an offset was set with the limit
      * - NULL if limit has not been set
      *
-     * @return array|int|null
+     * @phpstan-return array{number: int|string, offset?: int|string}|int|null
      */
     public function getLimit(): array | int | null
     {
@@ -483,18 +515,21 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Returns an internal model name on which the criteria will be applied
-     *
-     * @return string
      */
     public function getModelName(): string
     {
-        return $this->model;
+        /**
+         * The criteria is always built for a model, so the name is set
+         * before any read.
+         */
+        /** @var string $modelName */
+        $modelName = $this->model;
+
+        return $modelName;
     }
 
     /**
      * Returns the order clause in the criteria
-     *
-     * @return string|null
      */
     public function getOrderBy(): string | null
     {
@@ -504,7 +539,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
     /**
      * Returns all the parameters defined in the criteria
      *
-     * @return array
+     * @phpstan-return mvc_criteria_params
      */
     public function getParams(): array
     {
@@ -513,8 +548,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Returns the conditions parameter in the criteria
-     *
-     * @return string|null
      */
     public function getWhere(): string | null
     {
@@ -523,10 +556,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Adds the group-by clause to the criteria
-     *
-     * @param mixed $group
-     *
-     * @return CriteriaInterface
      */
     public function groupBy(mixed $group): CriteriaInterface
     {
@@ -537,10 +566,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Adds the having clause to the criteria
-     *
-     * @param mixed $having
-     *
-     * @return CriteriaInterface
      */
     public function having(mixed $having): CriteriaInterface
     {
@@ -570,12 +595,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      *     "i"
      * );
      *```
-     *
-     * @param string     $model
-     * @param mixed|null $conditions
-     * @param mixed|null $alias
-     *
-     * @return CriteriaInterface
      */
     public function innerJoin(
         string $model,
@@ -592,14 +611,11 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * $criteria->inWhere("id", [1, 2, 3]);
      * ```
      *
-     * @param string $expr
-     * @param array  $values
-     *
-     * @return CriteriaInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function inWhere(string $expr, array $values): CriteriaInterface
     {
-        if (!count($values)) {
+        if (empty($values)) {
             $this->andWhere($expr . " != " . $expr);
 
             return $this;
@@ -666,13 +682,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      *     "LEFT"
      * );
      *```
-     *
-     * @param string     $model
-     * @param mixed|null $conditions
-     * @param mixed|null $alias
-     * @param mixed|null $type
-     *
-     * @return CriteriaInterface
      */
     public function join(
         string $model,
@@ -695,12 +704,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      *     "i"
      * );
      *```
-     *
-     * @param string     $model
-     * @param mixed|null $conditions
-     * @param mixed|null $alias
-     *
-     * @return CriteriaInterface
      */
     public function leftJoin(
         string $model,
@@ -718,11 +721,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * $criteria->limit(100, 200);
      * $criteria->limit("100", "200");
      * ```
-     *
-     * @param int $limit
-     * @param int $offset
-     *
-     * @return CriteriaInterface
      */
     public function limit(int $limit, int $offset = 0): CriteriaInterface
     {
@@ -796,10 +794,7 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * $criteria->notInWhere("id", [1, 2, 3]);
      *```
      *
-     * @param string $expr
-     * @param array  $values
-     *
-     * @return CriteriaInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function notInWhere(string $expr, array $values): CriteriaInterface
     {
@@ -835,10 +830,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Adds the order-by clause to the criteria
-     *
-     * @param string $orderColumns
-     *
-     * @return CriteriaInterface
      */
     public function orderBy(string $orderColumns): CriteriaInterface
     {
@@ -849,17 +840,11 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Appends a condition to the current conditions using an OR operator
-     *
-     * @param string     $conditions
-     * @param array|null $bindParams
-     * @param array|null $bindTypes
-     *
-     * @return CriteriaInterface
      */
     public function orWhere(
         string $conditions,
-        array | null $bindParams = null,
-        array | null $bindTypes = null
+        mixed $bindParams = null,
+        mixed $bindTypes = null
     ): CriteriaInterface {
         if (isset($this->params["conditions"])) {
             $conditions = "(" . $this->params["conditions"] . ") OR (" . $conditions . ")";
@@ -880,12 +865,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      *     "i"
      * );
      *```
-     *
-     * @param string     $model
-     * @param mixed|null $conditions
-     * @param mixed|null $alias
-     *
-     * @return CriteriaInterface
      */
     public function rightJoin(string $model, mixed $conditions = null, mixed $alias = null): CriteriaInterface
     {
@@ -894,10 +873,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Sets the DependencyInjector container
-     *
-     * @param DiInterface $container
-     *
-     * @return void
      */
     public function setDI(DiInterface $container): void
     {
@@ -906,10 +881,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Set a model on which the query will be executed
-     *
-     * @param string $modelName
-     *
-     * @return CriteriaInterface
      */
     public function setModelName(string $modelName): CriteriaInterface
     {
@@ -920,10 +891,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Adds the "shared_lock" parameter to the criteria
-     *
-     * @param bool $sharedLock
-     *
-     * @return CriteriaInterface
      */
     public function sharedLock(bool $sharedLock = true): CriteriaInterface
     {
@@ -934,17 +901,11 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
 
     /**
      * Sets the conditions parameter in the criteria
-     *
-     * @param string     $conditions
-     * @param array|null $bindParams
-     * @param array|null $bindTypes
-     *
-     * @return CriteriaInterface
      */
     public function where(
         string $conditions,
-        array | null $bindParams = null,
-        array | null $bindTypes = null
+        mixed $bindParams = null,
+        mixed $bindTypes = null
     ): CriteriaInterface {
         $this->params["conditions"] = $conditions;
 
@@ -966,6 +927,8 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
          * Update or merge existing bind types parameters
          */
         if (is_array($bindTypes)) {
+            // The bind types are column type constants.
+            /** @var mvc_model_bind_types $bindTypes */
             if (isset($this->params["bindTypes"])) {
                 $this->params["bindTypes"] = array_merge(
                     $this->params["bindTypes"],
@@ -985,13 +948,6 @@ class Criteria implements CriteriaInterface, InjectionAwareInterface
      * delegate here so that the call site is not subject to Zephir's
      * name collision between the public `join()` method and PHP's
      * built-in `join()` function.
-     *
-     * @param string     $model
-     * @param mixed|null $conditions
-     * @param mixed|null $alias
-     * @param mixed|null $type
-     *
-     * @return CriteriaInterface
      */
     private function addJoinClause(
         string $model,

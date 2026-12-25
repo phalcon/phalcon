@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -27,13 +27,9 @@ class FakeCryptOpensslCipherIvLength extends Crypt
     }
 
     /**
-     * @param string $cipher
-     *
-     * @return false|int
-     *
      * @link https://www.php.net/manual/en/function.openssl-cipher-iv-length
      */
-    public static function phpOpensslCipherIvLength(string $cipher): false|int
+    public static function phpOpensslCipherIvLength(string $cipher): false | int
     {
         /**
          * Need to run this twice, and the second time it has to return false.

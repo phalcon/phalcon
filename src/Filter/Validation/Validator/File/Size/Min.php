@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -59,17 +59,10 @@ namespace Phalcon\Filter\Validation\Validator\File\Size;
  */
 class Min extends Equal
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "File :field can not have the minimum size of :size";
+    protected $template = "File :field can not have the minimum size of :size";
 
     /**
      * Executes the conditional
-     *
-     * @param float $source
-     * @param float $target
-     * @param bool  $included
      *
      * @return bool
      */

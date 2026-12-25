@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -17,11 +17,12 @@ declare(strict_types=1);
 namespace Phalcon\Auth\Access;
 
 use Phalcon\Contracts\Auth\Access\Access;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\Guard\Guard;
 
 /**
- * @phpstan-import-type ForwardTarget from Access
- * @phpstan-import-type AccessContext from Access
+ * @phpstan-import-type auth_forward_target from AuthTypes
+ * @phpstan-import-type auth_access_context from AuthTypes
  */
 abstract class AbstractAccess implements Access
 {
@@ -36,7 +37,7 @@ abstract class AbstractAccess implements Access
     protected array $onlyActions = [];
 
     /**
-     * @return list<string>
+     * @phpstan-return list<string>
      */
     public function getExceptActions(): array
     {
@@ -44,7 +45,7 @@ abstract class AbstractAccess implements Access
     }
 
     /**
-     * @return list<string>
+     * @phpstan-return list<string>
      */
     public function getOnlyActions(): array
     {
@@ -52,7 +53,7 @@ abstract class AbstractAccess implements Access
     }
 
     /**
-     * @phpstan-param AccessContext $context
+     * @phpstan-param auth_access_context $context
      */
     public function isAllowed(Guard $guard, string $actionName, array $context = []): bool
     {
@@ -70,9 +71,9 @@ abstract class AbstractAccess implements Access
     }
 
     /**
-     * @phpstan-return ForwardTarget|null
+     * @phpstan-return auth_forward_target|null
      */
-    public function redirectTo(): ?array
+    public function redirectTo(): array | null
     {
         return null;
     }

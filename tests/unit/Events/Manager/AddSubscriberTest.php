@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -82,6 +82,7 @@ final class AddSubscriberTest extends AbstractUnitTestCase
 
         $manager->addSubscriber(new InvalidSubscriber());
     }
+
     public function testAddSubscriberSimpleStringForm(): void
     {
         $manager    = new Manager();

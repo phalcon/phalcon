@@ -13,18 +13,17 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Str;
 
+use Stringable;
+
 /**
  * Suffixes the text with the supplied suffix
  */
 class Suffix
 {
     /**
-     * @param string $text
-     * @param string $suffix
-     *
-     * @return string
+     * @param scalar|Stringable|null $text
      */
-    public function __invoke(string $text, string $suffix): string
+    public function __invoke(mixed $text, string $suffix): string
     {
         return ((string)$text) . $suffix;
     }

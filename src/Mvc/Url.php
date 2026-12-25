@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,16 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Di\DiInterface;
+use Phalcon\Mvc\Router\RouteInterface;
 use Phalcon\Mvc\Url\Exception;
 use Phalcon\Mvc\Url\Exceptions\MissingRouteName;
 use Phalcon\Mvc\Url\Exceptions\RouteNotFound;
 use Phalcon\Mvc\Url\Exceptions\RouterServiceUnavailable;
 use Phalcon\Mvc\Url\UrlInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_merge;
 use function http_build_query;
@@ -49,20 +52,18 @@ use function substr;
  *     ]
  * );
  *```
+ *
+ * @phpstan-import-type mvc_router_paths from MvcTypes
+ * @phpstan-import-type mvc_router_reversed_paths from MvcTypes
  */
 class Url extends AbstractInjectionAware implements UrlInterface
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $basePath = null;
-    /**
-     * @var string|null
-     */
-    protected string | null $baseUri = null;
-    /**
-     * @var string|null
-     */
+    use WeakTypesTrait;
+
+    protected string | null $basePath      = null;
+
+    protected string | null $baseUri       = null;
+
     protected string | null $staticBaseUri = null;
 
     public function __construct(
@@ -95,32 +96,46 @@ class Url extends AbstractInjectionAware implements UrlInterface
      *     ]
      * );
      *
-     * // Generate an absolute URL by setting the third parameter as false.
+     * // A URI that already carries a scheme is detected as remote and is
+     * // returned untouched. The third parameter is only honored when it is
+     * // explicitly true - a false reads the same as leaving it out.
      * echo $url->get(
      *     "https://phalcon.io/",
      *     null,
      *     false
      * );
+     *
+     * // Override existing query string keys instead of appending duplicates.
+     * // Without the fifth argument: "http://example.com?page=1&page=5".
+     * // With it set to true:        "http://example.com?page=5".
+     * echo $url->get(
+     *     "http://example.com?page=1",
+     *     ["page" => 5],
+     *     null,
+     *     null,
+     *     true
+     * );
      *```
      *
-     * @param array|string|null $uri = [
-     *                               'for' => '',
-     *                               ]
-     * @param mixed|null        $arguments
-     * @param bool|null         $local
-     * @param mixed|null        $baseUri
+     * @param mixed $uri = [
+     *                   'for' => '',
+     *                   ]
      *
-     * @return string
      * @throws Exception
      */
     public function get(
-        array | string | null $uri = null,
+        mixed $uri = null,
         mixed $arguments = null,
         ?bool $local = null,
         mixed $baseUri = null,
         bool $replaceArgs = false
     ): string {
-        if (null === $local) {
+        /**
+         * Only an explicitly truthy `$local` is taken as given; an omitted,
+         * null or false value is resolved from the URI instead. This mirrors
+         * the extension, where the parameter cannot tell those three apart.
+         */
+        if (true !== $local) {
             if (
                 is_string($uri) &&
                 (str_contains($uri, "//") || str_contains($uri, ":"))
@@ -144,6 +159,7 @@ class Url extends AbstractInjectionAware implements UrlInterface
                 throw new MissingRouteName();
             }
 
+            /** @var string $routeName */
             $routeName = $uri["for"];
 
             /**
@@ -159,24 +175,42 @@ class Url extends AbstractInjectionAware implements UrlInterface
                 }
 
                 if ($this->container instanceof DiInterface) {
-                    $this->router = $this->container->getShared("router");
+                    /** @var RouterInterface $sharedRouter */
+                    $sharedRouter = $this->container->getShared("router");
+                    $this->router = $sharedRouter;
                 } else {
-                    $this->router = $this->container->get("router");
+                    /** @var RouterInterface $plainRouter */
+                    $plainRouter  = $this->container->get("router");
+                    $this->router = $plainRouter;
                 }
             }
 
             /**
              * Every route is uniquely identified by a name
              */
-            $route = $this->router->getRouteByName($routeName);
+            /**
+             * The block above assigns the router service when the property
+             * is still empty.
+             */
+            /** @var RouterInterface $router */
+            $router = $this->router;
+            /** @var bool|RouteInterface $route */
+            $route  = self::weakCallMethod($router, 'getRouteByName', [$routeName]);
 
             if (!is_object($route)) {
-                throw new RouteNotFound($routeName);
+                /** @var RouteNotFound $exception */
+                $exception = self::weakNew(RouteNotFound::class, [$routeName]);
+                throw $exception;
             }
 
             /**
              * Replace the patterns by its variables
              */
+            /**
+             * The pattern is not empty and the replacements are an array,
+             * so the call always gives back the built string.
+             */
+            /** @var string $uri */
             $uri = $this->replacePaths(
                 $route->getPattern(),
                 $route->getReversedPaths(),
@@ -192,10 +226,17 @@ class Url extends AbstractInjectionAware implements UrlInterface
             $hostname = $route->getHostname();
 
             if (null !== $hostname && "" !== $hostname) {
-                $uri   = '//' . $hostname . (substr($uri, 0, 1) !== '/' ? '/' . $uri : $uri);
+                $uri   = '//' . $hostname
+                    . (self::weakCallArray('substr', [$uri, 0, 1]) !== '/' ? '/' . $uri : $uri);
                 $local = false;
             }
         }
+
+        /**
+         * The array branch above builds a string. Any other value is
+         * already a string or null.
+         */
+        /** @var string|null $uri */
 
         if (true === $local) {
             $strUri = (string)$uri;
@@ -205,6 +246,12 @@ class Url extends AbstractInjectionAware implements UrlInterface
                 $baseUri . $strUri
             );
         }
+
+        /**
+         * The local branch builds the string, and the route branch above
+         * already replaced the paths.
+         */
+        /** @var string $uri */
 
         if ($arguments) {
             $queryPos = strpos($uri, "?");
@@ -222,6 +269,7 @@ class Url extends AbstractInjectionAware implements UrlInterface
                 $queryPos  = false;
             }
 
+            /** @var array<array-key, mixed>|object $arguments */
             $queryString = http_build_query($arguments);
 
             if (strlen($queryString)) {
@@ -238,8 +286,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
 
     /**
      * Returns the base path
-     *
-     * @return string|null
      */
     public function getBasePath(): string | null
     {
@@ -248,14 +294,14 @@ class Url extends AbstractInjectionAware implements UrlInterface
 
     /**
      * Returns the prefix for all the generated urls. By default, /
-     *
-     * @return string
      */
     public function getBaseUri(): string
     {
         if (null === $this->baseUri) {
             if (isset($_SERVER["PHP_SELF"])) {
-                $uri = $this->getUri($_SERVER["PHP_SELF"]);
+                /** @var string $phpSelf */
+                $phpSelf = $_SERVER["PHP_SELF"];
+                $uri     = $this->getUri($phpSelf);
             } else {
                 $uri = null;
             }
@@ -287,14 +333,13 @@ class Url extends AbstractInjectionAware implements UrlInterface
      * );
      *```
      *
-     * @param array|string|null $uri = [
-     *                               'for' => ''
-     *                               ]
+     * @param mixed $uri = [
+     *                   'for' => ''
+     *                   ]
      *
-     * @return string
      * @throws Exception
      */
-    public function getStatic(array | string | null $uri = null): string
+    public function getStatic(mixed $uri = null): string
     {
         return $this->get(
             $uri,
@@ -306,8 +351,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
 
     /**
      * Returns the prefix for all the generated static urls. By default, /
-     *
-     * @return string
      */
     public function getStaticBaseUri(): string
     {
@@ -320,10 +363,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
 
     /**
      * Generates a local path
-     *
-     * @param string|null $path
-     *
-     * @return string
      */
     public function path(string | null $path = null): string
     {
@@ -336,10 +375,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
      *```php
      * $url->setBasePath("/var/www/htdocs/");
      *```
-     *
-     * @param string $basePath
-     *
-     * @return UrlInterface
      */
     public function setBasePath(string $basePath): UrlInterface
     {
@@ -356,10 +391,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
      *
      * $url->setBaseUri("/invo/index.php/");
      *```
-     *
-     * @param string $baseUri
-     *
-     * @return UrlInterface
      */
     public function setBaseUri(string $baseUri): UrlInterface
     {
@@ -378,10 +409,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
      *```php
      * $url->setStaticBaseUri("/invo/");
      *```
-     *
-     * @param string $staticBaseUri
-     *
-     * @return UrlInterface
      */
     public function setStaticBaseUri(string $staticBaseUri): UrlInterface
     {
@@ -397,10 +424,6 @@ class Url extends AbstractInjectionAware implements UrlInterface
      *
      * For example: "/var/www/app/index.php" returns "app"
      *              "/index.php"             returns ""
-     *
-     * @param string $path
-     *
-     * @return string
      */
     private function getUri(string $path): string
     {
@@ -440,7 +463,10 @@ class Url extends AbstractInjectionAware implements UrlInterface
      * @param int    $markerPos    index of the opening delimiter ({ or ( or :)
      * @param int    $cursorPos    index of the closing delimiter (} or ) or first non-alpha)
      *
-     * @return string|null  the replacement value, or null if none found
+     * @return string|null the replacement value, or null if none found
+     *
+     * @phpstan-param mvc_router_reversed_paths $paths
+     * @phpstan-param array<array-key, mixed> $replacements
      */
     private function replaceMarker(
         bool $named,
@@ -487,13 +513,19 @@ class Url extends AbstractInjectionAware implements UrlInterface
                     $key = $variable ?? $item;
                     if (array_key_exists($key, $replacements)) {
                         $position++;
-                        return (string)$replacements[$key];
+                        /** @var scalar $namedReplacement */
+                        $namedReplacement = $replacements[$key];
+
+                        return (string)$namedReplacement;
                     }
                 } else {
                     $pathName = $paths[$position];
                     if (is_string($pathName) && array_key_exists($pathName, $replacements)) {
                         $position++;
-                        return (string)$replacements[$pathName];
+                        /** @var scalar $pathReplacement */
+                        $pathReplacement = $replacements[$pathName];
+
+                        return (string)$pathReplacement;
                     }
                 }
             }
@@ -517,13 +549,13 @@ class Url extends AbstractInjectionAware implements UrlInterface
      * @param array  $paths        reversed-paths map (position => name)
      * @param mixed  $replacements user-supplied key=>value replacements (array portion used)
      *
-     * @return string|false|null
+     * @phpstan-param mvc_router_reversed_paths $paths
      */
     private function replacePaths(
         string $pattern,
         array $paths,
         mixed $replacements
-    ): string | false | null {
+    ): false | string | null {
         if (!is_array($replacements)) {
             return null;
         }
@@ -611,29 +643,30 @@ class Url extends AbstractInjectionAware implements UrlInterface
 
             if ($bracketCount === 0 && $parenthesesCount === 0) {
                 if ($lookingPlaceholder) {
-                    if ($intermediate > 0) {
-                        if ($ch < 'a' || $ch > 'z' || $i === ($len - 1)) {
-                            $replace = $this->replaceMarker(
-                                false,
-                                $paths,
-                                $replacements,
-                                $position,
-                                $pattern,
-                                $markerPos,
-                                $i
-                            );
+                    if (
+                        $intermediate > 0 &&
+                        ($ch < 'a' || $ch > 'z' || $i === ($len - 1))
+                    ) {
+                        $replace = $this->replaceMarker(
+                            false,
+                            $paths,
+                            $replacements,
+                            $position,
+                            $pattern,
+                            $markerPos,
+                            $i
+                        );
 
-                            if ($replace !== null) {
-                                $routeStr .= $replace;
-                            }
-                            $lookingPlaceholder = false;
-
-                            if ($ch < 'a' || $ch > 'z') {
-                                $routeStr .= $ch;
-                            }
-
-                            continue;
+                        if ($replace !== null) {
+                            $routeStr .= $replace;
                         }
+                        $lookingPlaceholder = false;
+
+                        if ($ch < 'a' || $ch > 'z') {
+                            $routeStr .= $ch;
+                        }
+
+                        continue;
                     }
                 } else {
                     if ($ch === ':') {

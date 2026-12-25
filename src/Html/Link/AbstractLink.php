@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,42 +13,34 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Link;
 
+use Phalcon\Contracts\Html\Link\LinkTypes;
 use Phalcon\Support\Collection;
 
 /**
- * @property Collection $attributes
- * @property string     $href
- * @property Collection $rels
- * @property bool       $templated
+ * @phpstan-import-type link_attribute_value from LinkTypes
+ * @phpstan-import-type link_attributes from LinkTypes
+ * @phpstan-import-type link_rels from LinkTypes
  */
 abstract class AbstractLink
 {
     /**
-     * @var Collection
+     * @phpstan-var Collection<link_attribute_value>
      */
     protected Collection $attributes;
 
-    /**
-     * @var string
-     */
     protected string $href = "";
 
     /**
-     * @var Collection
+     * @phpstan-var Collection<bool>
      */
     protected Collection $rels;
 
-    /**
-     * @var bool
-     */
     protected bool $templated = false;
 
     /**
      * Link constructor.
      *
-     * @param string $rel
-     * @param string $href
-     * @param array  $attributes
+     * @phpstan-param link_attributes $attributes
      */
     public function __construct(
         string $rel = "",
@@ -68,14 +60,18 @@ abstract class AbstractLink
     /**
      * Returns a list of attributes that describe the target URI.
      *
-     * @return array
-     *   A key-value list of attributes, where the key is a string and the value
-     *  is either a PHP primitive or an array of PHP strings. If no values are
-     *  found an empty array MUST be returned.
+     * A key-value list of attributes, where the key is a string and the value
+     * is either a PHP primitive or an array of PHP strings. If no values are
+     * found an empty array MUST be returned.
+     *
+     * @phpstan-return link_attributes
      */
     protected function doGetAttributes(): array
     {
-        return $this->attributes->toArray();
+        /** @phpstan-var link_attributes $attributes */
+        $attributes = $this->attributes->toArray();
+
+        return $attributes;
     }
 
     /**
@@ -88,8 +84,6 @@ abstract class AbstractLink
      * - A URI template as defined by RFC 6570.
      *
      * If a URI template is returned, isTemplated() MUST return True.
-     *
-     * @return string
      */
     protected function doGetHref(): string
     {
@@ -102,18 +96,19 @@ abstract class AbstractLink
      * This method returns 0 or more relationship types for a link, expressed
      * as an array of strings.
      *
-     * @return string[]
+     * @phpstan-return link_rels
      */
     protected function doGetRels(): array
     {
-        return $this->rels->getKeys(false);
+        /** @phpstan-var link_rels $rels */
+        $rels = $this->rels->keys(false);
+
+        return $rels;
     }
 
     /**
-     * Returns whether this is a templated link.
-     *
-     * @return bool
-     *   True if this link object is templated, False otherwise.
+     * Returns whether this is a templated link. True if this link object is
+     * templated, False otherwise.
      */
     protected function doIsTemplated(): bool
     {
@@ -121,12 +116,9 @@ abstract class AbstractLink
     }
 
     /**
-     * @param string $key
-     * @param mixed  $value
-     *
-     * @return $this
+     * @phpstan-param link_attribute_value $value
      */
-    protected function doWithAttribute(string $key, mixed $value): self
+    protected function doWithAttribute(string $key, mixed $value): static
     {
         $newInstance = clone $this;
 
@@ -135,12 +127,7 @@ abstract class AbstractLink
         return $newInstance;
     }
 
-    /**
-     * @param string $href
-     *
-     * @return $this
-     */
-    protected function doWithHref(string $href): self
+    protected function doWithHref(string $href): static
     {
         $newInstance = clone $this;
 
@@ -150,12 +137,7 @@ abstract class AbstractLink
         return $newInstance;
     }
 
-    /**
-     * @param string $key
-     *
-     * @return $this
-     */
-    protected function doWithoutAttribute(string $key): self
+    protected function doWithoutAttribute(string $key): static
     {
         $newInstance = clone $this;
 
@@ -164,12 +146,7 @@ abstract class AbstractLink
         return $newInstance;
     }
 
-    /**
-     * @param string $key
-     *
-     * @return $this
-     */
-    protected function doWithoutRel(string $key): self
+    protected function doWithoutRel(string $key): static
     {
         $newInstance = clone $this;
 
@@ -178,12 +155,7 @@ abstract class AbstractLink
         return $newInstance;
     }
 
-    /**
-     * @param string $key
-     *
-     * @return $this
-     */
-    protected function doWithRel(string $key): self
+    protected function doWithRel(string $key): static
     {
         $newInstance = clone $this;
 
@@ -196,10 +168,6 @@ abstract class AbstractLink
      * Determines if a href is a templated link or not.
      *
      * @see https://tools.ietf.org/html/rfc6570
-     *
-     * @param string $href
-     *
-     * @return bool
      */
     protected function hrefIsTemplated(string $href): bool
     {

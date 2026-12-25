@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -36,7 +36,7 @@ final class InterfaceGuardTest extends AbstractUnitTestCase
     {
         // Non-null getDescription() (narrower than the contract's ?string) must
         // still satisfy the bridge + contract. A declaration failure errors here.
-        $role = new class implements RoleInterface {
+        $role = new class () implements RoleInterface {
             public function __toString(): string
             {
                 return 'admin';

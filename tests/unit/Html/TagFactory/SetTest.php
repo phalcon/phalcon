@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -37,7 +37,7 @@ final class SetTest extends AbstractUnitTestCase
         /**
          * Overriding 'a' with 'base'
          */
-        $factory->set('a', fn() => new Base($escaper));
+        $factory->set('a', fn () => new Base($escaper));
 
         $service = $factory->newInstance('a');
         $class   = Base::class;

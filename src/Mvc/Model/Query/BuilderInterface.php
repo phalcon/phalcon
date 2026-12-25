@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,23 +13,25 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model\Query;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Mvc\Model\QueryInterface;
 
 /**
  * Interface for Phalcon\Mvc\Model\Query\Builder
+ *
+ * @phpstan-import-type mvc_model_bind_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_types from MvcTypes
+ * @phpstan-import-type mvc_query_columns from MvcTypes
+ * @phpstan-import-type mvc_query_order from MvcTypes
  */
 interface BuilderInterface
 {
     public const OPERATOR_AND = "and";
+
     public const OPERATOR_OR  = "or";
 
     /**
      * Add a model to take part of the query
-     *
-     * @param string      $model
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function addFrom(
         string $model,
@@ -39,11 +41,8 @@ interface BuilderInterface
     /**
      * Appends a condition to the current conditions using a AND operator
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function andWhere(
         string $conditions,
@@ -53,13 +52,6 @@ interface BuilderInterface
 
     /**
      * Appends a BETWEEN condition to the current conditions
-     *
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     * @param string $operator
-     *
-     * @return BuilderInterface
      */
     public function betweenWhere(
         string $expr,
@@ -111,12 +103,8 @@ interface BuilderInterface
      *     ]
      * );
      *```
-     *
-     * @param array|string $columns
-     *
-     * @return BuilderInterface
      */
-    public function columns(array | string $columns): BuilderInterface;
+    public function columns(mixed $columns): BuilderInterface;
 
     /**
      * Sets SELECT DISTINCT / SELECT ALL flag
@@ -125,10 +113,6 @@ interface BuilderInterface
      * $builder->distinct("status");
      * $builder->distinct(null);
      *```
-     *
-     * @param mixed $distinct
-     *
-     * @return BuilderInterface
      */
     public function distinct(mixed $distinct): BuilderInterface;
 
@@ -138,33 +122,27 @@ interface BuilderInterface
      *```php
      * $builder->forUpdate(true);
      *```
-     *
-     * @param bool $forUpdate
-     *
-     * @return BuilderInterface
      */
     public function forUpdate(bool $forUpdate): BuilderInterface;
 
     /**
      * Sets the models who makes part of the query
      *
-     * @param array|string $models
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_query_columns $models
      */
-    public function from(array | string $models): BuilderInterface;
+    public function from(mixed $models): BuilderInterface;
 
     /**
      * Returns default bind params
      *
-     * @return array
+     * @phpstan-return mvc_model_bind_params
      */
     public function getBindParams(): array;
 
     /**
      * Returns default bind types
      *
-     * @return array
+     * @phpstan-return mvc_model_bind_types
      */
     public function getBindTypes(): array;
 
@@ -172,62 +150,62 @@ interface BuilderInterface
      * Return the columns to be queried
      *
      * @return array|string|null
+     *
+     * @phpstan-return mvc_query_columns|null
      */
-    public function getColumns(): array | string | null;
+    public function getColumns();
 
     /**
      * Returns SELECT DISTINCT / SELECT ALL flag
-     *
-     * @return bool
      */
-    public function getDistinct(): bool;
+    public function getDistinct(): bool | null;
 
     /**
      * Return the models who makes part of the query
      *
      * @return array|string|null
+     *
+     * @phpstan-return mvc_query_columns|null
      */
-    public function getFrom(): array | string | null;
+    public function getFrom();
 
     /**
      * Returns the GROUP BY clause
      *
-     * @return array
+     * @phpstan-return array<array-key, string>
      */
     public function getGroupBy(): array;
 
     /**
      * Returns the HAVING condition clause
-     *
-     * @return string|null
      */
     public function getHaving(): string | null;
 
     /**
      * Return join parts of the query
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function getJoins(): array;
 
     /**
      * Returns the current LIMIT clause
      *
-     * @return string|array
+     * @return array|string
+     *
+     * @phpstan-return array<array-key, mixed>|int|string|null
      */
     public function getLimit();
 
     /**
      * Returns the models involved in the query
      *
-     * @return string|array|null
+     * @phpstan-return mvc_query_columns|null
      */
     public function getModels(): array | string | null;
 
     /**
      * Returns the current OFFSET clause
-     *
-     * @return int
      */
     public function getOffset(): int;
 
@@ -235,20 +213,18 @@ interface BuilderInterface
      * Return the set ORDER BY clause
      *
      * @return array|string|null
+     *
+     * @phpstan-return array<array-key, int|string>|string|null
      */
-    public function getOrderBy(): array | string | null;
+    public function getOrderBy();
 
     /**
      * Returns a PHQL statement built based on the builder parameters
-     *
-     * @return string
      */
     public function getPhql(): string;
 
     /**
      * Returns the query built
-     *
-     * @return QueryInterface
      */
     public function getQuery(): QueryInterface;
 
@@ -256,26 +232,23 @@ interface BuilderInterface
      * Return the conditions for the query
      *
      * @return array|string|null
+     *
+     * @phpstan-return array<array-key, mixed>|string|null
      */
-    public function getWhere(): array | string | null;
+    public function getWhere();
 
     /**
      * Sets a GROUP BY clause
      *
-     * @param mixed $group
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, string>|string|null $group
      */
     public function groupBy(mixed $group): BuilderInterface;
 
     /**
      * Sets a HAVING condition clause
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function having(
         string $conditions,
@@ -285,12 +258,6 @@ interface BuilderInterface
 
     /**
      * Adds an INNER join to the query
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function innerJoin(
         string $model,
@@ -301,11 +268,7 @@ interface BuilderInterface
     /**
      * Appends an IN condition to the current conditions
      *
-     * @param string $expr
-     * @param array  $values
-     * @param string $operator
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function inWhere(
         string $expr,
@@ -315,12 +278,6 @@ interface BuilderInterface
 
     /**
      * Adds an :type: join (by default type - INNER) to the query
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function join(
         string $model,
@@ -330,12 +287,6 @@ interface BuilderInterface
 
     /**
      * Adds a LEFT join to the query
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function leftJoin(
         string $model,
@@ -345,23 +296,11 @@ interface BuilderInterface
 
     /**
      * Sets a LIMIT clause
-     *
-     * @param int        $limit
-     * @param mixed|null $offset
-     *
-     * @return BuilderInterface
      */
     public function limit(int $limit, mixed $offset = null): BuilderInterface;
 
     /**
      * Appends a NOT BETWEEN condition to the current conditions
-     *
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     * @param string $operator
-     *
-     * @return BuilderInterface
      */
     public function notBetweenWhere(
         string $expr,
@@ -373,11 +312,7 @@ interface BuilderInterface
     /**
      * Appends a NOT IN condition to the current conditions
      *
-     * @param string $expr
-     * @param array  $values
-     * @param string $operator
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function notInWhere(
         string $expr,
@@ -387,28 +322,19 @@ interface BuilderInterface
 
     /**
      * Sets an OFFSET clause
-     *
-     * @param int $offset
-     *
-     * @return BuilderInterface
      */
     public function offset(int $offset): BuilderInterface;
 
     /**
      * Sets an ORDER BY condition clause
-     *
-     * @param array|string $orderBy
      */
-    public function orderBy(array | string $orderBy): BuilderInterface;
+    public function orderBy(mixed $orderBy): BuilderInterface;
 
     /**
      * Appends a condition to the current conditions using an OR operator
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function orWhere(
         string $conditions,
@@ -418,12 +344,6 @@ interface BuilderInterface
 
     /**
      * Adds a RIGHT join to the query
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function rightJoin(
         string $model,
@@ -434,10 +354,7 @@ interface BuilderInterface
     /**
      * Set default bind parameters
      *
-     * @param array $bindParams
-     * @param bool  $merge
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
      */
     public function setBindParams(
         array $bindParams,
@@ -447,10 +364,7 @@ interface BuilderInterface
     /**
      * Set default bind types
      *
-     * @param array $bindTypes
-     * @param bool  $merge
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function setBindTypes(
         array $bindTypes,
@@ -460,15 +374,20 @@ interface BuilderInterface
     /**
      * Sets conditions for the query
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function where(
         string $conditions,
         array $bindParams = [],
         array $bindTypes = []
     ): BuilderInterface;
+
+    // TODO v7: promote the custom resultset-row-class accessors into this
+    // interface. They are implemented on Phalcon\Mvc\Model\Query\Builder but
+    // are kept out of the contract in 5.x to avoid breaking existing
+    // BuilderInterface implementations in the wild.
+    //
+    // public function getResultsetRowClass(): string;
+    // public function setResultsetRowClass(string $resultsetRowClass): BuilderInterface;
 }

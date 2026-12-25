@@ -17,34 +17,32 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper;
 
+use Phalcon\Contracts\Html\HtmlTypes;
+
 use const PHP_EOL;
 
 /**
  * Class AbstractList
+ *
+ * @phpstan-import-type html_attributes from HtmlTypes
+ * @phpstan-import-type html_element_store from HtmlTypes
  */
 abstract class AbstractList extends AbstractHelper
 {
     /**
-     * @var array
+     * @phpstan-var html_attributes
      */
-    protected array $attributes = [];
+    protected array $attributes  = [];
 
-    /**
-     * @var string
-     */
     protected string $elementTag = 'li';
 
     /**
-     * @var array
+     * @phpstan-var html_element_store
      */
     protected array $store = [];
 
     /**
-     * @param string      $indent
-     * @param string|null $delimiter
-     * @param array       $attributes
-     *
-     * @return static
+     * @phpstan-param html_attributes $attributes
      */
     public function __invoke(
         string $indent = '    ',
@@ -52,7 +50,7 @@ abstract class AbstractList extends AbstractHelper
         array $attributes = []
     ): static {
         $this->attributes = $attributes;
-        $this->delimiter  = null === $delimiter ? PHP_EOL : $delimiter;
+        $this->delimiter  = empty($delimiter) ? PHP_EOL : $delimiter;
         $this->indent     = $indent;
         $this->store      = [];
 
@@ -61,8 +59,6 @@ abstract class AbstractList extends AbstractHelper
 
     /**
      * Generates and returns the HTML for the list.
-     *
-     * @return string
      */
     public function __toString()
     {
@@ -85,11 +81,7 @@ abstract class AbstractList extends AbstractHelper
     }
 
     /**
-     *
      * Returns the tag name.
-     *
-     * @return string
-     *
      */
-    abstract protected function getTag();
+    abstract protected function getTag(): string;
 }

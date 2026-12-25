@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -34,6 +34,35 @@ final class ConstructTest extends AbstractUnitTestCase
         $image  = new Imagick($source);
 
         $this->assertInstanceOf(Imagick::class, $image);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-19
+     */
+    public function testImageAdapterImagickConstructCoalescesGif(): void
+    {
+        $image = new Imagick(
+            Talon::settings()->supportPath('assets/images/example-gif.gif')
+        );
+
+        $native     = $image->getImage();
+        $geometries = [];
+
+        $native->setIteratorIndex(0);
+
+        do {
+            $geometries[] = $native->getImageWidth() . 'x' . $native->getImageHeight();
+        } while ($native->nextImage());
+
+        // Coalescing lifts every sub frame back to the full canvas
+        $this->assertSame(
+            ['960x640'],
+            array_values(array_unique($geometries))
+        );
+
+        $this->assertSame(960, $image->getWidth());
+        $this->assertSame(640, $image->getHeight());
     }
 
     /**

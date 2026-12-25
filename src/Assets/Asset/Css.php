@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,22 +17,11 @@ use Phalcon\Assets\Asset as AssetBase;
 
 /**
  * Represents CSS assets
- *
- * Class Css
- *
- * @package Phalcon\Assets\Asset
  */
 class Css extends AssetBase
 {
     /**
      * Css constructor.
-     *
-     * @param string                $path
-     * @param bool                  $local
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
-     * @param string|null           $version
-     * @param bool                  $autoVersion
      */
     public function __construct(
         string $path,

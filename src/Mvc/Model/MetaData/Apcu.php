@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,7 @@ namespace Phalcon\Mvc\Model\MetaData;
 
 use Exception;
 use Phalcon\Cache\AdapterFactory;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Mvc\Model\MetaData;
 
 /**
@@ -34,21 +35,23 @@ use Phalcon\Mvc\Model\MetaData;
  *     ]
  * );
  *```
+ *
+ * @phpstan-import-type storage_adapter_options from StorageTypes
  */
 class Apcu extends MetaData
 {
     /**
      * Phalcon\Mvc\Model\MetaData\Apcu constructor
      *
-     * @param AdapterFactory       $factory
      * @param array<string, mixed> $options
      *
      * @throws Exception
      */
-    public function __construct(AdapterFactory $factory, array $options = [])
+    public function __construct(AdapterFactory $factory, array | null $options = null)
     {
         $options["prefix"]   = $options["prefix"] ?? "ph-mm-apcu-";
         $options["lifetime"] = $options["lifetime"] ?? 172800;
+        /** @phpstan-var storage_adapter_options $options */
         $this->adapter       = $factory->newInstance("apcu", $options);
     }
 }

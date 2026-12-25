@@ -13,24 +13,19 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Arr;
 
-use Phalcon\Traits\Support\Helper\Arr\FilterTrait;
+use function is_callable;
 
 /**
  * Filters an array using array_filter. If a callback is supplied, it will be
  * used.
  */
-class Filter
+class Filter extends AbstractArr
 {
-    use FilterTrait;
-
     /**
      * @param array<array-key, mixed> $collection
-     * @param callable|null           $method
-     *
-     * @return array
      */
-    public function __invoke(array $collection, callable | null $method = null)
+    public function __invoke(array $collection, mixed $method = null): mixed
     {
-        return $this->toFilter($collection, $method);
+        return $this->toFilter($collection, is_callable($method) ? $method : null);
     }
 }

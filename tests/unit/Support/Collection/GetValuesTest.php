@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,11 +26,11 @@ final class GetValuesTest extends AbstractCollectionTestCase
     public function testSupportCollectionGetValues(
         string $class,
     ): void {
-        $data = $this->getData();
+        $data       = $this->getData();
         $collection = new $class($data);
 
         $expected = $this->getDataValues();
-        $actual = $collection->getValues();
+        $actual   = $collection->getValues();
         $this->assertSame($expected, $actual);
     }
 }

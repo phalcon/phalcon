@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,21 +14,19 @@ declare(strict_types=1);
 namespace Phalcon\Events;
 
 use Closure;
+use Phalcon\Contracts\Events\Enumerable;
+use Phalcon\Contracts\Events\EventsTypes;
 use Phalcon\Contracts\Events\Stoppable;
 use Phalcon\Contracts\Events\Subscriber;
-use Phalcon\Db\Event\AbstractModelEvent;
-use Phalcon\Db\Event\ModelEventNameEnum;
 use Phalcon\Events\Exceptions\InvalidEventHandler;
 use Phalcon\Events\Exceptions\InvalidEventType;
 use Phalcon\Events\Exceptions\InvalidSubscriberConfiguration;
 use Phalcon\Events\Exceptions\NoListenersForEvent;
-use Psr\EventDispatcher\EventDispatcherInterface;
-use Psr\EventDispatcher\StoppableEventInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Throwable;
 
 use function array_splice;
 use function array_values;
-use function call_user_func_array;
 use function count;
 use function is_array;
 use function is_callable;
@@ -45,27 +43,36 @@ use function substr;
  * needed, the normal flow of operation. With the EventsManager the developer
  * can create hooks or plugins that will offer monitoring of data, manipulation,
  * conditional execution and much more.
+ *
+ * @phpstan-import-type events_method_exists_cache from EventsTypes
+ * @phpstan-import-type events_name_cache from EventsTypes
+ * @phpstan-import-type events_queue from EventsTypes
+ * @phpstan-import-type events_storage from EventsTypes
+ * @phpstan-import-type events_subscriber_events_cache from EventsTypes
+ * @phpstan-import-type events_subscriber_listener from EventsTypes
+ * @phpstan-import-type events_subscribers from EventsTypes
  */
-class Manager implements ManagerInterface, EventDispatcherInterface
+class Manager implements ManagerInterface, Enumerable
 {
-    /**
-     * @var bool
-     */
+    use WeakTypesTrait;
+
     protected bool $collect = false;
 
-    /**
-     * @var bool
-     */
     protected bool $enablePriorities = false;
 
     /**
      * Parsed-eventType cache. Memoizes the strpos + substr work done in
-     * fire() so the same event name fired repeatedly collapses to a single
+     * fire() so the same event name fired repeatedly (the common case
+     * for db:beforeQuery, model:afterSave, etc.) collapses to a single
      * hash lookup.
      *
      * Shape: `eventNameCache[$eventType] = [typePrefix, eventName]`
      *
-     * @var array
+     * Unbounded by design - distinct event types in a typical Phalcon
+     * application are well under 100 keys, and the cache never needs
+     * invalidation (parse is deterministic for a given eventType string).
+     *
+     * @phpstan-var events_name_cache
      */
     protected array $eventNameCache = [];
 
@@ -79,49 +86,65 @@ class Manager implements ManagerInterface, EventDispatcherInterface
      *       ...
      *   ]
      *
-     * `type` is classified once at attach() time so the dispatch loop can
+     * Kept sorted by priority descending when priorities are enabled
+     * (FIFO within the same priority); otherwise listeners are simply
+     * appended in attach order.
+     *
+     * `type` is classified once at attach() time so dispatch() can
      * route via a simple branch:
      *
-     *   0 - Closure
-     *   1 - [obj, method] array callable
-     *   2 - plain object: method named after the event
-     *   3 - generic callable (string fn name, invokable object, etc.)
+     *   0 - Closure: direct invocation via `{handler}(args)`, no
+     *       arg-array alloc per call
+     *   1 - [obj, method] array callable: direct dynamic dispatch
+     *       `handler[0]->{handler[1]}(args)`
+     *   2 - plain object: dynamic dispatch via method named after the
+     *       event (the classic Phalcon listener pattern); class name is
+     *       captured at attach time to skip get_class() per fire
+     *   3 - generic callable (string fn name, invokable object,
+     *       [class, staticMethod]): call_user_func_array
      *
-     * @var array
+     * @phpstan-var events_storage
      */
     protected array $events = [];
 
     /**
-     * Re-entrancy depth of fire()/fireAll(). 0 means no fire is in progress.
-     * Used to keep nested fire() calls from clobbering the outer caller's
-     * `$this->responses` accumulator.
-     *
-     * @var int
+     * Re-entrancy depth of fire()/fireAll(). 0 means no fire is in
+     * progress. Incremented on every fire entry, decremented on exit.
+     * Used to keep nested fire() calls from clobbering the outer
+     * caller's `$this->responses` accumulator.
      */
     protected int $fireDepth = 0;
 
     /**
+     * True when the object is a subclass of this class: fire() then calls
+     * the beforeFire() and afterFire() hooks. Null until the first fire.
+     */
+    protected ?bool $fireHooks = null;
+
+    /**
      * Manager-level kill switch. When true, every fire()/fireAll()/
-     * fireQueue() call returns immediately without dispatching. Cleared by
-     * resume().
-     *
-     * @var bool
+     * fireQueue() call returns immediately (null or empty array) without
+     * dispatching. Cleared by resume(). Survives across fire() calls,
+     * unlike Event::stop() which only stops the current dispatch chain.
      */
     protected bool $halted = false;
 
     /**
-     * Memoized method_exists() results for the plain-object dispatch path.
-     * Keyed by `handlerClass => [methodName => bool]`.
+     * Memoized method_exists() results for the OBJECT_METHOD dispatch
+     * path in dispatch(). Keyed by `handlerClass => [methodName => bool]`.
+     * A class doesn't gain methods at runtime so the lookup is permanent.
      *
-     * @var array
+     * @phpstan-var events_method_exists_cache
      */
     protected array $methodExistsCache = [];
 
     /**
      * Maximum number of distinct handler classes retained in
-     * methodExistsCache. 0 (default) keeps the unbounded behavior.
-     *
-     * @var int
+     * methodExistsCache. 0 (default) keeps the original unbounded
+     * behavior; a positive value clears the cache when adding a new
+     * class would exceed it. Re-warming is cheap (method_exists is
+     * O(1)) and the cap is meant for very long-lived workers that see
+     * many distinct listener classes over time.
      */
     protected int $methodExistsCacheLimit = 0;
 
@@ -132,30 +155,30 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * When true, a listener returning literal `false` (with the event's
-     * `cancelable` flag on) short-circuits the dispatch loop and pins the
-     * fire() return as `false`. Default off.
-     *
-     * @var bool
+     * `cancelable` flag on) short-circuits the dispatch loop and pins
+     * the fire() return as `false`. Default off - preserves the pre-5.13
+     * "last-wins" contract for codebases that rely on later listeners
+     * overriding an earlier false return [#17019].
      */
     protected bool $stopOnFalse = false;
 
     /**
-     * When true, fire()/fireAll() throw on dispatch of an event that has zero
-     * matching listeners. Default off.
-     *
-     * @var bool
+     * When true, fire()/fireAll() throw on dispatch of an event that
+     * has zero matching listeners. Catches typos in dev. Default off.
      */
     protected bool $strict = false;
 
     /**
      * Memoized getSubscribedEvents() maps keyed by Subscriber class name.
+     * The static method's return is stable for the lifetime of a class
+     * definition, so the cache never needs invalidation.
      *
-     * @var array
+     * @phpstan-var events_subscriber_events_cache
      */
     protected array $subscriberEventsCache = [];
 
     /**
-     * @var array
+     * @phpstan-var events_subscribers
      */
     protected array $subscribers = [];
 
@@ -163,10 +186,6 @@ class Manager implements ManagerInterface, EventDispatcherInterface
      * Registers an event subscriber. The subscriber's getSubscribedEvents()
      * map is parsed and each entry is attached through the regular listener
      * pipeline.
-     *
-     * @param Subscriber $subscriber
-     *
-     * @return void
      */
     public function addSubscriber(Subscriber $subscriber): void
     {
@@ -179,14 +198,12 @@ class Manager implements ManagerInterface, EventDispatcherInterface
         }
 
         foreach ($this->subscriberEventsCache[$className] as $eventName => $params) {
-            $this->processSubscriberEntry($subscriber, $eventName, $params, false);
+            self::weakCallMethod($this, 'processSubscriberEntry', [$subscriber, $eventName, $params, false]);
         }
     }
 
     /**
      * Returns if priorities are enabled
-     *
-     * @return bool
      */
     public function arePrioritiesEnabled(): bool
     {
@@ -196,24 +213,21 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     /**
      * Attach a listener to the events manager
      *
-     * @param string|string[] $eventType
-     * @param object|callable $handler
-     * @param int             $priority
-     *
-     * @return void
      * @throws InvalidEventHandler
      */
     final public function attach(
-        string | array $eventType,
-        callable | object $handler,
+        string $eventType,
+        mixed $handler,
         int $priority = self::DEFAULT_PRIORITY
     ): void {
-        if (is_array($eventType)) {
-            $eventType = join(':', $eventType);
-        }
-
-        // Classify the handler type ONCE so the dispatch loop doesn't have to
+        // Classify the handler type ONCE so fireQueue() doesn't have to
         // run instanceof / is_callable per fire per listener.
+        //
+        //   0 - Closure: direct invocation via Zephir {handler}(args)
+        //   1 - [obj, method] array callable: direct dynamic dispatch
+        //   2 - plain object, method named after the event (classic Phalcon)
+        //   3 - generic callable: string function, invokable object,
+        //       [class, staticMethod] etc.
         if ($handler instanceof Closure) {
             $type = 0;
         } elseif (
@@ -252,7 +266,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
      * Removes every registered subscriber and detaches each listener they
      * contributed. Listeners attached via attach() are untouched.
      *
-     * @return void
+     * Iterates a snapshot of `subscribers` so removeSubscriber() can safely
+     * mutate the original property during the walk.
      */
     public function clearSubscribers(): void
     {
@@ -266,10 +281,6 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     /**
      * Tells the event manager if it needs to collect all the responses returned
      * by every registered listener in a single fire
-     *
-     * @param bool $collect
-     *
-     * @return void
      */
     public function collectResponses(bool $collect): void
     {
@@ -279,13 +290,9 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     /**
      * Detach the listener from the events manager
      *
-     * @param string          $eventType
-     * @param object|callable $handler
-     *
-     * @return void
      * @throws InvalidEventHandler
      */
-    public function detach(string $eventType, object | callable $handler): void
+    public function detach(string $eventType, mixed $handler): void
     {
         if (false === $this->isValidHandler($handler)) {
             throw new InvalidEventHandler();
@@ -304,7 +311,7 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
         // Drop the key when the last listener is gone so fire() can
         // short-circuit cleanly and hasListeners() tells the truth.
-        if (count($newQueue) > 0) {
+        if (!empty($newQueue)) {
             $this->events[$eventType] = $newQueue;
         } else {
             unset($this->events[$eventType]);
@@ -313,10 +320,6 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Removes all events from the EventsManager
-     *
-     * @param string|null $type
-     *
-     * @return void
      */
     public function detachAll(string | null $type = null): void
     {
@@ -330,22 +333,19 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Dispatches an object event to the appropriate event listeners.
+     * Dispatches an object event to its listeners, routed by an explicit name
+     * (a string, or a [class, method] array) or, failing that, by the event's
+     * class name. Listeners receive the event object. Propagation stops when
+     * the event implements Phalcon\Contracts\Events\Stoppable and reports it
+     * is stopped.
      *
-     * PSR-14 shaped: listeners receive the (possibly mutated) event object.
-     * Propagation stops when the event implements
-     * {@see StoppableEventInterface} and reports it is stopped.
-     *
-     * @param object               $event  The event object to be dispatched.
-     * @param string|string[]|null $name   Optional event name to look for.
-     * @param object|null          $source Optional source object.
-     *
-     * @return mixed The last listener result or null when no listener matches.
+     * @param string|string[]|null $name
+     * @param object|null          $source
      */
     public function dispatch(
         object $event,
-        string | array | null $name = null,
-        ?object $source = null
+        mixed $name = null,
+        mixed $source = null
     ): mixed {
         if (empty($this->events)) {
             return null;
@@ -361,6 +361,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             if (false !== $colonPos) {
                 $methodName = substr($name, $colonPos + 1);
             }
+        } else {
+            $name = null;
         }
 
         if (null !== $name && !empty($this->events[$name])) {
@@ -378,9 +380,13 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     /**
      * Set if priorities are enabled in the EventsManager.
      *
-     * @param bool $enablePriorities
-     *
-     * @return void
+     * A priority queue of events is a data structure similar
+     * to a regular queue of events: we can also put and extract
+     * elements from it. The difference is that each element in a
+     * priority queue is associated with a value called priority.
+     * This value is used to order elements of a queue: elements
+     * with higher priority are retrieved before the elements with
+     * lower priority.
      */
     public function enablePriorities(bool $enablePriorities): void
     {
@@ -395,12 +401,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
      * $eventsManager->fire("db", $connection);
      *```
      *
-     * @param string $eventType
-     * @param object $source
-     * @param mixed  $data
-     * @param bool   $cancelable
+     * @param bool|null $stopOnFalse
      *
-     * @return mixed
      * @throws InvalidEventType
      * @throws NoListenersForEvent
      */
@@ -408,18 +410,46 @@ class Manager implements ManagerInterface, EventDispatcherInterface
         string $eventType,
         object $source,
         mixed $data = null,
-        bool $cancelable = true
+        bool $cancelable = true,
+        mixed $stopOnFalse = null
     ): mixed {
-        // Manager-level kill switch.
+        /**
+         * Per-call override of setStopOnFalse(): `true` makes a listener's
+         * `false` final for this fire only, `false` keeps last-wins, `null`
+         * uses the manager setting. Not part of the Manager contract.
+         */
+        if (null === $stopOnFalse) {
+            $stop = $this->stopOnFalse;
+        } else {
+            $stop = (bool) $stopOnFalse;
+        }
+
+        // Manager-level kill switch - halt() trips this and every fire
+        // returns null without dispatching until resume() clears it.
         if ($this->halted) {
             return null;
         }
 
-        if (false === $this->beforeFire($eventType, $source, $data, $cancelable)) {
+        /**
+         * The beforeFire() and afterFire() hooks do nothing in this class.
+         * Call them only for a subclass. The class of the object does not
+         * change, so the check runs once.
+         */
+        $fireHooks = $this->fireHooks;
+
+        if (null === $fireHooks) {
+            $fireHooks       = static::class !== self::class;
+            $this->fireHooks = $fireHooks;
+        }
+
+        if ($fireHooks && false === $this->beforeFire($eventType, $source, $data, $cancelable)) {
             return null;
         }
 
         // Fast exit on a manager with no listeners attached at all.
+        // Done BEFORE parsing the eventType so a misformed name (no
+        // colon) doesn't raise "Invalid event type" on a manager that
+        // would have had nothing to dispatch to anyway.
         if (empty($this->events)) {
             if ($this->strict) {
                 throw new NoListenersForEvent($eventType);
@@ -428,19 +458,15 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             return null;
         }
 
+        // Cache hit: the eventType parse is deterministic, and the same
+        // names fire over and over (db:beforeQuery × N per request etc.).
+        // After warm-up this collapses to a single hash lookup.
         if (isset($this->eventNameCache[$eventType])) {
             [$type, $eventName] = $this->eventNameCache[$eventType];
         } else {
             $colonPos = strpos($eventType, ':');
 
             if (false === $colonPos) {
-                // PSR-14 bridge: a colon-less event type with an object as
-                // its data is delegated to dispatch() so object events can be
-                // fired through the legacy fire() entry point.
-                if (is_object($data)) {
-                    return $this->dispatch($data, $eventType, $source);
-                }
-
                 throw new InvalidEventType($eventType);
             }
 
@@ -453,6 +479,9 @@ class Manager implements ManagerInterface, EventDispatcherInterface
         $hasTypeQueue = isset($this->events[$type]);
         $hasFullQueue = isset($this->events[$eventType]);
 
+        // Short-circuit BEFORE allocating Event: in production most fires
+        // have zero matching listeners (a model lifecycle event with no
+        // user-attached behavior, a DB event without a tracer, etc.).
         if (!$hasTypeQueue && !$hasFullQueue) {
             if ($this->strict) {
                 throw new NoListenersForEvent($eventType);
@@ -461,6 +490,9 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             return null;
         }
 
+        // Increment reentrancy depth. Nested fire() calls stash and
+        // restore $this->responses so the outer caller's collected
+        // state is never clobbered.
         $wasDepth        = $this->fireDepth;
         $this->fireDepth = $wasDepth + 1;
         $collect         = $this->collect;
@@ -474,6 +506,10 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             $this->responses = [];
         }
 
+        // Wrap dispatch in try/catch so a throwing listener cannot
+        // leak the incremented fireDepth or the stashed responses -
+        // important for long-lived managers (workers, daemons) where
+        // a single dirty teardown would poison every subsequent fire.
         try {
             $event  = new Event($eventName, $source, $data, $cancelable);
             $status = null;
@@ -486,14 +522,20 @@ class Manager implements ManagerInterface, EventDispatcherInterface
                     $source,
                     $data,
                     $cancelable,
-                    $collect
+                    $collect,
+                    $stop
                 );
             }
 
+            // stopOnFalse propagation: dispatch already short-circuited
+            // its queue; skip the fully-qualified queue too and pin
+            // the fire() return as false.
+            // A new event is not stopped: only a listener of the type
+            // queue can stop it before the fully-qualified queue.
             if (
-                !($this->stopOnFalse && $cancelable && false === $status)
+                !($stop && $cancelable && false === $status)
                 && $hasFullQueue
-                && (!$cancelable || !$event->isStopped())
+                && (!$cancelable || !$hasTypeQueue || !$event->isStopped())
             ) {
                 $status = $this->runQueue(
                     $this->events[$eventType],
@@ -502,7 +544,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
                     $source,
                     $data,
                     $cancelable,
-                    $collect
+                    $collect,
+                    $stop
                 );
             }
         } catch (Throwable $ex) {
@@ -521,20 +564,25 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
         $this->fireDepth = $wasDepth;
 
-        return $this->afterFire($status, $eventType, $source, $data, $cancelable);
+        if ($fireHooks) {
+            return $this->afterFire($status, $eventType, $source, $data, $cancelable);
+        }
+
+        return $status;
     }
 
     /**
-     * Fires an event and returns every listener's return value as an indexed
-     * array. Independent of collectResponses(); the caller's collected state
-     * on `$this->responses` is preserved (stashed and restored).
+     * Fires an event and returns every listener's return value as an
+     * indexed array. Independent of collectResponses(); the caller's
+     * collected state on `$this->responses` is preserved (stashed and
+     * restored across the call).
      *
-     * @param string $eventType
-     * @param object $source
-     * @param mixed  $data
-     * @param bool   $cancelable
+     *```php
+     * $results = $eventsManager->fireAll("db:beforeQuery", $connection);
+     *```
      *
-     * @return array
+     * @return array<array-key, mixed>
+     *
      * @throws InvalidEventType
      * @throws NoListenersForEvent
      */
@@ -599,14 +647,17 @@ class Manager implements ManagerInterface, EventDispatcherInterface
                     $source,
                     $data,
                     $cancelable,
-                    true
+                    true,
+                    $this->stopOnFalse
                 );
             }
 
+            // A new event is not stopped: only a listener of the type
+            // queue can stop it before the fully-qualified queue.
             if (
                 !($this->stopOnFalse && $cancelable && false === $dispatchStatus)
                 && $hasFullQueue
-                && (!$cancelable || !$event->isStopped())
+                && (!$cancelable || !$hasTypeQueue || !$event->isStopped())
             ) {
                 $this->runQueue(
                     $this->events[$eventType],
@@ -615,7 +666,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
                     $source,
                     $data,
                     $cancelable,
-                    true
+                    true,
+                    $this->stopOnFalse
                 );
             }
         } catch (Throwable $ex) {
@@ -635,12 +687,12 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     /**
      * Internal handler to call a queue of events.
      *
-     * Kept as a thin BC wrapper around the private dispatch loop.
+     * Kept at its original 2-arg signature for BC; thin wrapper around
+     * the private `dispatch()` helper. Direct callers pay the cost of
+     * re-extracting metadata from the Event; the framework's own fire()
+     * path bypasses this wrapper and calls dispatch() with hoisted args.
      *
-     * @param array          $queue
-     * @param EventInterface $event
-     *
-     * @return mixed
+     * @phpstan-param events_queue $queue
      */
     final public function fireQueue(array $queue, EventInterface $event): mixed
     {
@@ -648,6 +700,13 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             return null;
         }
 
+        /**
+         * The contract does not declare getSource(), and its getType() gives
+         * mixed. Event declares both. An event without getSource() fails
+         * here at run time. Remove this when the contract declares both.
+         *
+         * @phpstan-var Event $event
+         */
         return $this->runQueue(
             $queue,
             $event,
@@ -655,14 +714,37 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             $event->getSource(),
             $event->getData(),
             $event->isCancelable(),
-            $this->collect
+            $this->collect,
+            $this->stopOnFalse
         );
     }
 
     /**
-     * Returns all the attached listeners of a certain type
+     * Returns every event type that currently has at least one listener,
+     * mapped to that type's listeners. Types contributed by subscribers are
+     * included, because addSubscriber() attaches through the regular listener
+     * pipeline.
      *
-     * @param string $type
+     * Unwrapping is delegated to getListeners() so the internal shape of
+     * $this->events is read in exactly one place.
+     *
+     * @return array<string, array<array-key, mixed>>
+     */
+    public function getListenerMap(): array
+    {
+        $map = [];
+
+        foreach (array_keys($this->events) as $type) {
+            /** @var array<array-key, mixed> $listeners */
+            $listeners  = self::weakCallMethod($this, 'getListeners', [$type]);
+            $map[$type] = $listeners;
+        }
+
+        return $map;
+    }
+
+    /**
+     * Returns all the attached listeners of a certain type
      *
      * @return array<array-key, mixed>
      */
@@ -681,8 +763,7 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Returns the configured method_exists-cache cap (0 = unlimited).
-     *
-     * @return int
+     * See setMethodExistsCacheLimit().
      */
     public function getMethodExistsCacheLimit(): int
     {
@@ -701,9 +782,10 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Returns the list of registered subscriber instances.
+     * Returns the list of registered subscriber instances. Useful for
+     * introspection and test setup/teardown.
      *
-     * @return array
+     * @phpstan-return list<Subscriber>
      */
     public function getSubscribers(): array
     {
@@ -713,9 +795,9 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     /**
      * Manager-level kill switch. After halt(), every fire()/fireAll()/
      * fireQueue() call returns immediately without dispatching, until
-     * resume() is called.
-     *
-     * @return void
+     * resume() is called. Use this when a listener needs to abort all
+     * subsequent event activity for the lifetime of the manager (e.g.
+     * a security check that cancels everything downstream).
      */
     public function halt(): void
     {
@@ -724,10 +806,6 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Check whether certain type of event has listeners
-     *
-     * @param string $type
-     *
-     * @return bool
      */
     public function hasListeners(string $type): bool
     {
@@ -735,10 +813,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Check if the events manager is collecting all the responses returned by
-     * every registered listener in a single fire
-     *
-     * @return bool
+     * Check if the events manager is collecting all all the responses returned
+     * by every registered listener in a single fire
      */
     public function isCollecting(): bool
     {
@@ -747,8 +823,6 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Returns whether the manager-level kill switch is engaged. See halt().
-     *
-     * @return bool
      */
     public function isHalted(): bool
     {
@@ -757,8 +831,7 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Returns whether the stop-on-false short-circuit is enabled.
-     *
-     * @return bool
+     * See setStopOnFalse().
      */
     public function isStopOnFalse(): bool
     {
@@ -766,20 +839,15 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Returns whether strict mode is enabled.
-     *
-     * @return bool
+     * Returns whether strict mode is enabled. When true, fire()/fireAll()
+     * throw when an event has no matching listeners - useful in dev to
+     * catch typos. Default off.
      */
     public function isStrict(): bool
     {
         return $this->strict;
     }
 
-    /**
-     * @param mixed $handler
-     *
-     * @return bool
-     */
     public function isValidHandler(mixed $handler): bool
     {
         if (!is_object($handler) && !is_callable($handler)) {
@@ -791,11 +859,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Removes a previously registered subscriber. Detaches every listener the
-     * subscriber declared via getSubscribedEvents(). Idempotent.
-     *
-     * @param Subscriber $subscriber
-     *
-     * @return void
+     * subscriber declared via getSubscribedEvents(). Idempotent - calling
+     * with a subscriber that was never added (or already removed) is a no-op.
      */
     public function removeSubscriber(Subscriber $subscriber): void
     {
@@ -814,14 +879,13 @@ class Manager implements ManagerInterface, EventDispatcherInterface
         }
 
         foreach ($this->subscriberEventsCache[$className] as $eventName => $params) {
-            $this->processSubscriberEntry($subscriber, $eventName, $params, true);
+            self::weakCallMethod($this, 'processSubscriberEntry', [$subscriber, $eventName, $params, true]);
         }
     }
 
     /**
-     * Clears the manager-level kill switch set by halt().
-     *
-     * @return void
+     * Clears the manager-level kill switch set by halt(). Subsequent
+     * fire()/fireAll()/fireQueue() calls resume normal dispatch.
      */
     public function resume(): void
     {
@@ -830,11 +894,10 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Caps the number of distinct handler classes retained in the
-     * method_exists memoization cache. 0 disables the cap.
-     *
-     * @param int $methodExistsCacheLimit
-     *
-     * @return void
+     * method_exists memoization cache. 0 disables the cap (the
+     * default; preserves the original unbounded behavior). When the
+     * cap is exceeded, the cache is cleared and re-warms on subsequent
+     * fires.
      */
     public function setMethodExistsCacheLimit(int $methodExistsCacheLimit): void
     {
@@ -842,11 +905,13 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Enables/disables the stop-on-false short-circuit. Default off.
+     * Enables/disables the stop-on-false short-circuit. When true, a
+     * listener returning literal `false` (with cancelable=true) stops
+     * the current event's queue and pins the fire() return as `false`.
+     * Later listeners cannot overwrite the cancel. Default off.
      *
-     * @param bool $flag
-     *
-     * @return void
+     * Independent of halt() / event->stop() - only governs how the
+     * dispatch loop reacts to a `false` listener return.
      */
     public function setStopOnFalse(bool $flag): void
     {
@@ -854,12 +919,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Enables/disables strict mode. When true, fire()/fireAll() throw when
-     * dispatching an event with zero matching listeners.
-     *
-     * @param bool $strict
-     *
-     * @return void
+     * Enables/disables strict mode. When true, fire()/fireAll() throw
+     * when dispatching an event with zero matching listeners.
      */
     public function setStrict(bool $strict): void
     {
@@ -868,15 +929,13 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Extension seam invoked after an event has been dispatched to its
-     * listener queues. The base implementation returns `status` unchanged.
+     * listener queues. Receives the computed dispatch result as `status`
+     * and returns the value fire() hands back to its caller; the base
+     * implementation returns `status` unchanged. A subclass can override
+     * it to run bookkeeping or to post-process / rewrite the result.
      *
-     * @param mixed  $status
-     * @param string $eventType
-     * @param object $source
-     * @param mixed  $data
-     * @param bool   $cancelable
-     *
-     * @return mixed
+     * Only called when the event was actually dispatched; the halted and
+     * no-listener short-circuits in fire() return before reaching it.
      */
     protected function afterFire(
         mixed $status,
@@ -890,15 +949,12 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Extension seam invoked before an event is dispatched. The base
-     * implementation returns true, so dispatch proceeds. Returning false
-     * aborts the dispatch entirely.
-     *
-     * @param string $eventType
-     * @param object $source
-     * @param mixed  $data
-     * @param bool   $cancelable
-     *
-     * @return bool
+     * implementation returns true, so dispatch proceeds unchanged. A
+     * subclass can override it to inspect the source and data and, by
+     * returning false, abort the dispatch entirely - for example to
+     * redirect a deferred event onto an external queue. Invoked before the
+     * no-listener short-circuits, so it sees every fire(), including those
+     * with no locally attached listeners.
      */
     protected function beforeFire(
         string $eventType,
@@ -910,18 +966,15 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Stores a pre-classified listener tuple in the queue for an event type.
+     * Stores a pre-classified listener tuple in the queue for an event
+     * type. Bypasses attach()'s type classification - callers that
+     * already know the type (the subscriber path) skip the instanceof /
+     * is_callable cascade.
      *
-     * type=2 tuples carry a 4th element `className` so the dispatch loop can
+     * type=2 tuples carry a 4th element `className` so dispatch() can
      * skip the per-fire get_class() lookup against methodExistsCache.
      *
-     * @param string $eventType
-     * @param mixed  $handler
-     * @param int    $type
-     * @param int    $priority
-     * @param mixed  $className
-     *
-     * @return void
+     * @phpstan-param string|null $className
      */
     private function insertHandlerEntry(
         string $eventType,
@@ -982,14 +1035,8 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
     /**
      * Parses one entry of a subscriber's getSubscribedEvents() map and either
-     * attaches or detaches the resulting listeners.
+     * attaches or detaches the resulting listeners depending on `detaching`.
      *
-     * @param object $subscriber
-     * @param string $eventName
-     * @param mixed  $params
-     * @param bool   $detaching
-     *
-     * @return void
      * @throws InvalidSubscriberConfiguration
      */
     private function processSubscriberEntry(
@@ -1024,6 +1071,11 @@ class Manager implements ManagerInterface, EventDispatcherInterface
         $firstParam = $params[0];
 
         if (is_string($firstParam)) {
+            /**
+             * The Subscriber contract gives this entry as [method, priority].
+             *
+             * @phpstan-var events_subscriber_listener $params
+             */
             $methodName = $firstParam;
             $priority   = $params[1] ?? self::DEFAULT_PRIORITY;
 
@@ -1043,6 +1095,12 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
         if (is_array($firstParam)) {
             foreach ($params as $listener) {
+                /**
+                 * The Subscriber contract gives each entry as
+                 * [method, priority].
+                 *
+                 * @phpstan-var events_subscriber_listener $listener
+                 */
                 $methodName = $listener[0];
                 $priority   = $listener[1] ?? self::DEFAULT_PRIORITY;
 
@@ -1065,21 +1123,22 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Object-event dispatch loop used by dispatch(). Generic:
-     * closure/callable handlers receive the event object; plain-object
-     * handlers resolve to the model lifecycle method (via ModelEventNameEnum)
-     * or fall back to __invoke. Propagation stops when the event implements
-     * StoppableEventInterface and reports it is stopped.
+     * Object-event dispatch loop used by dispatch(). Closure/callable handlers
+     * receive the event object; plain-object handlers call the method named by
+     * the dispatch name (when provided) or fall back to __invoke. Propagation
+     * stops when the event implements Phalcon\Contracts\Events\Stoppable and
+     * reports it is stopped.
      *
-     * @param array  $queue
-     * @param object $event
+     * The listener type that attach() sets gives the handler shape. PHPStan
+     * cannot follow that link, thus each branch declares the shape.
      *
-     * @return mixed
+     * @phpstan-param events_queue $queue
+     * @phpstan-param string|null  $methodName
      */
     private function runObjectQueue(
         array $queue,
         object $event,
-        ?string $methodName = null
+        mixed $methodName
     ): mixed {
         $status  = null;
         $collect = $this->collect;
@@ -1089,18 +1148,16 @@ class Manager implements ManagerInterface, EventDispatcherInterface
             $type    = $tuple[1];
 
             if (0 === $type || 1 === $type || 3 === $type) {
+                /** @phpstan-var callable $handler */
                 $ret = $handler($event);
             } else {
-                // type 2: plain object handler.
+                /**
+                 * type 2: plain object handler.
+                 *
+                 * @phpstan-var object $handler
+                 */
                 if (null !== $methodName && method_exists($handler, $methodName)) {
                     $ret = $handler->{$methodName}($event);
-                } elseif (
-                    $event instanceof AbstractModelEvent
-                    && null !== ($modelMethod = ModelEventNameEnum::tryFromEventClass($event::class)?->value)
-                    && method_exists($handler, $modelMethod)
-                ) {
-                    // Bridge: model lifecycle event -> resolved method.
-                    $ret = $handler->{$modelMethod}($event);
                 } elseif (method_exists($handler, '__invoke')) {
                     $ret = $handler->__invoke($event);
                 } else {
@@ -1114,10 +1171,7 @@ class Manager implements ManagerInterface, EventDispatcherInterface
 
             $status = $ret;
 
-            if (
-                ($event instanceof Stoppable && $event->isPropagationStopped())
-                || ($event instanceof StoppableEventInterface && $event->isPropagationStopped())
-            ) {
+            if ($event instanceof Stoppable && $event->isPropagationStopped()) {
                 break;
             }
         }
@@ -1126,23 +1180,31 @@ class Manager implements ManagerInterface, EventDispatcherInterface
     }
 
     /**
-     * Hot dispatch loop for string events. Called by fire()/fireAll() with
-     * hoisted args and by fireQueue() as a BC wrapper. Owns the aggregation
-     * contract:
+     * Hot dispatch loop. Called by fire()/fireAll() with hoisted args,
+     * and by fireQueue() as a BC wrapper. Owns the documented
+     * aggregation contract:
      *
-     * 1. Last non-null wins.
-     * 2. stop() determinism: a listener that stops the event makes its return
-     *    the dispatch return (even if null) and the queue is abandoned.
+     * 1. **Last non-null wins** - `status` only updates when a listener
+     *    returns a non-null value. A chain of nulls leaves the last
+     *    real return intact.
+     * 2. **stop() determinism** - when a listener calls
+     *    `$event->stop()` (and cancelable=true), that listener's
+     *    return value becomes the dispatch return - even if null.
      *
-     * @param array          $queue
-     * @param EventInterface $event
-     * @param string         $eventName
-     * @param mixed          $source
-     * @param mixed          $data
-     * @param bool           $cancelable
-     * @param bool           $collect
+     * Note: returning `false` from a listener does **not** short-circuit
+     * the queue. Callers that want to stop downstream listeners must call
+     * `$event->stop()`. (Some consumers, like the dispatcher, check the
+     * return value of `fire()` for `false` and act on it themselves; that
+     * remains in their own dispatch logic.)
      *
-     * @return mixed
+     * Appends every listener's return to $this->responses when
+     * `collect` is true (the caller manages stashing/restoring around
+     * nested fires).
+     *
+     * The listener type that attach() sets gives the handler shape. PHPStan
+     * cannot follow that link, thus each branch declares the shape.
+     *
+     * @phpstan-param events_queue $queue
      */
     private function runQueue(
         array $queue,
@@ -1151,65 +1213,35 @@ class Manager implements ManagerInterface, EventDispatcherInterface
         mixed $source,
         mixed $data,
         bool $cancelable,
-        bool $collect
+        bool $collect,
+        bool $stopOnFalse
     ): mixed {
-        $status    = null;
-        $queueSize = count($queue);
-
-        // Single-handler fast path.
-        if (1 === $queueSize) {
-            $tuple   = $queue[0];
-            $handler = $tuple[0];
-            $type    = $tuple[1];
-
-            if (0 === $type) {
-                $ret = $handler($event, $source, $data);
-            } elseif (1 === $type) {
-                $ret = $handler[0]->{$handler[1]}($event, $source, $data);
-            } elseif (2 === $type) {
-                $handlerClass = $tuple[3];
-
-                if (!isset($this->methodExistsCache[$handlerClass][$eventName])) {
-                    if (
-                        !isset($this->methodExistsCache[$handlerClass])
-                        && $this->methodExistsCacheLimit > 0
-                        && count($this->methodExistsCache) >= $this->methodExistsCacheLimit
-                    ) {
-                        $this->methodExistsCache = [];
-                    }
-
-                    $this->methodExistsCache[$handlerClass][$eventName] = method_exists($handler, $eventName);
-                }
-
-                if (!$this->methodExistsCache[$handlerClass][$eventName]) {
-                    return $status;
-                }
-
-                $ret = $handler->{$eventName}($event, $source, $data);
-            } else {
-                $ret = call_user_func_array($handler, [$event, $source, $data]);
-            }
-
-            if ($collect) {
-                $this->responses[] = $ret;
-            }
-
-            if ($this->stopOnFalse && $cancelable && false === $ret) {
-                return false;
-            }
-
-            return $ret;
-        }
+        $status = null;
 
         foreach ($queue as $tuple) {
             $handler = $tuple[0];
             $type    = $tuple[1];
 
+            // Closure: direct invocation via Zephir's `{var}(...)`
+            // callable-invocation syntax. Routes through PHP's normal
+            // closure call path so arity mismatch is tolerated, unlike
+            // `handler->__invoke(...)` which uses a strict C call path
+            // that segfaults on mismatch.
             if (0 === $type) {
-                $ret = $handler($event, $source, $data);
+                /** @phpstan-var Closure $handler */
+                $ret = self::weakCallArray($handler, [$event, $source, $data]);
             } elseif (1 === $type) {
-                $ret = $handler[0]->{$handler[1]}($event, $source, $data);
+                /** @phpstan-var array{0: object, 1: string} $handler */
+                $ret = self::weakCallMethod(
+                    $handler[0],
+                    $handler[1],
+                    [$event, $source, $data]
+                );
             } elseif (2 === $type) {
+                /**
+                 * @phpstan-var object                                     $handler
+                 * @phpstan-var array{0: object, 1: int, 2: int, 3: string} $tuple
+                 */
                 $handlerClass = $tuple[3];
 
                 if (!isset($this->methodExistsCache[$handlerClass][$eventName])) {
@@ -1228,23 +1260,36 @@ class Manager implements ManagerInterface, EventDispatcherInterface
                     continue;
                 }
 
-                $ret = $handler->{$eventName}($event, $source, $data);
+                $ret = self::weakCallMethod(
+                    $handler,
+                    $eventName,
+                    [$event, $source, $data]
+                );
             } else {
-                $ret = call_user_func_array($handler, [$event, $source, $data]);
+                /** @phpstan-var callable $handler */
+                $ret = self::weakCallArray($handler, [$event, $source, $data]);
             }
 
             if ($collect) {
                 $this->responses[] = $ret;
             }
 
-            if ($this->stopOnFalse && $cancelable && false === $ret) {
+            // Opt-in hard `false`-cancel: when setStopOnFalse(true) has
+            // been called, a listener returning false short-circuits
+            // the queue and pins the dispatch return as false. fire()
+            // checks the return and propagates accordingly.
+            if ($stopOnFalse && $cancelable && false === $ret) {
                 return false;
             }
 
+            // stop() determinism: if the listener stopped the event,
+            // its return is the dispatch result (even if null) and the
+            // queue is abandoned.
             if ($cancelable && $event->isStopped()) {
                 return $ret;
             }
 
+            // Last non-null wins.
             if (null !== $ret) {
                 $status = $ret;
             }

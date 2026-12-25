@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,17 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator\File;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidator;
 use Phalcon\Messages\Message;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_keys;
+use function explode;
 use function floatval;
 use function get_class;
+use function getimagesize;
 use function implode;
 use function is_array;
 use function is_uploaded_file;
@@ -68,37 +72,31 @@ use const UPLOAD_ERR_OK;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_uploaded_file from FilterTypes
  */
 abstract class AbstractFile extends AbstractValidator
 {
+    use WeakTypesTrait;
+
     /**
      * Empty is empty
-     *
-     * @var string
      */
     protected string $messageFileEmpty = "Field :field must not be empty";
 
     /**
      * File exceeds the file size set in PHP configuration
-     *
-     * @var string
      */
     protected string $messageIniSize = "File :field exceeds the maximum file size";
 
     /**
      * File is not valid
-     *
-     * @var string
      */
     protected string $messageValid = "Field :field is not valid";
 
     /**
      * Check upload
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      * @throws Validation\Exception
      */
     public function checkUpload(Validation $validation, string $field): bool
@@ -111,26 +109,21 @@ abstract class AbstractFile extends AbstractValidator
     /**
      * Check if upload is empty
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      * @throws Validation\Exception
      */
     public function checkUploadIsEmpty(
         Validation $validation,
         string $field
     ): bool {
+        /** @phpstan-var array{error?: int, tmp_name?: string}|null $value */
         $value = $validation->getValue($field);
 
         if (
-            is_array($value) &&
-            (
-                !isset($value["error"]) ||
-                !isset($value["tmp_name"]) ||
-                $value["error"] !== UPLOAD_ERR_OK ||
-                true !== $this->checkIsUploadedFile($value["tmp_name"])
-            )
+            !is_array($value) ||
+            !isset($value["error"]) ||
+            !isset($value["tmp_name"]) ||
+            $value["error"] !== UPLOAD_ERR_OK ||
+            true !== $this->checkIsUploadedFile($value["tmp_name"])
         ) {
             $label        = $this->prepareLabel($validation, $field);
             $replacePairs = [
@@ -155,10 +148,6 @@ abstract class AbstractFile extends AbstractValidator
     /**
      * Check if upload is valid
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      * @throws Validation\Exception
      */
     public function checkUploadIsValid(
@@ -168,26 +157,12 @@ abstract class AbstractFile extends AbstractValidator
         $value = $validation->getValue($field);
 
         if (
-            is_array($value) &&
-            (
-                !isset($value["name"]) ||
-                !isset($value["type"]) ||
-                !isset($value["size"])
-            )
+            !is_array($value) ||
+            !isset($value["name"]) ||
+            !isset($value["type"]) ||
+            !isset($value["size"])
         ) {
-            $label        = $this->prepareLabel($validation, $field);
-            $replacePairs = [
-                ":field" => $label,
-            ];
-
-            $validation->appendMessage(
-                new Message(
-                    strtr($this->getMessageValid(), $replacePairs),
-                    $field,
-                    get_class($this),
-                    $this->prepareCode($field)
-                )
-            );
+            $this->appendMessageValid($validation, $field);
 
             return false;
         }
@@ -198,10 +173,6 @@ abstract class AbstractFile extends AbstractValidator
     /**
      * Check if uploaded file is larger than PHP allowed size
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      * @throws Validation\Exception
      */
     public function checkUploadMaxSize(
@@ -213,6 +184,12 @@ abstract class AbstractFile extends AbstractValidator
         $post   = $_POST;
         $files  = $_FILES;
         $method = $server["REQUEST_METHOD"] ?? "GET";
+        /**
+         * PHP fills `CONTENT_LENGTH` from the request header, so it is a
+         * numeric string when it is present.
+         *
+         * @phpstan-var int|string $length
+         */
         $length = $server["CONTENT_LENGTH"] ?? 0;
 
         // Upload is larger than PHP allowed size (post_max_size or upload_max_filesize)
@@ -247,10 +224,6 @@ abstract class AbstractFile extends AbstractValidator
 
     /**
      * Convert a string like "2.5MB" in bytes
-     *
-     * @param string $size
-     *
-     * @return float
      */
     public function getFileSizeInBytes(string $size): float
     {
@@ -280,13 +253,11 @@ abstract class AbstractFile extends AbstractValidator
             $unit = $matches[2];
         }
 
-        return floatval($matches[1]) * pow(2, $byteUnits[$unit]);
+        return floatval($matches[1] ?? 0) * pow(2, $byteUnits[$unit]);
     }
 
     /**
      * Empty is empty
-     *
-     * @return string
      */
     public function getMessageFileEmpty(): string
     {
@@ -295,8 +266,6 @@ abstract class AbstractFile extends AbstractValidator
 
     /**
      * File exceeds the file size set in PHP configuration
-     *
-     * @return string
      */
     public function getMessageIniSize(): string
     {
@@ -305,8 +274,6 @@ abstract class AbstractFile extends AbstractValidator
 
     /**
      * File is not valid
-     *
-     * @return string
      */
     public function getMessageValid(): string
     {
@@ -316,10 +283,6 @@ abstract class AbstractFile extends AbstractValidator
     /**
      * Check on empty
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      * @throws Validation\Exception
      */
     public function isAllowEmpty(Validation $validation, string $field): bool
@@ -334,10 +297,6 @@ abstract class AbstractFile extends AbstractValidator
 
     /**
      * Empty is empty
-     *
-     * @param string $message
-     *
-     * @return void
      */
     public function setMessageFileEmpty(string $message): void
     {
@@ -346,10 +305,6 @@ abstract class AbstractFile extends AbstractValidator
 
     /**
      * File exceeds the file size set in PHP configuration
-     *
-     * @param string $message
-     *
-     * @return void
      */
     public function setMessageIniSize(string $message): void
     {
@@ -358,10 +313,6 @@ abstract class AbstractFile extends AbstractValidator
 
     /**
      * File is not valid
-     *
-     * @param string $message
-     *
-     * @return void
      */
     public function setMessageValid(string $message): void
     {
@@ -369,15 +320,87 @@ abstract class AbstractFile extends AbstractValidator
     }
 
     /**
+     * Appends the "file is not valid" message for the field
+     */
+    protected function appendMessageValid(
+        Validation $validation,
+        string $field
+    ): void {
+        $label        = $this->prepareLabel($validation, $field);
+        $replacePairs = [
+            ":field" => $label,
+        ];
+
+        $validation->appendMessage(
+            new Message(
+                strtr($this->getMessageValid(), $replacePairs),
+                $field,
+                get_class($this),
+                $this->prepareCode($field)
+            )
+        );
+    }
+
+    /**
      * Checks if a file has been uploaded; Internal check that can be
      * overridden in a subclass if you do not want to check uploaded files
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     protected function checkIsUploadedFile(string $name): bool
     {
         return is_uploaded_file($name);
+    }
+
+    /**
+     * Returns the option value ("WIDTHxHEIGHT") of the field, the width and
+     * the height
+     *
+     * @param int|string $field
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    protected function getDimensionsOption(mixed $field, string $name): array
+    {
+        $option = $this->getOption($name);
+
+        if (is_array($option)) {
+            $option = $option[$field];
+        }
+
+        /** @phpstan-var string $option */
+        $parts = explode("x", $option);
+
+        return [$option, $parts[0], $parts[1]];
+    }
+
+    /**
+     * Returns the size of the uploaded image, or false if the upload is not
+     * valid or the file is not an image. If the file is not an image, appends
+     * the "file is not valid" message.
+     *
+     * @return array{0: int, 1: int}|false
+     */
+    protected function getUploadedImageSize(
+        Validation $validation,
+        mixed $field
+    ): array | false {
+        if (false === self::weakCallMethod($this, 'checkUpload', [$validation, $field])) {
+            return false;
+        }
+
+        /**
+         * `checkUpload()` rejects anything that is not a usable uploaded
+         * file, so the value is a $_FILES entry from here on.
+         *
+         * @var filter_uploaded_file $value
+         */
+        $value = self::weakCallMethod($validation, 'getValue', [$field]);
+        $size  = getimagesize($value["tmp_name"]);
+
+        // The file cannot be read as an image
+        if (false === $size) {
+            self::weakCallMethod($this, 'appendMessageValid', [$validation, $field]);
+        }
+
+        return $size;
     }
 }

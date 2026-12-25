@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,7 +25,6 @@ use function date;
 use function end;
 use function file_get_contents;
 use function preg_match;
-use function strtoupper;
 
 final class LevelsTest extends AbstractUnitTestCase
 {

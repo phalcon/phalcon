@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Unit\Filter\Validation\Validator\Email;
 
 use Phalcon\Filter\Validation;
-use Phalcon\Filter\Validation\Exception;
 use Phalcon\Filter\Validation\Validator\Email;
 use Phalcon\Messages\Message;
 use Phalcon\Messages\Messages;
@@ -337,6 +336,7 @@ final class ValidateTest extends AbstractUnitTestCase
         $actual   = $messages->count();
         $this->assertSame($expected, $actual);
     }
+
     /**
      * @author n[oO]ne <lominum@protonmail.com>
      * @since  2024-08-19

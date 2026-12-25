@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,17 +17,23 @@ use Phalcon\Acl\Component;
 use Phalcon\Acl\Enum;
 use Phalcon\Acl\Exceptions\InvalidSnapshot;
 use Phalcon\Acl\Role;
+use Phalcon\Contracts\Acl\AclTypes;
 use Phalcon\Contracts\Acl\Adapter\Persistable;
 use Phalcon\Storage\Adapter\AdapterInterface as StorageInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Throwable;
 
 use function array_keys;
 use function get_object_vars;
+use function gettype;
 use function is_array;
+use function is_int;
 use function is_object;
+use function is_string;
 
 /**
  * ACL adapter that persists its policy to any Phalcon\Storage backend
- * (Redis, Apcu, Stream, Memcached, …) as a whole-policy snapshot.
+ * (Redis, Apcu, Stream, Memcached, ...) as a whole-policy snapshot.
  *
  * The snapshot is a versioned, scalar-only structure: roles and components are
  * stored as `name => description` maps and rebuilt into objects on load, so the
@@ -43,31 +49,18 @@ use function is_object;
  *
  * @see Persistable
  *
- * @phpstan-type TSnapshot array{
- *     version?: int,
- *     access?: array<string, int>,
- *     accessList?: array<string, bool>,
- *     components?: array<string, string|null>,
- *     componentsNames?: array<string, bool>,
- *     roles?: array<string, string|null>,
- *     roleInherits?: array<string, array<int, string>>,
- *     defaultAccess?: int,
- *     noArgumentsDefaultAction?: int
- * }
+ * @phpstan-import-type acl_snapshot from AclTypes
  */
 class Storage extends Memory implements Persistable
 {
+    use WeakTypesTrait;
+
     public const SNAPSHOT_VERSION = 1;
 
-    /**
-     * @param StorageInterface $storage
-     * @param string           $key
-     */
     public function __construct(
         protected StorageInterface $storage,
         protected string $key = 'acl-data'
     ) {
-        parent::__construct();
 
         $this->load();
     }
@@ -77,8 +70,6 @@ class Storage extends Memory implements Persistable
      * in-memory state. Returns false when no compatible snapshot exists; throws
      * Phalcon\Acl\Exceptions\InvalidSnapshot on an incompatible version or a
      * malformed structure.
-     *
-     * @return bool
      */
     public function load(): bool
     {
@@ -96,9 +87,21 @@ class Storage extends Memory implements Persistable
             return false;
         }
 
-        if ($data['version'] != self::SNAPSHOT_VERSION) {
+        $version = $data['version'];
+
+        /**
+         * Only an integer or a string can go in the message below
+         */
+        if (!is_int($version) && !is_string($version)) {
             throw new InvalidSnapshot(
-                "Incompatible ACL snapshot version '" . $data['version']
+                "Incompatible ACL snapshot version of type '" . gettype($version)
+                . "'; expected '" . self::SNAPSHOT_VERSION . "'"
+            );
+        }
+
+        if ($version != self::SNAPSHOT_VERSION) {
+            throw new InvalidSnapshot(
+                "Incompatible ACL snapshot version '" . $version
                 . "'; expected '" . self::SNAPSHOT_VERSION . "'"
             );
         }
@@ -114,15 +117,51 @@ class Storage extends Memory implements Persistable
             throw new InvalidSnapshot('Malformed ACL snapshot structure');
         }
 
-        /** @var TSnapshot $data */
-        $roles = [];
-        foreach ($data['roles'] as $name => $description) {
-            $roles[$name] = new Role($name, $description);
+        /**
+         * Validate everything before any state is replaced, so a bad
+         * snapshot never leaves the adapter half loaded.
+         */
+        $defaultAccess            = $data['defaultAccess'] ?? Enum::DENY;
+        $noArgumentsDefaultAction = $data['noArgumentsDefaultAction'] ?? Enum::DENY;
+
+        if (
+            ($defaultAccess !== Enum::ALLOW && $defaultAccess !== Enum::DENY)
+            || ($noArgumentsDefaultAction !== Enum::ALLOW && $noArgumentsDefaultAction !== Enum::DENY)
+        ) {
+            throw new InvalidSnapshot('Malformed ACL snapshot default action');
         }
 
-        $components = [];
-        foreach ($data['components'] as $name => $description) {
-            $components[$name] = new Component($name, $description);
+        foreach ($data['roleInherits'] as $inherits) {
+            if (!is_array($inherits)) {
+                throw new InvalidSnapshot('Malformed ACL snapshot role inheritance');
+            }
+
+            foreach ($inherits as $inherit) {
+                if (!is_string($inherit) && !is_int($inherit)) {
+                    throw new InvalidSnapshot('Malformed ACL snapshot role inheritance');
+                }
+            }
+        }
+
+        /** @var acl_snapshot $data */
+        try {
+            $roles = [];
+            foreach ($data['roles'] as $name => $description) {
+                /** @var Role $role */
+                $role          = self::weakNew(Role::class, [(string) $name, $description]);
+                $roles[$name]  = $role;
+            }
+
+            $components = [];
+            foreach ($data['components'] as $name => $description) {
+                /** @var Component $component */
+                $component         = self::weakNew(Component::class, [(string) $name, $description]);
+                $components[$name] = $component;
+            }
+        } catch (Throwable $e) {
+            throw new InvalidSnapshot(
+                'Malformed ACL snapshot element: ' . $e->getMessage()
+            );
         }
 
         $this->access                   = $data['access'];
@@ -131,8 +170,8 @@ class Storage extends Memory implements Persistable
         $this->componentsNames          = $data['componentsNames'];
         $this->roles                    = $roles;
         $this->roleInherits             = $data['roleInherits'];
-        $this->defaultAccess            = $data['defaultAccess'] ?? Enum::DENY;
-        $this->noArgumentsDefaultAction = $data['noArgumentsDefaultAction'] ?? Enum::DENY;
+        $this->defaultAccess            = $defaultAccess;
+        $this->noArgumentsDefaultAction = $noArgumentsDefaultAction;
 
         return true;
     }
@@ -141,23 +180,21 @@ class Storage extends Memory implements Persistable
      * Persists the policy snapshot. Closure-backed access keys are written as
      * DENY (fail closed); roles/components are written as scalar name =>
      * description maps for serializer independence.
-     *
-     * @return bool
      */
     public function save(): bool
     {
-        $access = $this->access ?? [];
-        foreach (array_keys($this->functions ?? []) as $accessKey) {
+        $access = $this->access;
+        foreach (array_keys($this->functions) as $accessKey) {
             $access[$accessKey] = Enum::DENY;
         }
 
         $components = [];
-        foreach ($this->components ?? [] as $componentName => $componentObject) {
+        foreach ($this->components as $componentName => $componentObject) {
             $components[$componentName] = $componentObject->getDescription();
         }
 
         $roles = [];
-        foreach ($this->roles ?? [] as $roleName => $roleObject) {
+        foreach ($this->roles as $roleName => $roleObject) {
             $roles[$roleName] = $roleObject->getDescription();
         }
 
@@ -170,7 +207,7 @@ class Storage extends Memory implements Persistable
                 'components'               => $components,
                 'componentsNames'          => $this->componentsNames,
                 'roles'                    => $roles,
-                'roleInherits'             => $this->roleInherits ?? [],
+                'roleInherits'             => $this->roleInherits,
                 'defaultAccess'            => $this->defaultAccess,
                 'noArgumentsDefaultAction' => $this->noArgumentsDefaultAction,
             ]
@@ -180,14 +217,16 @@ class Storage extends Memory implements Persistable
     /**
      * Recursively converts stdClass into nested arrays so a snapshot stored
      * through an object-decoding serializer (e.g. JSON) is read back the same
-     * way as the array-decoding serializers (php, igbinary, msgpack).
-     *
-     * @param mixed $value
-     *
-     * @return mixed
+     * way as the array-decoding serializers (php, igbinary, msgpack). A
+     * snapshot is at most three levels deep; a deeper (or cyclic) graph is
+     * rejected.
      */
-    private function normalizeToArray(mixed $value): mixed
+    private function normalizeToArray(mixed $value, int $depth = 0): mixed
     {
+        if ($depth > 4) {
+            throw new InvalidSnapshot('ACL snapshot nesting is too deep');
+        }
+
         if (is_object($value)) {
             $value = get_object_vars($value);
         }
@@ -198,7 +237,7 @@ class Storage extends Memory implements Persistable
 
         $result = [];
         foreach ($value as $key => $item) {
-            $result[$key] = $this->normalizeToArray($item);
+            $result[$key] = $this->normalizeToArray($item, $depth + 1);
         }
 
         return $result;

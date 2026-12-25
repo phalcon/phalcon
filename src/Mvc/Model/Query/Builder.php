@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,19 +13,23 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model\Query;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Column;
 use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\InjectionAwareInterface;
 use Phalcon\Mvc\Model\Exception;
 use Phalcon\Mvc\Model\Exceptions\ManagerOrmServicesUnavailable;
+use Phalcon\Mvc\Model\MetaDataInterface;
 use Phalcon\Mvc\Model\Query\Exceptions\Builder\BuilderColumnNotInMap;
 use Phalcon\Mvc\Model\Query\Exceptions\Builder\BuilderConditionInvalid;
 use Phalcon\Mvc\Model\Query\Exceptions\Builder\ModelRequired;
 use Phalcon\Mvc\Model\Query\Exceptions\Builder\NoPrimaryKey;
 use Phalcon\Mvc\Model\Query\Exceptions\Builder\OperatorNotAvailable;
 use Phalcon\Mvc\Model\QueryInterface;
+use Phalcon\Mvc\ModelInterface;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function explode;
 use function implode;
@@ -69,100 +73,98 @@ use function str_contains;
  *
  * $queryBuilder = new \Phalcon\Mvc\Model\Query\Builder($params);
  *```
+ *
+ * @phpstan-import-type mvc_model_bind_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_types from MvcTypes
+ * @phpstan-import-type mvc_query_builder_join from MvcTypes
+ * @phpstan-import-type mvc_query_builder_params from MvcTypes
+ * @phpstan-import-type mvc_query_columns from MvcTypes
+ * @phpstan-import-type mvc_query_order from MvcTypes
  */
 class Builder implements BuilderInterface, InjectionAwareInterface
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_params
      */
     protected array $bindParams = [];
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_types
      */
     protected array $bindTypes = [];
 
     /**
-     * @var array|string|null
+     * @phpstan-var mvc_query_columns|null
      */
     protected array | string | null $columns = null;
 
     /**
-     * @var array|int|string|null
+     * @phpstan-var array<array-key, mixed>|int|string|null
      */
     protected array | int | string | null $conditions = null;
 
     /**
-     * @var object|null
+     * @phpstan-var DiInterface|null
      */
     protected object | null $container;
 
-    /**
-     * @var mixed
-     */
     protected mixed $distinct = null;
 
-    /**
-     * @var bool
-     */
     protected bool $forUpdate = false;
 
     /**
      * @var array|null
+     *
+     * @phpstan-var array<array-key, string>|null
      */
     protected $group = [];
 
-    /**
-     * @var string|null
-     */
     protected string | null $having = null;
 
-    /**
-     * @var int
-     */
     protected int $hiddenParamNumber = 0;
 
     /**
-     * @var array
+     * @phpstan-var array<array-key, mvc_query_builder_join>
      */
     protected array $joins = [];
 
     /**
-     * @var array|string|int|null
+     * @phpstan-var array<array-key, mixed>|int|string|null
      */
-    protected array | string | int | null $limit = null;
+    protected array | int | string | null $limit = null;
 
     /**
-     * @var array|string|null
+     * @phpstan-var mvc_query_columns|null
      */
     protected array | string | null $models = null;
 
-    /**
-     * @var int
-     */
     protected int $offset = 0;
 
     /**
-     * @var array|string|null
+     * @phpstan-var array<array-key, int|string>|string|null
      */
     protected array | string | null $order = null;
 
-    /**
-     * @var bool
-     */
+    protected string $resultsetRowClass = "";
+
     protected bool $sharedLock = false;
 
     /**
      * Phalcon\Mvc\Model\Query\Builder constructor
-     *
-     * @param array|string|null            $params
-     * @param DiInterface|null  $container
      */
     public function __construct(
-        array | string | null $params = null,
+        mixed $params = null,
         DiInterface | null $container = null
     ) {
         if (is_array($params)) {
+            /**
+             * The keys of the array hold the clauses of the query.
+             *
+             * @var mvc_query_builder_params $params
+             */
+
             /**
              * Process conditions
              */
@@ -185,7 +187,14 @@ class Builder implements BuilderInterface, InjectionAwareInterface
                 foreach ($conditions as $singleConditionArray) {
                     if (is_array($singleConditionArray)) {
                         $singleCondition = $singleConditionArray[0] ?? null;
+                        /**
+                         * A condition entry is a triple. The second element
+                         * holds its bind values, the third their bind types.
+                         *
+                         * @var mvc_model_bind_params|null $singleParams
+                         */
                         $singleParams    = $singleConditionArray[1] ?? null;
+                        /** @var mvc_model_bind_types|null $singleTypes */
                         $singleTypes     = $singleConditionArray[2] ?? null;
 
                         if (is_string($singleCondition)) {
@@ -237,7 +246,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
              * Assign COLUMNS clause
              */
             if (isset($params["columns"])) {
-                $this->columns = $params["columns"];
+                self::weakWrite($this, 'columns', $params["columns"]);
             }
 
             /**
@@ -258,14 +267,14 @@ class Builder implements BuilderInterface, InjectionAwareInterface
              * Assign HAVING clause
              */
             if (isset($params["having"])) {
-                $this->having = $params["having"];
+                self::weakWrite($this, 'having', $params["having"]);
             }
 
             /**
              * Assign ORDER clause
              */
             if (isset($params["order"])) {
-                $this->order = $params["order"];
+                self::weakWrite($this, 'order', $params["order"]);
             }
 
             /**
@@ -294,21 +303,21 @@ class Builder implements BuilderInterface, InjectionAwareInterface
              * Assign OFFSET clause
              */
             if (isset($params["offset"])) {
-                $this->offset = $params["offset"];
+                self::weakWrite($this, 'offset', $params["offset"]);
             }
 
             /**
              * Assign FOR UPDATE clause
              */
             if (isset($params["for_update"])) {
-                $this->forUpdate = $params["for_update"];
+                self::weakWrite($this, 'forUpdate', $params["for_update"]);
             }
 
             /**
              * Assign SHARED LOCK clause
              */
             if (isset($params["shared_lock"])) {
-                $this->sharedLock = $params["shared_lock"];
+                self::weakWrite($this, 'sharedLock', $params["shared_lock"]);
             }
         } else {
             if (is_string($params) && $params !== "") {
@@ -337,11 +346,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *     "r"
      * );
      *```
-     *
-     * @param string      $model
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function addFrom(string $model, string | null $alias = null): BuilderInterface
     {
@@ -376,11 +380,8 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function andHaving(
         string $conditions,
@@ -412,11 +413,8 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function andWhere(
         string $conditions,
@@ -424,10 +422,18 @@ class Builder implements BuilderInterface, InjectionAwareInterface
         array $bindTypes = []
     ): BuilderInterface {
         /**
+         * The constructor replaces an array of conditions with the imploded
+         * string, so only a scalar reaches this point.
+         *
+         * @var int|string|null $currentConditions
+         */
+        $currentConditions = $this->conditions;
+
+        /**
          * Nest the condition to current ones or set as unique
          */
-        if ($this->conditions) {
-            $conditions = "(" . $this->conditions . ") AND (" . $conditions . ")";
+        if ($currentConditions) {
+            $conditions = "(" . $currentConditions . ") AND (" . $conditions . ")";
         }
 
         return $this->where($conditions, $bindParams, $bindTypes);
@@ -435,10 +441,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
     /**
      * Automatically escapes identifiers but only if they need to be escaped.
-     *
-     * @param string $identifier
-     *
-     * @return string
      */
     final public function autoescape(string $identifier): string
     {
@@ -460,13 +462,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *```php
      * $builder->betweenHaving("SUM(Invoices.inv_total)", 100.25, 200.50);
      *```
-     *
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     * @param string $operator
-     *
-     * @return BuilderInterface
      */
     public function betweenHaving(
         string $expr,
@@ -483,13 +478,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *```php
      * $builder->betweenWhere("price", 100.25, 200.50);
      *```
-     *
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     * @param string $operator
-     *
-     * @return BuilderInterface
      */
     public function betweenWhere(
         string $expr,
@@ -544,14 +532,10 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *     ]
      * );
      *```
-     *
-     * @param array|string $columns
-     *
-     * @return BuilderInterface
      */
-    public function columns(array | string $columns): BuilderInterface
+    public function columns(mixed $columns): BuilderInterface
     {
-        $this->columns = $columns;
+        self::weakWrite($this, 'columns', $columns);
 
         return $this;
     }
@@ -563,10 +547,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * $builder->distinct("status");
      * $builder->distinct(null);
      *```
-     *
-     * @param mixed $distinct
-     *
-     * @return BuilderInterface
      */
     public function distinct(mixed $distinct): BuilderInterface
     {
@@ -581,10 +561,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *```php
      * $builder->forUpdate(true);
      *```
-     *
-     * @param bool $forUpdate
-     *
-     * @return BuilderInterface
      */
     public function forUpdate(bool $forUpdate): BuilderInterface
     {
@@ -616,9 +592,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param mixed $models
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_query_columns $models
      */
     public function from(mixed $models): BuilderInterface
     {
@@ -630,7 +604,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Returns default bind params
      *
-     * @return array
+     * @phpstan-return mvc_model_bind_params
      */
     public function getBindParams(): array
     {
@@ -640,7 +614,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Returns default bind types
      *
-     * @return array
+     * @phpstan-return mvc_model_bind_types
      */
     public function getBindTypes(): array
     {
@@ -651,38 +625,47 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * Return the columns to be queried
      *
      * @return array|string
+     *
+     * @phpstan-return mvc_query_columns|null
      */
-    public function getColumns(): array | string | null
+    public function getColumns()
     {
         return $this->columns;
     }
 
     /**
      * Returns the DependencyInjector container
-     *
-     * @return DiInterface
      */
     public function getDI(): DiInterface
     {
-        return $this->container;
+        /**
+         * The builder is always constructed with a container.
+         */
+        /** @var DiInterface $container */
+        $container = $this->container;
+
+        return $container;
     }
 
     /**
      * Returns SELECT DISTINCT / SELECT ALL flag
-     *
-     * @return bool
      */
-    public function getDistinct(): bool
+    public function getDistinct(): bool | null
     {
-        return $this->distinct;
+        /** @var bool|null $distinct */
+        $distinct = $this->distinct;
+
+        return $distinct;
     }
 
     /**
      * Return the models who makes part of the query
      *
      * @return array|string|null
+     *
+     * @phpstan-return mvc_query_columns|null
      */
-    public function getFrom(): array | string | null
+    public function getFrom()
     {
         return $this->models;
     }
@@ -690,17 +673,21 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Returns the GROUP BY clause
      *
-     * @return array
+     * @phpstan-return array<array-key, string>
      */
     public function getGroupBy(): array
     {
-        return $this->group;
+        /**
+         * groupBy() stores the clause before any read.
+         */
+        /** @var array<array-key, string> $group */
+        $group = $this->group;
+
+        return $group;
     }
 
     /**
      * Return the current having clause
-     *
-     * @return string|null
      */
     public function getHaving(): string | null
     {
@@ -710,7 +697,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Return join parts of the query
      *
-     * @return array
+     * @phpstan-return array<array-key, mvc_query_builder_join>
      */
     public function getJoins(): array
     {
@@ -721,6 +708,8 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * Returns the current LIMIT clause
      *
      * @return array|string
+     *
+     * @phpstan-return array<array-key, mixed>|int|string|null
      */
     public function getLimit()
     {
@@ -730,7 +719,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Returns the models involved in the query
      *
-     * @return array|string|null
+     * @phpstan-return mvc_query_columns|null
      */
     public function getModels(): array | string | null
     {
@@ -743,8 +732,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
     /**
      * Returns the current OFFSET clause
-     *
-     * @return int
      */
     public function getOffset(): int
     {
@@ -755,8 +742,10 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * Returns the set ORDER BY clause
      *
      * @return array|string
+     *
+     * @phpstan-return array<array-key, int|string>|string|null
      */
-    public function getOrderBy(): array | string | null
+    public function getOrderBy()
     {
         return $this->order;
     }
@@ -764,7 +753,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Returns a PHQL statement built based on the builder parameters
      *
-     * @return string
      * @throws Exception
      */
     final public function getPhql(): string
@@ -775,7 +763,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
         $models = $this->models;
         if (is_array($models)) {
-            if (!count($models)) {
+            if (empty($models)) {
                 throw new ModelRequired();
             }
         } else {
@@ -806,15 +794,18 @@ class Builder implements BuilderInterface, InjectionAwareInterface
              * column map and primary key
              */
             if ($this->container instanceof DiInterface) {
+                /** @var MetaDataInterface $metaData */
                 $metaData = $this->container->getShared("modelsMetadata");
             } else {
+                /** @var MetaDataInterface $metaData */
                 $metaData = $this->container->get("modelsMetadata");
             }
+            /** @var ModelInterface $modelInstance */
             $modelInstance = new $model(null, $this->container);
             $noPrimary     = true;
             $primaryKeys   = $metaData->getPrimaryKeyAttributes($modelInstance);
 
-            if (count($primaryKeys) && isset($primaryKeys[0])) {
+            if (!empty($primaryKeys) && isset($primaryKeys[0])) {
                 $firstPrimaryKey = $primaryKeys[0];
                 /**
                  * The PHQL contains the renamed columns if available
@@ -1122,8 +1113,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
     /**
      * Returns the query built
-     *
-     * @return QueryInterface
      */
     public function getQuery(): QueryInterface
     {
@@ -1137,6 +1126,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
         /**
          * Gets Query instance from DI container
          */
+        /** @var QueryInterface $query */
         $query = $container->get(
             "Phalcon\\Mvc\\Model\\Query",
             [$phql, $container]
@@ -1158,17 +1148,50 @@ class Builder implements BuilderInterface, InjectionAwareInterface
             $query->setSharedLock($this->sharedLock);
         }
 
+        /**
+         * The accessor is not part of QueryInterface (see the interface's
+         * v7 note), so a custom query service may not implement it.
+         *
+         * @todo v7: remove the method_exists() guard once the accessors are
+         *       promoted to QueryInterface.
+         */
+        if (
+            $this->resultsetRowClass !== ""
+            && method_exists($query, "setResultsetRowClass")
+        ) {
+            $query->setResultsetRowClass($this->resultsetRowClass);
+        }
+
         return $query;
+    }
+
+    /**
+     * Returns the class that will be used to hydrate rows that are not mapped
+     * to a model (custom columns/joins). An empty string means the default
+     * Phalcon\Mvc\Model\Row is used.
+     */
+    public function getResultsetRowClass(): string
+    {
+        return $this->resultsetRowClass;
     }
 
     /**
      * Return the conditions for the query
      *
      * @return array|string|null
+     *
+     * @phpstan-return array<array-key, mixed>|string|null
      */
-    public function getWhere(): array | string | null
+    public function getWhere()
     {
-        return $this->conditions;
+        /**
+         * The setters store an array or a string only.
+         *
+         * @var array<array-key, mixed>|string|null $conditions
+         */
+        $conditions = $this->conditions;
+
+        return $conditions;
     }
 
     /**
@@ -1182,9 +1205,12 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param array|string $group
+     * Passing null (or an empty array) clears the clause; the PHQL generator
+     * treats both as "no GROUP BY".
      *
-     * @return BuilderInterface
+     * @param array|string|null $group
+     *
+     * @phpstan-param array<array-key, string>|string|null $group
      */
     public function groupBy(mixed $group): BuilderInterface
     {
@@ -1215,11 +1241,8 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function having(
         string $conditions,
@@ -1259,11 +1282,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * $builder->inHaving("SUM(Invoices.inv_total)", [100, 200]);
      *```
      *
-     * @param string $expr
-     * @param array  $values
-     * @param string $operator
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function inHaving(
         string $expr,
@@ -1295,12 +1314,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *     "r"
      * );
      *```
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function innerJoin(
         string $model,
@@ -1322,11 +1335,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param string $expr
-     * @param array  $values
-     * @param string $operator
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function inWhere(
         string $expr,
@@ -1366,13 +1375,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *     "LEFT"
      * );
      *```
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     * @param string|null $type
-     *
-     * @return BuilderInterface
      */
     public function join(
         string $model,
@@ -1395,12 +1397,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *     "r"
      * );
      *```
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function leftJoin(
         string $model,
@@ -1420,11 +1416,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * $builder->limit(100, 20);
      * $builder->limit("100", "20");
      * ```
-     *
-     * @param int        $limit
-     * @param mixed|null $offset
-     *
-     * @return BuilderInterface
      */
     public function limit(int $limit, mixed $offset = null): BuilderInterface
     {
@@ -1449,13 +1440,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *```php
      * $builder->notBetweenHaving("SUM(Invoices.inv_total)", 100.25, 200.50);
      *```
-     *
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     * @param string $operator
-     *
-     * @return BuilderInterface
      */
     public function notBetweenHaving(
         string $expr,
@@ -1478,13 +1462,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *```php
      * $builder->notBetweenWhere("price", 100.25, 200.50);
      *```
-     *
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     * @param string $operator
-     *
-     * @return BuilderInterface
      */
     public function notBetweenWhere(
         string $expr,
@@ -1508,11 +1485,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * $builder->notInHaving("SUM(Invoices.inv_total)", [100, 200]);
      *```
      *
-     * @param string $expr
-     * @param array  $values
-     * @param string $operator
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function notInHaving(
         string $expr,
@@ -1529,11 +1502,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * $builder->notInWhere("id", [1, 2, 3]);
      *```
      *
-     * @param string $expr
-     * @param array  $values
-     * @param string $operator
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     public function notInWhere(
         string $expr,
@@ -1549,10 +1518,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *```php
      * $builder->offset(30);
      *```
-     *
-     * @param int $offset
-     *
-     * @return BuilderInterface
      */
     public function offset(int $offset): BuilderInterface
     {
@@ -1569,14 +1534,10 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * $builder->orderBy(["1", "Invoices.inv_title"]);
      * $builder->orderBy(["Invoices.inv_title DESC"]);
      *```
-     *
-     * @param array|string|null $orderBy
-     *
-     * @return BuilderInterface
      */
-    public function orderBy(array | string | null $orderBy): BuilderInterface
+    public function orderBy(mixed $orderBy): BuilderInterface
     {
-        $this->order = $orderBy;
+        self::weakWrite($this, 'order', $orderBy);
 
         return $this;
     }
@@ -1595,11 +1556,8 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      * );
      *```
      *
-     * @param string $conditions
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function orHaving(
         string $conditions,
@@ -1638,6 +1596,12 @@ class Builder implements BuilderInterface, InjectionAwareInterface
         array $bindParams = [],
         array $bindTypes = []
     ): BuilderInterface {
+        /**
+         * The constructor replaces an array of conditions with the imploded
+         * string, so only a scalar reaches this point.
+         *
+         * @var int|string|null $currentConditions
+         */
         $currentConditions = $this->conditions;
 
         /**
@@ -1660,12 +1624,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
      *     "r"
      * );
      *```
-     *
-     * @param string      $model
-     * @param string|null $conditions
-     * @param string|null $alias
-     *
-     * @return BuilderInterface
      */
     public function rightJoin(
         string $model,
@@ -1680,10 +1638,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Set default bind parameters
      *
-     * @param array $bindParams
-     * @param bool  $merge
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
      */
     public function setBindParams(array $bindParams, bool $merge = false): BuilderInterface
     {
@@ -1704,10 +1659,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Set default bind types
      *
-     * @param array $bindTypes
-     * @param bool  $merge
-     *
-     * @return BuilderInterface
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function setBindTypes(array $bindTypes, bool $merge = false): BuilderInterface
     {
@@ -1728,14 +1680,23 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
     /**
      * Sets the DependencyInjector container
-     *
-     * @param DiInterface $container
-     *
-     * @return void
      */
     public function setDI(DiInterface $container): void
     {
         $this->container = $container;
+    }
+
+    /**
+     * Sets the class used to hydrate rows that are not mapped to a model
+     * (custom columns/joins). The class must be a subclass of
+     * Phalcon\Mvc\Model\Row. Validation is performed by the underlying
+     * Phalcon\Mvc\Model\Query when the query is built.
+     */
+    public function setResultsetRowClass(string $resultsetRowClass): BuilderInterface
+    {
+        $this->resultsetRowClass = $resultsetRowClass;
+
+        return $this;
     }
 
     /**
@@ -1793,14 +1754,6 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
     /**
      * Appends a BETWEEN condition
-     *
-     * @param string $clause
-     * @param string $operator
-     * @param string $expr
-     * @param mixed  $minimum
-     * @param mixed  $maximum
-     *
-     * @return BuilderInterface
      */
     protected function conditionBetween(
         string $clause,
@@ -1847,12 +1800,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
     /**
      * Appends an IN condition
      *
-     * @param string $clause
-     * @param string $operator
-     * @param string $expr
-     * @param array  $values
-     *
-     * @return BuilderInterface
+     * @phpstan-param array<array-key, mixed> $values
      */
     protected function conditionIn(
         string $clause,
@@ -1866,7 +1814,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
         $operatorMethod = $operator . $clause;
 
-        if (!count($values)) {
+        if (empty($values)) {
             $this->$operatorMethod($expr . " != " . $expr);
 
             return $this;
@@ -1948,6 +1896,8 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
     /**
      * Appends a NOT IN condition
+     *
+     * @phpstan-param array<array-key, mixed> $values
      */
     protected function conditionNotIn(
         string $clause,
@@ -1961,7 +1911,7 @@ class Builder implements BuilderInterface, InjectionAwareInterface
 
         $operatorMethod = $operator . $clause;
 
-        if (!count($values)) {
+        if (empty($values)) {
             $this->$operatorMethod($expr . " != " . $expr);
 
             return $this;

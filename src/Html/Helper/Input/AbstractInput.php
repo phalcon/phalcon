@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper\Input;
 
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Html\Helper\AbstractHelper;
 use Phalcon\Html\Helper\Doctype;
 
@@ -25,27 +26,19 @@ use function array_merge;
 /**
  * Class AbstractInput
  *
- * @property array  $attributes
- * @property string $type
- * @property string $value
+ * @phpstan-import-type html_attributes from HtmlTypes
  */
 abstract class AbstractInput extends AbstractHelper
 {
     /**
-     * @var array
+     * @phpstan-var html_attributes
      */
     protected array $attributes = [];
-    /**
-     * @var string
-     */
-    protected string $type = 'text';
+
+    protected string $type      = 'text';
 
     /**
-     * @param string      $name
-     * @param string|null $value
-     * @param array       $attributes
-     *
-     * @return static
+     * @phpstan-param html_attributes $attributes
      */
     public function __invoke(
         string $name,
@@ -70,13 +63,11 @@ abstract class AbstractInput extends AbstractHelper
 
     /**
      * Returns the HTML for the input.
-     *
-     * @return string
      */
     public function __toString()
     {
         $closeTag = '';
-        if ($this->doctype->getType() > Doctype::HTML5) {
+        if (null !== $this->doctype && $this->doctype->getType() > Doctype::HTML5) {
             $closeTag = '/';
         }
 
@@ -93,10 +84,6 @@ abstract class AbstractInput extends AbstractHelper
 
     /**
      * Sets the value of the element
-     *
-     * @param string|null $value
-     *
-     * @return AbstractInput
      */
     public function setValue(string | null $value = null): static
     {

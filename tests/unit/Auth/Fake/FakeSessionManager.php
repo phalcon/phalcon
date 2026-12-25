@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -21,6 +21,8 @@ use SessionHandlerInterface;
 
 final class FakeSessionManager implements ManagerInterface
 {
+    public int $regenerateIdCalls = 0;
+
     /**
      * @var array<string, mixed>
      */
@@ -103,6 +105,8 @@ final class FakeSessionManager implements ManagerInterface
 
     public function regenerateId(bool $deleteOldSession = true): ManagerInterface
     {
+        $this->regenerateIdCalls++;
+
         return $this;
     }
 

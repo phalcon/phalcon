@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Phalcon\Encryption\Security\JWT\Token;
 
+use Phalcon\Contracts\Encryption\EncryptionTypes;
 use Phalcon\Encryption\Security\JWT\Signer\SignerInterface;
 use Phalcon\Encryption\Security\JWT\Validator;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Token Class.
@@ -27,30 +29,21 @@ use Phalcon\Encryption\Security\JWT\Validator;
  * @property Signature $signature
  *
  * @link https://tools.ietf.org/html/rfc7519
+ *
+ * @phpstan-import-type encryption_jwt_errors from EncryptionTypes
  */
 class Token
 {
-    /**
-     * @var Item
-     */
+    use WeakTypesTrait;
+
     private Item $claims;
 
-    /**
-     * @var Item
-     */
     private Item $headers;
 
-    /**
-     * @var Signature
-     */
     private Signature $signature;
 
     /**
      * Token constructor.
-     *
-     * @param Item      $headers
-     * @param Item      $claims
-     * @param Signature $signature
      */
     public function __construct(
         Item $headers,
@@ -64,8 +57,6 @@ class Token
 
     /**
      * Return the registered claims
-     *
-     * @return Item
      */
     public function getClaims(): Item
     {
@@ -74,8 +65,6 @@ class Token
 
     /**
      * Return the registered headers
-     *
-     * @return Item
      */
     public function getHeaders(): Item
     {
@@ -84,8 +73,6 @@ class Token
 
     /**
      * Return the payload
-     *
-     * @return string
      */
     public function getPayload(): string
     {
@@ -94,8 +81,6 @@ class Token
 
     /**
      * Return the signature
-     *
-     * @return Signature
      */
     public function getSignature(): Signature
     {
@@ -104,8 +89,6 @@ class Token
 
     /**
      * Return the token
-     *
-     * @return string
      */
     public function getToken(): string
     {
@@ -113,9 +96,18 @@ class Token
     }
 
     /**
-     * @param Validator $validator
+     * Validate the token against the claims registered in the validator.
      *
-     * @return array<array-key, string>
+     * Only claims that have a value in the validator are checked. A claim left
+     * as null expresses no expectation and is skipped.
+     *
+     * Security note: this method checks the claims only. It does not verify
+     * the signature. A token accepted by validate() alone is unauthenticated.
+     * Always also call verify() (or Validator::validateSignature()) and treat
+     * an empty error array as valid only after the signature check passes.
+     * A signature-aware default is planned for a future major version.
+     *
+     * @phpstan-return encryption_jwt_errors
      */
     public function validate(Validator $validator): array
     {
@@ -126,10 +118,14 @@ class Token
             "validateIssuedAt"   => $validator->get(Enum::ISSUED_AT),
             "validateIssuer"     => $validator->get(Enum::ISSUER),
             "validateNotBefore"  => $validator->get(Enum::NOT_BEFORE),
+            "validateSubject"    => $validator->get(Enum::SUBJECT),
         ];
 
-        foreach ($methods as $method => $claimId) {
-            $validator->$method($claimId);
+        foreach ($methods as $method => $claimValue) {
+            if (null !== $claimValue) {
+                /** @phpstan-var string $method */
+                self::weakCallMethod($validator, $method, [$claimValue]);
+            }
         }
 
         return $validator->getErrors();
@@ -137,11 +133,6 @@ class Token
 
     /**
      * Verify the signature
-     *
-     * @param SignerInterface $signer
-     * @param string          $key
-     *
-     * @return bool
      */
     public function verify(SignerInterface $signer, string $key): bool
     {

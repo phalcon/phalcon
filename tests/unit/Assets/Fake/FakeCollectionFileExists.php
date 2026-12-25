@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,10 +18,6 @@ use Phalcon\Assets\Collection;
 class FakeCollectionFileExists extends Collection
 {
     /**
-     * @param string $filename
-     *
-     * @return bool
-     *
      * @link https://php.net/manual/en/function.file-exists.php
      */
     protected static function phpFileExists(string $filename): bool

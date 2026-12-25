@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Paginator;
 
 use JsonSerializable;
+use Phalcon\Contracts\Paginator\PaginatorTypes;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function get_class;
@@ -22,26 +23,24 @@ use function trigger_error;
 
 /**
  * Repository of current state Phalcon\Paginator\AdapterInterface::paginate()
+ *
+ * @phpstan-import-type paginator_aliases from PaginatorTypes
+ * @phpstan-import-type paginator_properties from PaginatorTypes
  */
 class Repository implements RepositoryInterface, JsonSerializable
 {
     use CamelizeTrait;
 
     /**
-     * @var array
+     * @var paginator_aliases
      */
     protected array $aliases = [];
 
     /**
-     * @var array
+     * @var paginator_properties
      */
     protected array $properties = [];
 
-    /**
-     * @param string $property
-     *
-     * @return mixed
-     */
     public function __get(string $property): mixed
     {
         $method = "get" . $this->toCamelize(
@@ -64,79 +63,55 @@ class Repository implements RepositoryInterface, JsonSerializable
     }
 
     /**
-     * @return array
+     * @return paginator_aliases
      */
     public function getAliases(): array
     {
         return $this->aliases;
     }
 
-    /**
-     * @return int
-     */
     public function getCurrent(): int
     {
         return $this->getProperty(self::PROPERTY_CURRENT_PAGE, 0);
     }
 
-    /**
-     * @return int
-     */
     public function getFirst(): int
     {
         return $this->getProperty(self::PROPERTY_FIRST_PAGE, 0);
     }
 
-    /**
-     * @return mixed
-     */
     public function getItems(): mixed
     {
         return $this->getProperty(self::PROPERTY_ITEMS, null);
     }
 
-    /**
-     * @return int
-     */
     public function getLast(): int
     {
         return $this->getProperty(self::PROPERTY_LAST_PAGE, 0);
     }
 
-    /**
-     * @return int
-     */
     public function getLimit(): int
     {
         return $this->getProperty(self::PROPERTY_LIMIT, 0);
     }
 
-    /**
-     * @return int
-     */
     public function getNext(): int
     {
         return $this->getProperty(self::PROPERTY_NEXT_PAGE, 0);
     }
 
-    /**
-     * @return int
-     */
     public function getPrevious(): int
     {
         return $this->getProperty(self::PROPERTY_PREVIOUS_PAGE, 0);
     }
 
-    /**
-     * @return int
-     */
     public function getTotalItems(): int
     {
         return $this->getProperty(self::PROPERTY_TOTAL_ITEMS, 0);
     }
 
     /**
-     * @return array
+     * @return paginator_properties
      */
     public function jsonSerialize(): array
     {
@@ -144,9 +119,7 @@ class Repository implements RepositoryInterface, JsonSerializable
     }
 
     /**
-     * @param array $aliases
-     *
-     * @return RepositoryInterface
+     * @param paginator_aliases $aliases
      */
     public function setAliases(array $aliases): RepositoryInterface
     {
@@ -156,9 +129,7 @@ class Repository implements RepositoryInterface, JsonSerializable
     }
 
     /**
-     * @param array $properties
-     *
-     * @return RepositoryInterface
+     * @param paginator_properties $properties
      */
     public function setProperties(array $properties): RepositoryInterface
     {
@@ -170,10 +141,11 @@ class Repository implements RepositoryInterface, JsonSerializable
     /**
      * Gets value of property by name
      *
-     * @param string     $property
-     * @param mixed|null $defaultValue
+     * The repository is filled by the adapters, which store an int under every
+     * property that has an int default, so callers passing one are handed an
+     * int back.
      *
-     * @return mixed
+     * @phpstan-return ($defaultValue is int ? int : mixed)
      */
     protected function getProperty(string $property, mixed $defaultValue = null): mixed
     {
@@ -182,10 +154,6 @@ class Repository implements RepositoryInterface, JsonSerializable
 
     /**
      * Resolve alias property name
-     *
-     * @param string $property
-     *
-     * @return string
      */
     protected function getRealNameProperty(string $property): string
     {

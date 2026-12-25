@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -30,15 +30,11 @@ interface StatusInterface
 
     /**
      * Returns the model which executed the action
-     *
-     * @return ModelInterface | null
      */
     public function getModel(): ModelInterface | null;
 
     /**
      * Allows to check if the executed operation was successful
-     *
-     * @return bool
      */
     public function success(): bool;
 }

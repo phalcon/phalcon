@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,20 +13,21 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model\MetaData\Strategy;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Di\DiInterface;
 use Phalcon\Mvc\ModelInterface;
 
+/**
+ * @phpstan-import-type mvc_metadata_index from MvcTypes
+ */
 interface StrategyInterface
 {
     /**
      * Read the model's column map, this can't be inferred
      *
-     * @param ModelInterface      $model
-     * @param DiInterface $container
-     *
-     * @return array
      * @todo Not implemented
      *
+     * @phpstan-return mvc_metadata_index
      */
     public function getColumnMaps(
         ModelInterface $model,
@@ -37,10 +38,7 @@ interface StrategyInterface
      * The meta-data is obtained by reading the column descriptions from the
      * database information schema
      *
-     * @param ModelInterface         $model
-     * @param DiInterface $container
-     *
-     * @return array
+     * @phpstan-return mvc_metadata_index
      */
     public function getMetaData(
         ModelInterface $model,

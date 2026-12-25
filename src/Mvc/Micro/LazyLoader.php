@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,7 @@ namespace Phalcon\Mvc\Micro;
 
 use Phalcon\Mvc\Micro\Exceptions\LazyHandlerNotFound;
 use Phalcon\Mvc\Model\BinderInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_values;
 
@@ -23,15 +24,12 @@ use function array_values;
  */
 class LazyLoader
 {
-    /**
-     * @var object|null
-     */
+    use WeakTypesTrait;
+
     protected object | null $handler = null;
 
     /**
      * Phalcon\Mvc\Micro\LazyLoader constructor
-     *
-     * @param string $definition
      */
     public function __construct(
         protected string $definition
@@ -41,18 +39,14 @@ class LazyLoader
     /**
      * Calling __call method
      *
-     * @param string               $method
-     * @param array                $arguments
-     * @param BinderInterface|null $modelBinder
-     *
      * @return mixed
      * @throws Exception
      */
     public function callMethod(
         string $method,
-        array $arguments,
+        mixed $arguments,
         BinderInterface | null $modelBinder = null
-    ): mixed {
+    ) {
         $definition = $this->definition;
 
         if (null === $this->handler) {
@@ -63,11 +57,17 @@ class LazyLoader
             $this->handler = new $definition();
         }
 
+        /**
+         * The arguments are the call parameters of the method.
+         */
+        /** @var array<array-key, mixed> $params */
+        $params = $arguments;
+
         if (null !== $modelBinder) {
             $bindCacheKey = "_PHMB_" . $definition . "_" . $method;
-            $arguments    = $modelBinder->bindToHandler(
+            $params       = $modelBinder->bindToHandler(
                 $this->handler,
-                $arguments,
+                $params,
                 $bindCacheKey,
                 $method
             );
@@ -76,23 +76,19 @@ class LazyLoader
         /**
          * Call the handler
          */
-        return call_user_func_array(
-            [$this->handler, $method],
-            array_values($arguments)
+        $callable = [$this->handler, $method];
+
+        return self::weakCallArray(
+            $callable,
+            array_values($params)
         );
     }
 
-    /**
-     * @return string
-     */
     public function getDefinition(): string
     {
         return $this->definition;
     }
 
-    /**
-     * @return object|null
-     */
     public function getHandler(): object | null
     {
         return $this->handler;

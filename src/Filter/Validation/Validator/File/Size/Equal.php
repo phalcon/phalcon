@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator\File\Size;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\Validator\File\AbstractFile;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Checks if a value has a correct file
@@ -59,39 +61,53 @@ use Phalcon\Filter\Validation\Validator\File\AbstractFile;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_uploaded_file from FilterTypes
  */
 class Equal extends AbstractFile
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "File :field does not have the exact :size file size";
+    use WeakTypesTrait;
+
+    protected $template = "File :field does not have the exact :size file size";
 
     /**
      * Executes the validation
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      * @throws Validation\Exception
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
+        /**
+         * Validation iterates its validators by field name, so the field is
+         * a string here. The parameter is mixed to match the untyped Zephir
+         * signature.
+         *
+         * @var string $field
+         */
         // Check file upload
-        if (true !== $this->checkUpload($validation, $field)) {
+        if (true !== self::weakCallMethod($this, 'checkUpload', [$validation, $field])) {
             return false;
         }
 
-        $value = $validation->getValue($field);
-        $size  = $this->checkArray($this->getOption("size"), $field);
+        /**
+         * `checkUpload()` rejects anything that is not a usable uploaded
+         * file, so the value is a $_FILES entry from here on.
+         *
+         * @var filter_uploaded_file $value
+         */
+        $value = self::weakCallMethod($validation, 'getValue', [$field]);
+        /** @phpstan-var string $size */
+        $size  = self::weakCallMethod($this, 'checkArray', [$this->getOption("size"), $field]);
 
-        $bytes    = round($this->getFileSizeInBytes($size), 6);
-        $fileSize = round(floatval($value["size"]), 6);
+        /** @var float $sizeInBytes */
+        $sizeInBytes = self::weakCallMethod($this, 'getFileSizeInBytes', [$size]);
+        $bytes       = round($sizeInBytes, 6);
+        $fileSize    = round(floatval($value["size"]), 6);
 
-        $included = (bool)$this->checkArray(
-            $this->getOption("included", false),
-            $field
+        $included = (bool)self::weakCallMethod(
+            $this,
+            'checkArray',
+            [$this->getOption("included", false), $field]
         );
 
         if (true === $this->getConditional($bytes, $fileSize, $included)) {
@@ -111,10 +127,6 @@ class Equal extends AbstractFile
 
     /**
      * Executes the conditional
-     *
-     * @param float $source
-     * @param float $target
-     * @param bool  $included
      *
      * @return bool
      */

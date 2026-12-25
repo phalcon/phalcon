@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace Phalcon\Session\Adapter;
 
 use Exception;
+use Phalcon\Contracts\Session\SessionTypes;
 use Phalcon\Session\Adapter\Exceptions\AdapterRuntimeError;
 use Phalcon\Storage\AdapterFactory;
+use Redis as RedisService;
 
 use function bin2hex;
 use function random_bytes;
@@ -23,12 +25,11 @@ use function usleep;
 
 /**
  * Phalcon\Session\Adapter\Redis
+ *
+ * @phpstan-import-type session_redis_options from SessionTypes
  */
 class Redis extends AbstractAdapter
 {
-    /**
-     * @var bool
-     */
     protected bool $lockAcquired = false;
 
     /**
@@ -37,59 +38,40 @@ class Redis extends AbstractAdapter
      * silently and a concurrent request may then acquire it (the token-guarded
      * release still avoids deleting the newer lock). Raise this above the
      * longest expected request to retain the lock for the whole request.
-     *
-     * @var int
      */
-    protected int $lockExpiry = 30;
+    protected int $lockExpiry      = 30;
 
-    /**
-     * @var bool
-     */
     protected bool $lockingEnabled = false;
 
-    /**
-     * @var string
-     */
-    protected string $lockKey = '';
+    protected string $lockKey      = '';
+
+    protected int $lockRetries     = 100;
+
+    protected string $lockToken    = '';
+
+    protected int $lockWaitTime    = 50000;
+
+    protected string $prefix       = '';
 
     /**
-     * @var int
-     */
-    protected int $lockRetries = 100;
-
-    /**
-     * @var string
-     */
-    protected string $lockToken = '';
-
-    /**
-     * @var int
-     */
-    protected int $lockWaitTime = 50000;
-
-    /**
-     * @var string
-     */
-    protected string $prefix = '';
-
-    /**
-     * Redis constructor.
+     * Constructor
      *
-     * @param AdapterFactory $factory
-     * @param array          $options = [
-     *                                'prefix'         => 'sess-reds-',
-     *                                'stripPrefix'    => false,
-     *                                'host'           => '127.0.0.1',
-     *                                'port'           => 6379,
-     *                                'index'          => 0,
-     *                                'persistent'     => false,
-     *                                'auth'           => '',
-     *                                'socket'         => '',
-     *                                'lockingEnabled' => false,
-     *                                'lockExpiry'     => 30,
-     *                                'lockRetries'    => 100,
-     *                                'lockWaitTime'   => 50000,
-     * ]
+     * @param array $options = [
+     *                       'prefix'         => 'sess-reds-',
+     *                       'stripPrefix'    => false,
+     *                       'host'           => '127.0.0.1',
+     *                       'port'           => 6379,
+     *                       'index'          => 0,
+     *                       'persistent'     => false,
+     *                       'auth'           => '',
+     *                       'socket'         => '',
+     *                       'lockingEnabled' => false,
+     *                       'lockExpiry'     => 30,
+     *                       'lockRetries'    => 100,
+     *                       'lockWaitTime'   => 50000,
+     *                       ]
+     *
+     * @phpstan-param session_redis_options $options
      *
      * @throws Exception
      */
@@ -112,8 +94,6 @@ class Redis extends AbstractAdapter
 
     /**
      * Close - releases the session lock if one is held
-     *
-     * @return bool
      */
     public function close(): bool
     {
@@ -124,10 +104,6 @@ class Redis extends AbstractAdapter
 
     /**
      * Destroy
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     public function destroy(string $id): bool
     {
@@ -140,10 +116,6 @@ class Redis extends AbstractAdapter
 
     /**
      * Read
-     *
-     * @param string $id
-     *
-     * @return string
      */
     public function read(string $id): string
     {
@@ -159,10 +131,6 @@ class Redis extends AbstractAdapter
     /**
      * Tries to acquire the session lock, pausing `lockWaitTime` microseconds
      * between attempts, up to `lockRetries` times
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     protected function acquireLock(string $id): bool
     {
@@ -177,8 +145,10 @@ class Redis extends AbstractAdapter
             return true;
         }
 
+        /** @var RedisService $client */
+        $client = $this->adapter->getAdapter();
+
         $this->lockKey = $lockKey;
-        $client        = $this->adapter->getAdapter();
         $token         = bin2hex(random_bytes(16));
         $attempt       = 0;
 
@@ -214,8 +184,6 @@ class Redis extends AbstractAdapter
 
     /**
      * Releases the session lock - only when this instance still owns it
-     *
-     * @return void
      */
     protected function releaseLock(): void
     {
@@ -224,6 +192,7 @@ class Redis extends AbstractAdapter
         }
 
         $script = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+        /** @var RedisService $client */
         $client = $this->adapter->getAdapter();
 
         $client->rawCommand('EVAL', $script, 1, $this->lockKey, $this->lockToken);

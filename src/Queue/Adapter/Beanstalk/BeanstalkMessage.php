@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -31,9 +31,12 @@ use Phalcon\Queue\Adapter\AbstractMessage;
  */
 class BeanstalkMessage extends AbstractMessage
 {
+    /**
+     * The reserved Beanstalkd job id, or null before it is reserved.
+     */
     protected ?string $jobId = null;
 
-    public function getJobId(): ?string
+    public function getJobId(): string | null
     {
         return $this->jobId;
     }

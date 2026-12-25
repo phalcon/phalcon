@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -44,6 +44,21 @@ final class LoadTest extends AbstractUnitTestCase
 
     /**
      * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    public function testCacheCacheFactoryLoadAdapterInt(): void
+    {
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('Service 1 is not registered');
+
+        $factory = new CacheFactory(new AdapterFactory(new SerializerFactory()));
+        $factory->load(['adapter' => 1]);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
      * @since  2019-05-18
      */
     public function testCacheCacheFactoryLoadArray(): void
@@ -72,7 +87,27 @@ final class LoadTest extends AbstractUnitTestCase
         $cacheFactory->load([]);
     }
 
-    private function runTests(Config | array $options): void
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-05
+     */
+    public function testCacheCacheFactoryLoadExceptionInvalidConfig(): void
+    {
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage(
+            'Config must be array or Phalcon\Config\Config object'
+        );
+
+        $cacheFactory = new CacheFactory(
+            new AdapterFactory(
+                new SerializerFactory()
+            )
+        );
+
+        $cacheFactory->load(1234);
+    }
+
+    private function runTests(array | Config $options): void
     {
         $cacheFactory = new CacheFactory(
             new AdapterFactory(

@@ -5,18 +5,21 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
  *
  * @link    https://github.com/atlasphp/Atlas.Query
- * @license https://github.com/atlasphp/Atlas.Qyert/blob/1.x/LICENSE.md
+ * @license https://github.com/atlasphp/Atlas.Query/blob/1.x/LICENSE.md
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\DataMapper\Query;
+
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_key_last;
 use function array_merge;
@@ -28,21 +31,20 @@ use function ucfirst;
 
 /**
  * Class AbstractConditions
+ *
+ * @phpstan-import-type datamapper_clauses from DataMapperTypes
+ * @phpstan-import-type datamapper_column_values from DataMapperTypes
  */
 abstract class AbstractConditions extends AbstractQuery
 {
+    use WeakTypesTrait;
+
     /**
      * Sets a `AND` for a `WHERE` condition
-     *
-     * @param string     $condition
-     * @param mixed|null $value
-     * @param int        $type
-     *
-     * @return AbstractConditions
      */
     public function andWhere(
         string $condition,
-        $value = null,
+        mixed $value = null,
         int $type = -1
     ): AbstractConditions {
         $this->where($condition, $value, $type);
@@ -52,16 +54,10 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Concatenates to the most recent `WHERE` clause
-     *
-     * @param string     $condition
-     * @param mixed|null $value
-     * @param int        $type
-     *
-     * @return AbstractConditions
      */
     public function appendWhere(
         string $condition,
-        $value = null,
+        mixed $value = null,
         int $type = -1
     ): AbstractConditions {
         $this->appendCondition("WHERE", $condition, $value, $type);
@@ -71,10 +67,6 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Sets the `LIMIT` clause
-     *
-     * @param int $limit
-     *
-     * @return AbstractConditions
      */
     public function limit(int $limit): AbstractConditions
     {
@@ -85,10 +77,6 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Sets the `OFFSET` clause
-     *
-     * @param int $offset
-     *
-     * @return AbstractConditions
      */
     public function offset(int $offset): AbstractConditions
     {
@@ -100,11 +88,9 @@ abstract class AbstractConditions extends AbstractQuery
     /**
      * Sets the `ORDER BY`
      *
-     * @param array|string $orderBy
-     *
-     * @return AbstractConditions
+     * @phpstan-param datamapper_clauses|string $orderBy
      */
-    public function orderBy($orderBy): AbstractConditions
+    public function orderBy(mixed $orderBy): AbstractConditions
     {
         $this->processValue("ORDER", $orderBy);
 
@@ -113,16 +99,10 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Sets a `OR` for a `WHERE` condition
-     *
-     * @param string     $condition
-     * @param mixed|null $value
-     * @param int        $type
-     *
-     * @return AbstractConditions
      */
     public function orWhere(
         string $condition,
-        $value = null,
+        mixed $value = null,
         int $type = -1
     ): AbstractConditions {
         $this->addCondition("WHERE", "OR ", $condition, $value, $type);
@@ -132,16 +112,10 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Sets a `WHERE` condition
-     *
-     * @param string     $condition
-     * @param mixed|null $value
-     * @param int        $type
-     *
-     * @return AbstractConditions
      */
     public function where(
         string $condition,
-        $value = null,
+        mixed $value = null,
         int $type = -1
     ): AbstractConditions {
         $this->addCondition("WHERE", "AND ", $condition, $value, $type);
@@ -150,15 +124,13 @@ abstract class AbstractConditions extends AbstractQuery
     }
 
     /**
-     * @param array $columnsValues
-     *
-     * @return AbstractConditions
+     * @phpstan-param datamapper_column_values $columnsValues
      */
     public function whereEquals(array $columnsValues): AbstractConditions
     {
         foreach ($columnsValues as $key => $value) {
             if (is_numeric($key)) {
-                $this->where($value);
+                self::weakCallMethod($this, 'where', [$value]);
             } elseif (null === $value) {
                 $this->where($key . " IS NULL");
             } elseif (is_array($value)) {
@@ -174,17 +146,13 @@ abstract class AbstractConditions extends AbstractQuery
     /**
      * Appends a conditional
      *
-     * @param string     $store
-     * @param string     $andor
-     * @param string     $condition
-     * @param mixed|null $value
-     * @param int        $type
+     * @phpstan-param 'HAVING'|'WHERE' $store
      */
     protected function addCondition(
         string $store,
         string $andor,
         string $condition,
-        $value = null,
+        mixed $value = null,
         int $type = -1
     ): void {
         if (!empty($value)) {
@@ -201,15 +169,12 @@ abstract class AbstractConditions extends AbstractQuery
     /**
      * Concatenates a conditional
      *
-     * @param string $store
-     * @param string $condition
-     * @param mixed  $value
-     * @param int    $type
+     * @phpstan-param 'HAVING'|'WHERE' $store
      */
     protected function appendCondition(
         string $store,
         string $condition,
-        $value = null,
+        mixed $value = null,
         int $type = -1
     ): void {
         if (!empty($value)) {
@@ -228,9 +193,7 @@ abstract class AbstractConditions extends AbstractQuery
     /**
      * Builds a `BY` list
      *
-     * @param string $type
-     *
-     * @return string
+     * @phpstan-param 'GROUP'|'ORDER' $type
      */
     protected function buildBy(string $type): string
     {
@@ -245,9 +208,7 @@ abstract class AbstractConditions extends AbstractQuery
     /**
      * Builds the conditional string
      *
-     * @param string $type
-     *
-     * @return string
+     * @phpstan-param 'HAVING'|'WHERE' $type
      */
     protected function buildCondition(string $type): string
     {
@@ -261,8 +222,6 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Builds the `LIMIT` clause
-     *
-     * @return string
      */
     protected function buildLimit(): string
     {
@@ -279,8 +238,6 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Builds the `LIMIT` clause for all drivers
-     *
-     * @return string
      */
     protected function buildLimitCommon(): string
     {
@@ -303,8 +260,6 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Builds the early `LIMIT` clause - MS SQLServer
-     *
-     * @return string
      */
     protected function buildLimitEarly(): string
     {
@@ -323,8 +278,6 @@ abstract class AbstractConditions extends AbstractQuery
 
     /**
      * Builds the `LIMIT` clause for MSSQLServer
-     *
-     * @return string
      */
     protected function buildLimitSqlsrv(): string
     {
@@ -341,10 +294,10 @@ abstract class AbstractConditions extends AbstractQuery
     /**
      * Processes a value (array or string) and merges it with the store
      *
-     * @param string       $store
-     * @param array|string $data
+     * @phpstan-param 'GROUP'|'ORDER'           $store
+     * @phpstan-param datamapper_clauses|string $data
      */
-    protected function processValue(string $store, $data): void
+    protected function processValue(string $store, mixed $data): void
     {
         if (is_string($data)) {
             $data = [$data];

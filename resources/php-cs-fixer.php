@@ -5,76 +5,30 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
 
-/**
- * Ordering rules:
- * - use statements: alphabetical
- * - class members: by visibility (public -> protected -> private), then
- *   alphabetical within each group
- *
- * Run from the project root:
- *   composer cs-fixer       (dry-run, shows diff)
- *   composer cs-fixer-fix   (applies the changes)
- */
-
-use PhpCsFixer\Finder;
-use PhpCsFixer\Config;
-use PhpCsFixer\Runner\Parallel\ParallelConfigFactory;
-
+use Phalcon\CodeQuality\PhpCsFixer\ConfigFactory;
 
 $root = dirname(__DIR__);
 
-$finder = Finder::create()
-    ->in(
-        [
-            $root . '/src',
-            $root . '/tests/unit',
-            $root . '/tests/database',
-        ]
-    );
+$config = ConfigFactory::create(
+    [
+        $root . '/src',
+        $root . '/tests/unit',
+        $root . '/tests/database',
+    ],
+    $root . '/tests/_output/.php-cs-fixer.cache'
+);
 
-return (new Config())
-    ->setParallelConfig(ParallelConfigFactory::detect())
-    ->setRiskyAllowed(false)
-    ->setUsingCache(true)
-    ->setCacheFile($root . '/tests/_output/.php-cs-fixer.cache')
-    ->setRules(
-        [
-            'ordered_imports'        => [
-                'sort_algorithm' => 'alpha',
-                'imports_order'  => ['class', 'function', 'const'],
-            ],
-            'ordered_class_elements' => [
-                'sort_algorithm' => 'alpha',
-                'order'          => [
-                    'use_trait',
-                    'case',
-                    'constant_public',
-                    'constant_protected',
-                    'constant_private',
-                    'property_public_static',
-                    'property_protected_static',
-                    'property_private_static',
-                    'property_public',
-                    'property_protected',
-                    'property_private',
-                    'construct',
-                    'destruct',
-                    'magic',
-                    'phpunit',
-                    'method_public_static',
-                    'method_protected_static',
-                    'method_private_static',
-                    'method_public',
-                    'method_protected',
-                    'method_private',
-                ],
-            ],
-        ]
-    )
-    ->setFinder($finder);
+/**
+ * The trait must not have declare(strict_types=1): its helpers use the PHP
+ * weak type rules, the same as cphalcon. When you give files on the command
+ * line, also give --path-mode=intersection, else this list is not used.
+ */
+$config->getFinder()->notPath('Support/Traits/WeakTypesTrait.php');
+
+return $config;

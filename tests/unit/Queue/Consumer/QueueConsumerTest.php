@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -32,8 +32,8 @@ final class QueueConsumerTest extends AbstractUnitTestCase
         $queue   = $context->createQueue('jobs');
         $context->createProducer()->send($queue, $context->createMessage('boom'));
 
-        $processor = new class implements Processor {
-            public function process(Message $message, Context $context): string | object
+        $processor = new class () implements Processor {
+            public function process(Message $message, Context $context): object | string
             {
                 throw new RuntimeException('processor failed');
             }
@@ -101,11 +101,12 @@ final class QueueConsumerTest extends AbstractUnitTestCase
 
     private function collectingProcessor(): Processor
     {
-        return new class implements Processor {
-            public array $seen = [];
+        return new class () implements Processor {
+            public array $seen    = [];
+
             public string $return = Processor::ACK;
 
-            public function process(Message $message, Context $context): string | object
+            public function process(Message $message, Context $context): object | string
             {
                 $this->seen[] = $message->getBody();
 

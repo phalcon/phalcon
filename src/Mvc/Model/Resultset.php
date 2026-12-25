@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,7 +24,6 @@ use Phalcon\Mvc\Model\Exceptions\CursorIsImmutable;
 use Phalcon\Mvc\Model\Exceptions\IndexNotInCursor;
 use Phalcon\Mvc\Model\Exceptions\InvalidResultsetCacheService;
 use Phalcon\Mvc\Model\Exceptions\InvalidReturnedRecord;
-use Phalcon\Mvc\Model\Row;
 use Phalcon\Mvc\ModelInterface;
 use Phalcon\Support\Settings;
 use SeekableIterator;
@@ -74,9 +73,11 @@ use function method_exists;
  * }
  * ```
  *
- * @template TKey
+ * @template TKey of int
  * @template TValue
  * @implements Iterator<TKey, TValue>
+ * @implements ArrayAccess<TKey, TValue>
+ * @implements SeekableIterator<TKey, TValue>
  */
 abstract class Resultset implements
     ResultsetInterface,
@@ -87,9 +88,13 @@ abstract class Resultset implements
     JsonSerializable
 {
     public const HYDRATE_ARRAYS      = 1;
+
     public const HYDRATE_OBJECTS     = 2;
+
     public const HYDRATE_RECORDS     = 0;
+
     public const TYPE_RESULT_FULL    = 0;
+
     public const TYPE_RESULT_PARTIAL = 1;
 
     /**
@@ -97,40 +102,32 @@ abstract class Resultset implements
      */
     protected mixed $activeRow = null;
 
-    /**
-     * @var mixed
-     */
     protected mixed $cache = null;
 
     /**
-     * @var int
+     * Number of rows, or null while it has not been worked out yet. Resolved
+     * lazily by count() - asking the driver up front costs SQLite an extra
+     * statement on every single result-set.
      */
-    protected int $count = 0;
+    protected int | null $count = null;
 
     /**
-     * @var array
+     * @phpstan-var array<array-key, MessageInterface>
      */
     protected array $errorMessages = [];
 
-    /**
-     * @var int
-     */
     protected int $hydrateMode = 0;
 
-    /**
-     * @var bool
-     */
     protected bool $isFresh = true;
 
-    /**
-     * @var int
-     */
     protected int $pointer = 0;
 
     /**
      * Phalcon\Db\ResultInterface or false for empty resultset
      *
-     * @var ResultInterface|bool
+     * @var bool|ResultInterface
+     *
+     * @phpstan-var bool|\Phalcon\Contracts\Db\Result|null
      */
     protected mixed $result = null;
 
@@ -140,17 +137,18 @@ abstract class Resultset implements
     protected mixed $row = null;
 
     /**
-     * @var array|null
+     * @phpstan-var array<array-key, mixed>|null
      */
     protected array | null $rows = null;
 
     /**
      * Phalcon\Mvc\Model\Resultset constructor
      *
-     * @param ResultInterface|false $result
-     * @param mixed|null            $cache
+     * @param false|ResultInterface $result
      *
      * @throws Exception
+     *
+     * @phpstan-param \Phalcon\Contracts\Db\Result|false|null $result
      */
     public function __construct(
         mixed $result,
@@ -175,6 +173,11 @@ abstract class Resultset implements
          * Update the related cache if any
          */
         if ($cache !== null) {
+            /**
+             * A cache service is an object.
+             *
+             * @var object $cache
+             */
             if (
                 !is_a($cache, 'Phalcon\\Cache\\CacheInterface') &&
                 !is_a($cache, 'Psr\\SimpleCache\\CacheInterface')
@@ -192,54 +195,61 @@ abstract class Resultset implements
         $result->setFetchMode(Enum::FETCH_ASSOC);
 
         /**
-         * Update the row-count
+         * Consume the first row. The statement has already been executed by
+         * `Model\Query::executeSelect()`, so this costs no extra round trip,
+         * and it is the only way to tell an empty result-set from a populated
+         * one without asking the driver for a row count - which SQLite can
+         * only answer by running a second statement.
          */
-        $rowCount    = $result->numRows();
-        $this->count = $rowCount;
+        $this->row = $result->fetch();
 
         /**
          * Empty result-set
          */
-        if ($rowCount == 0) {
-            $this->rows = [];
+        if (!is_array($this->row)) {
+            $this->count = 0;
+            $this->rows  = [];
 
             return;
         }
 
         /**
-         * Small result-sets with less equals 32 rows are fetched at once
+         * Small result-sets with less equals 32 rows are fetched at once.
+         * The count is only worth asking for when the prefetch is switched on,
+         * which it is not by default.
          */
-        $prefetchRecords = (int)Settings::get("orm.resultset_prefetch_records");
-        if ($prefetchRecords > 0 && $rowCount <= $prefetchRecords) {
-            /**
-             * Fetch ALL rows from database
-             */
-            $rows = $result->fetchAll();
+        /** @var scalar|null $setting */
+        $setting         = Settings::get("orm.resultset_prefetch_records");
+        $prefetchRecords = (int) $setting;
 
-            if (is_array($rows)) {
-                $this->rows = $rows;
-            } else {
-                $this->rows = [];
-            }
+        if ($prefetchRecords > 0 && $this->count() <= $prefetchRecords) {
+            $this->materialize();
         }
     }
 
     /**
      * Counts how many rows are in the resultset
      *
-     * @return int
+     * @phpstan-return int
      */
     final public function count(): int
     {
+        if (null === $this->count) {
+            if (is_array($this->rows)) {
+                $this->count = count($this->rows);
+            } elseif (is_object($this->result)) {
+                $this->count = (int) $this->result->numRows();
+            } else {
+                $this->count = 0;
+            }
+        }
+
         return $this->count;
     }
 
     /**
      * Deletes every record in the resultset
      *
-     * @param Closure|null $conditionCallback
-     *
-     * @return bool
      * @throws Exception
      */
     public function delete(Closure | null $conditionCallback = null): bool
@@ -251,16 +261,18 @@ abstract class Resultset implements
         $this->rewind();
 
         while ($this->valid()) {
+            /** @var mixed $record */
             $record = $this->current();
 
             if ($transaction === false) {
                 /**
                  * We only can delete resultsets if every element is a complete object
                  */
-                if (!method_exists($record, "getWriteConnection")) {
+                if (!is_object($record) || !method_exists($record, "getWriteConnection")) {
                     throw new InvalidReturnedRecord();
                 }
 
+                /** @var ModelInterface $record */
                 $connection  = $record->getWriteConnection();
                 $transaction = true;
 
@@ -282,6 +294,7 @@ abstract class Resultset implements
             /**
              * Try to delete the record
              */
+            /** @var ModelInterface $record */
             if (!$record->delete()) {
                 /**
                  * Get the messages from the record that produce the error
@@ -291,6 +304,7 @@ abstract class Resultset implements
                 /**
                  * Rollback the transaction
                  */
+                /** @var \Phalcon\Db\Adapter\AdapterInterface $connection */
                 $connection->rollback();
 
                 $result      = false;
@@ -306,6 +320,7 @@ abstract class Resultset implements
          * Commit the transaction
          */
         if ($transaction === true) {
+            /** @var \Phalcon\Db\Adapter\AdapterInterface $connection */
             $connection->commit();
         }
 
@@ -327,11 +342,11 @@ abstract class Resultset implements
      * );
      *```
      *
-     * @param callable $filter
-     *
      * @return array|ModelInterface[]
+     *
+     * @phpstan-return list<array<array-key, mixed>|object>
      */
-    public function filter(callable $filter): array
+    public function filter(mixed $filter): array
     {
         $records = [];
 
@@ -340,6 +355,11 @@ abstract class Resultset implements
         while ($this->valid()) {
             $record = $this->current();
 
+            /**
+             * The caller passes a callable that takes one record.
+             *
+             * @var callable(mixed): mixed $filter
+             */
             $processedRecord = call_user_func_array(
                 $filter,
                 [
@@ -395,23 +415,31 @@ abstract class Resultset implements
      *         ->getFirst();
      * ```
      *
-     * @return ModelInterface|Row|null
+     * With the hydration mode arrays or objects, the row is an array or a
+     * stdClass.
+     *
+     * @return array|ModelInterface|Row|\stdClass|null
+     *
+     * @phpstan-return ModelInterface|Row|array<array-key, mixed>|\stdClass|null
      */
-    public function getFirst(): mixed
+    public function getFirst()
     {
-        if ($this->count == 0) {
+        $this->seek(0);
+
+        /**
+         * Positioning at the first row already tells us whether there is one,
+         * so there is no need to work out the whole count
+         */
+        if (!$this->valid()) {
             return null;
         }
 
-        $this->seek(0);
-
+        /** @var array<array-key, mixed>|ModelInterface|Row|\stdClass|null */
         return $this->current();
     }
 
     /**
      * Returns the current hydration mode
-     *
-     * @return int
      */
     public function getHydrateMode(): int
     {
@@ -419,13 +447,14 @@ abstract class Resultset implements
     }
 
     /**
-     * Get last row in the resultset
+     * Get last row in the resultset. With the hydration mode arrays or
+     * objects, the row is an array or a stdClass.
      *
-     * @return ModelInterface|Row|null
+     * @phpstan-return \Phalcon\Mvc\Model\Row|\Phalcon\Mvc\ModelInterface|array<array-key, mixed>|\stdClass|null
      */
-    public function getLast(): ModelInterface | Row | null
+    public function getLast(): array | \Phalcon\Mvc\Model\Row | \Phalcon\Mvc\ModelInterface | \stdClass | null
     {
-        $count = $this->count;
+        $count = $this->count();
 
         if ($count == 0) {
             return null;
@@ -433,6 +462,7 @@ abstract class Resultset implements
 
         $this->seek($count - 1);
 
+        /** @var array<array-key, mixed>|ModelInterface|Row|\stdClass|null */
         return $this->current();
     }
 
@@ -440,6 +470,8 @@ abstract class Resultset implements
      * Returns the error messages produced by a batch operation
      *
      * @return array|MessageInterface[]
+     *
+     * @phpstan-return array<array-key, MessageInterface>
      */
     public function getMessages(): array
     {
@@ -449,15 +481,13 @@ abstract class Resultset implements
     /**
      * @return mixed
      */
-    public function getResult(): mixed
+    public function getResult()
     {
         return $this->result;
     }
 
     /**
      * Returns the internal type of data retrieval that the resultset is using
-     *
-     * @return int
      */
     public function getType(): int
     {
@@ -466,8 +496,6 @@ abstract class Resultset implements
 
     /**
      * Tell if the resultset if fresh or an old one cached
-     *
-     * @return bool
      */
     public function isFresh(): bool
     {
@@ -475,7 +503,7 @@ abstract class Resultset implements
     }
 
     /**
-     * Returns serialised model objects as array for json_encode.
+     * Returns serialized model objects as array for json_encode.
      * Calls jsonSerialize on each object if present
      *
      *```php
@@ -484,7 +512,7 @@ abstract class Resultset implements
      * echo json_encode($invoices);
      *```
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function jsonSerialize(): array
     {
@@ -518,13 +546,68 @@ abstract class Resultset implements
             return null;
         }
 
-        return $this->pointer;
+        /**
+         * The pointer is the key of the row, and `TKey` is bound to `int`.
+         */
+        /** @var TKey $pointer */
+        $pointer = $this->pointer;
+
+        return $pointer;
+    }
+
+    /**
+     * Fetches every remaining row of the underlying cursor into memory,
+     * turning the resultset into TYPE_RESULT_FULL.
+     *
+     * Free when called before the cursor has been advanced: the statement has
+     * already been executed by Model\Query::executeSelect() and only the row
+     * the constructor consumed is missing from the cursor, so no re-execution
+     * takes place. Idempotent.
+     */
+    public function materialize(): void
+    {
+        if (is_array($this->rows)) {
+            return;
+        }
+
+        $result = $this->result;
+
+        if (!is_object($result)) {
+            $this->rows = [];
+
+            return;
+        }
+
+        if ($this->pointer > 0) {
+            /**
+             * The cursor has been advanced past the first row, so it has to be
+             * replayed from the beginning
+             */
+            $result->execute();
+
+            $records = $result->fetchAll(Enum::FETCH_ASSOC);
+        } else {
+            /**
+             * The cursor sits right behind the row the constructor consumed, so
+             * the whole set is that row followed by whatever is left
+             */
+            $records = $result->fetchAll(Enum::FETCH_ASSOC);
+
+            if (!is_array($records)) {
+                $records = [];
+            }
+
+            if (is_array($this->row)) {
+                $records = array_merge([$this->row], $records);
+            }
+        }
+
+        $this->row  = null;
+        $this->rows = is_array($records) ? $records : [];
     }
 
     /**
      * Moves cursor to next row in the resultset
-     *
-     * @return void
      */
     public function next(): void
     {
@@ -535,26 +618,23 @@ abstract class Resultset implements
     /**
      * Checks whether offset exists in the resultset
      *
-     * @param mixed $index
-     *
-     * @return bool
+     * @phpstan-param int $index
      */
     public function offsetExists(mixed $index): bool
     {
-        return $index < $this->count;
+        return $index < $this->count();
     }
 
     /**
      * Gets row in a specific position of the resultset
      *
-     * @param mixed $index
-     *
-     * @return mixed
      * @throws Exception
+     *
+     * @phpstan-param int $index
      */
     public function offsetGet(mixed $index): mixed
     {
-        if ($index >= $this->count) {
+        if ($index >= $this->count()) {
             throw new IndexNotInCursor();
         }
 
@@ -570,10 +650,6 @@ abstract class Resultset implements
      * Resultsets cannot be changed. It has only been implemented to meet the
      * definition of the ArrayAccess interface
      *
-     * @param mixed $offset
-     * @param mixed $value
-     *
-     * @return void
      * @throws Exception
      */
     public function offsetSet(mixed $offset, mixed $value): void
@@ -585,9 +661,6 @@ abstract class Resultset implements
      * Resultsets cannot be changed. It has only been implemented to meet the
      * definition of the ArrayAccess interface
      *
-     * @param mixed $offset
-     *
-     * @return void
      * @throws Exception
      */
     public function offsetUnset(mixed $offset): void
@@ -595,9 +668,6 @@ abstract class Resultset implements
         throw new CursorIsImmutable();
     }
 
-    /**
-     * @return bool
-     */
     public function refresh(): bool
     {
         /**
@@ -616,19 +686,29 @@ abstract class Resultset implements
             return false;
         }
 
-        $this->isFresh = true;
+        /**
+         * The statement has been replayed, so everything derived from the
+         * previous run has to go - including the cursor position
+         */
+        $this->isFresh   = true;
+        $this->count     = null;
+        $this->rows      = null;
+        $this->row       = null;
+        $this->activeRow = null;
+        $this->pointer   = 0;
 
         /**
-         * Update the row-count
+         * Consume the first row to tell an empty result-set from a populated
+         * one, the same way the constructor does
          */
-        $rowCount    = $result->numRows();
-        $this->count = $rowCount;
+        $this->row = $result->fetch();
 
         /**
          * Empty result-set
          */
-        if ($rowCount == 0) {
-            $this->rows = [];
+        if (!is_array($this->row)) {
+            $this->count = 0;
+            $this->rows  = [];
 
             return true;
         }
@@ -636,18 +716,12 @@ abstract class Resultset implements
         /**
          * Small result-sets with less equals 32 rows are fetched at once
          */
-        $prefetchRecords = (int)Settings::get("orm.resultset_prefetch_records");
-        if ($prefetchRecords > 0 && $rowCount <= $prefetchRecords) {
-            /**
-             * Fetch ALL rows from database
-             */
-            $rows = $result->fetchAll();
+        /** @var scalar|null $setting */
+        $setting         = Settings::get("orm.resultset_prefetch_records");
+        $prefetchRecords = (int) $setting;
 
-            if (is_array($rows)) {
-                $this->rows = $rows;
-            } else {
-                $this->rows = [];
-            }
+        if ($prefetchRecords > 0 && $this->count() <= $prefetchRecords) {
+            $this->materialize();
         }
 
         return true;
@@ -655,8 +729,6 @@ abstract class Resultset implements
 
     /**
      * Rewinds resultset to its beginning
-     *
-     * @return void
      */
     final public function rewind(): void
     {
@@ -667,9 +739,7 @@ abstract class Resultset implements
      * Changes the internal pointer to a specific position in the resultset.
      * Set the new position if required, and then set this->row
      *
-     * @param mixed $position
-     *
-     * @return void
+     * @phpstan-param int $position
      */
     final public function seek(mixed $position): void
     {
@@ -680,6 +750,12 @@ abstract class Resultset implements
                  */
                 if (isset($this->rows[$position])) {
                     $this->row = $this->rows[$position];
+                } else {
+                    /**
+                     * Past the end - the previous row must not be left behind
+                     * as the current one
+                     */
+                    $this->row = false;
                 }
 
                 $this->pointer   = $position;
@@ -691,6 +767,7 @@ abstract class Resultset implements
             /**
              * Fetch from PDO one-by-one.
              */
+            /** @var \Phalcon\Contracts\Db\Result $result */
             $result = $this->result;
 
             if ($this->row === null && $this->pointer === 0) {
@@ -731,10 +808,6 @@ abstract class Resultset implements
 
     /**
      * Sets the hydration mode in the resultset
-     *
-     * @param int $hydrateMode
-     *
-     * @return ResultsetInterface
      */
     public function setHydrateMode(int $hydrateMode): ResultsetInterface
     {
@@ -745,10 +818,6 @@ abstract class Resultset implements
 
     /**
      * Set if the resultset is fresh or an old one cached
-     *
-     * @param bool $isFresh
-     *
-     * @return ResultsetInterface
      */
     public function setIsFresh(bool $isFresh): ResultsetInterface
     {
@@ -760,11 +829,9 @@ abstract class Resultset implements
     /**
      * Updates every record in the resultset
      *
-     * @param mixed        $data
-     * @param Closure|null $conditionCallback
-     *
-     * @return bool
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $data
      */
     public function update(
         mixed $data,
@@ -776,16 +843,18 @@ abstract class Resultset implements
         $this->rewind();
 
         while ($this->valid()) {
+            /** @var mixed $record */
             $record = $this->current();
 
             if ($transaction === false) {
                 /**
                  * We only can update resultsets if every element is a complete object
                  */
-                if (!method_exists($record, "getWriteConnection")) {
+                if (!is_object($record) || !method_exists($record, "getWriteConnection")) {
                     throw new InvalidReturnedRecord();
                 }
 
+                /** @var ModelInterface $record */
                 $connection  = $record->getWriteConnection();
                 $transaction = true;
 
@@ -804,6 +873,7 @@ abstract class Resultset implements
                 continue;
             }
 
+            /** @var ModelInterface $record */
             $record->assign($data);
 
             /**
@@ -818,6 +888,7 @@ abstract class Resultset implements
                 /**
                  * Rollback the transaction
                  */
+                /** @var \Phalcon\Db\Adapter\AdapterInterface $connection */
                 $connection->rollback();
 
                 $transaction = false;
@@ -832,6 +903,7 @@ abstract class Resultset implements
          * Commit the transaction
          */
         if ($transaction === true) {
+            /** @var \Phalcon\Db\Adapter\AdapterInterface $connection */
             $connection->commit();
         }
 
@@ -843,10 +915,25 @@ abstract class Resultset implements
     /**
      * Check whether internal resource has rows to fetch
      *
-     * @return bool
+     * Driven by the row the cursor is parked on rather than by the count, so
+     * that a plain traversal never has to ask the driver how many rows there
+     * are - on SQLite that answer costs a second statement.
      */
     public function valid(): bool
     {
-        return $this->pointer < $this->count;
+        /**
+         * Nothing has been fetched yet, or the rows have just been pulled into
+         * memory - position the cursor before reporting
+         */
+        if ($this->row === null) {
+            $this->seek($this->pointer);
+        }
+
+        /**
+         * `null` and `false` are the two sentinels seek() leaves behind for
+         * "no row here". The row itself can be of any type - an unserialized
+         * complex resultset holds rows that are already hydrated objects.
+         */
+        return $this->row !== null && $this->row !== false;
     }
 }

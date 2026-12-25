@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Arr;
 
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\InfoTrait;
 
-use function call_user_func;
+use function is_array;
 use function is_callable;
+use function is_int;
 use function is_object;
 use function is_string;
 
@@ -26,14 +28,14 @@ use function is_string;
 class Group
 {
     use InfoTrait;
+    use WeakTypesTrait;
 
     /**
      * @param array<array-key, mixed> $collection
-     * @param callable|string         $method
      *
-     * @return array<array-key, mixed>
+     * @return array<array-key, list<mixed>>
      */
-    public function __invoke(array $collection, $method): array
+    public function __invoke(array $collection, mixed $method): array
     {
         $filtered = [];
         foreach ($collection as $element) {
@@ -46,11 +48,9 @@ class Group
     }
 
     /**
-     * @param mixed $method
-     *
-     * @return bool
+     * @phpstan-assert-if-true callable $method
      */
-    private function isCallable($method): bool
+    private function isCallable(mixed $method): bool
     {
         return is_callable($method) ||
             (is_string($method) && $this->phpFunctionExists($method));
@@ -59,7 +59,7 @@ class Group
     /**
      * @param mixed $element
      *
-     * @return bool
+     * @phpstan-assert-if-true object $element
      */
     private function isObject($element): bool
     {
@@ -70,25 +70,26 @@ class Group
      * @param mixed $method
      * @param mixed $element
      *
-     * @return bool
+     * @phpstan-assert-if-true array<array-key, mixed> $element
+     * @phpstan-assert-if-true array-key               $method
      */
     private function isSet($method, $element): bool
     {
-        return isset($element[$method]);
+        return (is_int($method) || is_string($method)) &&
+            is_array($element) &&
+            isset($element[$method]);
     }
 
     /**
-     * @param array<array-key, mixed> $filtered
-     * @param callable|string         $method
-     * @param mixed                   $element
+     * @param array<array-key, list<mixed>> $filtered
      *
-     * @return array<array-key, mixed>
+     * @return array<array-key, list<mixed>>
      */
-    private function processCallable(array $filtered, $method, $element): array
+    private function processCallable(array $filtered, mixed $method, mixed $element): array
     {
         if (true === $this->isCallable($method)) {
-            /** @var string $key */
-            $key              = call_user_func($method, $element);
+            /** @var array-key $key */
+            $key              = self::weakCallArray($method, [$element]);
             $filtered[$key][] = $element;
         }
 
@@ -96,39 +97,39 @@ class Group
     }
 
     /**
-     * @param array<array-key, mixed> $filtered
-     * @param callable|string         $method
-     * @param mixed                   $element
+     * @param array<array-key, list<mixed>> $filtered
      *
-     * @return array<array-key, mixed>
+     * @return array<array-key, list<mixed>>
      */
-    private function processObject(array $filtered, $method, $element): array
+    private function processObject(array $filtered, mixed $method, mixed $element): array
     {
         if (
             true !== $this->isCallable($method) &&
             true === $this->isObject($element)
         ) {
-            $filtered[$element->$method][] = $element;
+            /** @var array-key $key */
+            $key              = $element->$method;
+            $filtered[$key][] = $element;
         }
 
         return $filtered;
     }
 
     /**
-     * @param array<array-key, mixed> $filtered
-     * @param callable|string         $method
-     * @param mixed                   $element
+     * @param array<array-key, list<mixed>> $filtered
      *
-     * @return array<array-key, mixed>
+     * @return array<array-key, list<mixed>>
      */
-    private function processOther(array $filtered, $method, $element): array
+    private function processOther(array $filtered, mixed $method, mixed $element): array
     {
         if (
             true !== $this->isCallable($method) &&
             true !== $this->isObject($element) &&
             true === $this->isSet($method, $element)
         ) {
-            $filtered[$element[$method]][] = $element;
+            /** @var array-key $key */
+            $key              = $element[$method];
+            $filtered[$key][] = $element;
         }
 
         return $filtered;

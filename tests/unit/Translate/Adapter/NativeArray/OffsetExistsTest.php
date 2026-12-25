@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -34,5 +34,21 @@ final class OffsetExistsTest extends AbstractUnitTestCase
         $translator = new NativeArray(new InterpolatorFactory(), ['content' => $language,]);
 
         $this->assertTrue($translator->offsetExists('hi'));
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    public function testTranslateAdapterNativeArrayOffsetExistsIntKey(): void
+    {
+        $translator = new NativeArray(
+            new InterpolatorFactory(),
+            ['content' => ['404' => 'Not found']]
+        );
+
+        $this->assertTrue(isset($translator[404]));
     }
 }

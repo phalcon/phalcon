@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -38,17 +38,17 @@ use Phalcon\Queue\Exceptions\TimeToLiveNotSupportedException;
  */
 abstract class AbstractProducer implements ProducerInterface
 {
-    public function getDeliveryDelay(): ?int
+    public function getDeliveryDelay(): int | null
     {
         return null;
     }
 
-    public function getPriority(): ?int
+    public function getPriority(): int | null
     {
         return null;
     }
 
-    public function getTimeToLive(): ?int
+    public function getTimeToLive(): int | null
     {
         return null;
     }

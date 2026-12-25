@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -35,6 +35,9 @@ use Phalcon\Queue\Adapter\QueueDestinationGuard;
  */
 class RedisProducer extends AbstractProducer
 {
+    /**
+     * Delivery delay in milliseconds, or null when not set.
+     */
     protected ?int $deliveryDelay = null;
 
     public function __construct(protected RedisContext $context)
@@ -57,7 +60,7 @@ class RedisProducer extends AbstractProducer
 
     public function setDeliveryDelay(mixed $deliveryDelay = null): ProducerInterface
     {
-        $this->deliveryDelay = $deliveryDelay === null ? null : (int) $deliveryDelay;
+        $this->deliveryDelay = is_scalar($deliveryDelay) ? (int) $deliveryDelay : null;
 
         return $this;
     }

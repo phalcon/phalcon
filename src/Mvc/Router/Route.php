@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Router;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Mvc\Router\Exceptions\InvalidRoutePaths;
 
 use function array_flip;
@@ -21,6 +22,7 @@ use function array_pop;
 use function explode;
 use function implode;
 use function is_array;
+use function is_scalar;
 use function is_string;
 use function str_replace;
 use function str_split;
@@ -29,15 +31,20 @@ use function substr;
 
 /**
  * This class represents every route added to the router
+ *
+ * @phpstan-import-type mvc_router_converters from MvcTypes
+ * @phpstan-import-type mvc_router_http_methods from MvcTypes
+ * @phpstan-import-type mvc_router_index_data from MvcTypes
+ * @phpstan-import-type mvc_router_named_params from MvcTypes
+ * @phpstan-import-type mvc_router_paths from MvcTypes
+ * @phpstan-import-type mvc_router_reversed_paths from MvcTypes
  */
 class Route implements RouteInterface
 {
-    /**
-     * @mixed $int
-     */
     protected static int $uniqueId = 0;
+
     /**
-     * @mixed $callable|null
+     * @phpstan-var callable|null
      */
     protected mixed $beforeMatch = null;
 
@@ -45,80 +52,62 @@ class Route implements RouteInterface
      * Cached compiled hostname regex. `false` means "not yet computed";
      * `null` means "hostname is literal - use string equality"; any string
      * means "use this as the PCRE pattern."
-     *
-     * @mixed string|null|false
      */
-    protected string | null | false $compiledHostName = false;
+    protected false | string | null $compiledHostName = false;
 
-    /**
-     * @mixed string|null
-     */
     protected string | null $compiledPattern = null;
 
     /**
-     * @mixed array
+     * @phpstan-var mvc_router_converters
      */
     protected array $converters = [];
 
-    /**
-     * @mixed GroupInterface|null
-     */
     protected GroupInterface | null $group = null;
 
-    /**
-     * @mixed string|null
-     */
     protected string | null $hostname = null;
 
     /**
-     * @mixed callable|null
+     * @phpstan-var callable|null
      */
     protected mixed $match = null;
 
     /**
-     * @mixed array|string|null
+     * @phpstan-var mvc_router_http_methods|string|null
      */
     protected array | string | null $methods = [];
 
-    /**
-     * @mixed string|null
-     */
     protected string | null $name = null;
 
     /**
-     * @mixed array
+     * @phpstan-var mvc_router_paths
      */
     protected array $paths = [];
 
-    /**
-     * @mixed string
-     */
     protected string $pattern = '';
 
-    /**
-     * @mixed string
-     */
     protected string $routeId = "";
 
     /**
      * Phalcon\Mvc\Router\Route constructor
      *
-     * @param string            $pattern
-     * @param array|string|null $paths
-     * @param array|string|null $httpMethods
-     *
      * @throws Exception
      */
     public function __construct(
         string $pattern,
-        array | string | null $paths = null,
-        array | string | null $httpMethods = null
+        mixed $paths = null,
+        mixed $httpMethods = null
     ) {
         // Configure the route (extract parameters, paths, etc)
         $this->reConfigure($pattern, $paths);
 
-        // Update the HTTP method constraints
-        $this->via($httpMethods);
+        /**
+         * Update the HTTP method constraints. The same as via(), with no
+         * method call.
+         *
+         * @var mvc_router_http_methods|string|null $methods
+         */
+        $methods       = self::checkHttpMethods($httpMethods);
+        $this->methods = $methods;
 
         // Get the unique Id from the static member uniqueId
         $uniqueId = self::$uniqueId;
@@ -131,12 +120,11 @@ class Route implements RouteInterface
     /**
      * Returns routePaths
      *
-     * @param array|string|null $paths
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return mvc_router_paths
      */
-    public static function getRoutePaths(array | string | null $paths = null): array
+    public static function getRoutePaths(mixed $paths = null): array
     {
         if ($paths === null) {
             $paths = [];
@@ -210,17 +198,35 @@ class Route implements RouteInterface
             throw new InvalidRoutePaths();
         }
 
+        /**
+         * The guard above proves the value is an array of route paths.
+         */
+        /** @var mvc_router_paths $routePaths */
+
         return $routePaths;
     }
 
     /**
      * Resets the internal route id generator
-     *
-     * @return void
      */
     public static function reset(): void
     {
         self::$uniqueId = 0;
+    }
+
+    /**
+     * cphalcon keeps a value that is not an array or a string. Its router then
+     * throws this exception when it reads the methods of the route.
+     *
+     * @throws \Exception
+     */
+    private static function checkHttpMethods(mixed $httpMethods): mixed
+    {
+        if (is_scalar($httpMethods) && !is_string($httpMethods)) {
+            throw new \Exception('The argument is not initialized or iterable()');
+        }
+
+        return $httpMethods;
     }
 
     /**
@@ -246,14 +252,13 @@ class Route implements RouteInterface
      *     }
      * );
      *```
-     *
-     * @param callable $callback
-     *
-     * @return RouteInterface
      */
-    public function beforeMatch(callable $callback): RouteInterface
+    public function beforeMatch(mixed $callback): RouteInterface
     {
-        $this->beforeMatch = $callback;
+        /** @var callable|null $beforeMatch */
+        $beforeMatch = $callback;
+
+        $this->beforeMatch = $beforeMatch;
 
         return $this;
     }
@@ -292,13 +297,15 @@ class Route implements RouteInterface
     }
 
     /**
-     * @param string $name
-     * @param mixed  $converter
-     *
-     * @return RouteInterface
+     * {@inheritdoc}
      */
     public function convert(string $name, mixed $converter): RouteInterface
     {
+        /**
+         * The converter is invoked when the route matches, so a value that
+         * is not callable fails there, as it does in the Zephir source.
+         */
+        /** @var callable $converter */
         $this->converters[$name] = $converter;
 
         return $this;
@@ -307,9 +314,7 @@ class Route implements RouteInterface
     /**
      * Extracts parameters from a string
      *
-     * @param string $pattern
-     *
-     * @return array|bool
+     * @phpstan-return mvc_router_named_params|false
      */
     public function extractNamedParams(string $pattern): array | bool
     {
@@ -320,6 +325,7 @@ class Route implements RouteInterface
         $notValid         = false;
         $parenthesesCount = 0;
         $prevCh           = '\0';
+        $runStart         = -1;
 
         if (strlen($pattern) === 0) {
             return false;
@@ -348,7 +354,11 @@ class Route implements RouteInterface
                         $regexp   = null;
                         $item     = substr($pattern, $marker, $cursor - $marker);
 
-                        $arrayItem = str_split($item);
+                        /**
+                         * Before PHP 8.2, str_split('') returns [''] and not
+                         * []. An empty item has no characters to check.
+                         */
+                        $arrayItem = '' === $item ? [] : str_split($item);
                         foreach ($arrayItem as $cursorVar => $char) {
                             if ($char == '\0') {
                                 break;
@@ -444,6 +454,15 @@ class Route implements RouteInterface
             }
 
             if ($bracketCount > 0) {
+                /**
+                 * A character in braces does not go into the route. Append
+                 * the open run of plain characters first.
+                 */
+                if ($runStart >= 0) {
+                    $route   .= substr($pattern, $runStart, $cursor - $runStart);
+                    $runStart = -1;
+                }
+
                 $intermediate++;
             } else {
                 if (
@@ -452,12 +471,31 @@ class Route implements RouteInterface
                         $ch === '|' ||
                         $ch === '#')
                 ) {
-                    $route .= '\\';
+                    /**
+                     * Append the open run, then the escape character. The
+                     * escaped character starts a new run.
+                     */
+                    if ($runStart >= 0) {
+                        $route .= substr($pattern, $runStart, $cursor - $runStart);
+                    }
+
+                    $route   .= '\\';
+                    $runStart = $cursor;
                 }
 
-                $route  .= $ch;
+                if ($runStart < 0) {
+                    $runStart = $cursor;
+                }
+
                 $prevCh = $ch;
             }
+        }
+
+        /**
+         * Append the last run of plain characters.
+         */
+        if ($runStart >= 0) {
+            $route .= substr($pattern, $runStart);
         }
 
         return [$route, $matches];
@@ -468,7 +506,7 @@ class Route implements RouteInterface
      *
      * @return callable|null
      */
-    public function getBeforeMatch(): callable | null
+    public function getBeforeMatch()
     {
         return $this->beforeMatch;
     }
@@ -479,8 +517,6 @@ class Route implements RouteInterface
      *
      * The result is cached after first computation; setHostname() clears
      * the cache.
-     *
-     * @return string|null
      */
     public function getCompiledHostName(): ?string
     {
@@ -519,18 +555,23 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's compiled pattern
-     *
-     * @return string
      */
     public function getCompiledPattern(): string
     {
-        return $this->compiledPattern;
+        /**
+         * The constructor calls reConfigure(), which always sets the
+         * compiled pattern.
+         */
+        /** @var string $compiledPattern */
+        $compiledPattern = $this->compiledPattern;
+
+        return $compiledPattern;
     }
 
     /**
      * Returns the router converter
      *
-     * @return array
+     * @phpstan-return mvc_router_converters
      */
     public function getConverters(): array
     {
@@ -539,8 +580,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the group associated with the route
-     *
-     * @return GroupInterface|null
      */
     public function getGroup(): GroupInterface | null
     {
@@ -558,7 +597,7 @@ class Route implements RouteInterface
     /**
      * Returns the HTTP methods that constraint matching the route
      *
-     * @return array|string|null
+     * @phpstan-return mvc_router_http_methods|string|null
      */
     public function getHttpMethods(): array | string | null
     {
@@ -566,19 +605,50 @@ class Route implements RouteInterface
     }
 
     /**
+     * Returns the data that the router needs for its method index, with
+     * one call: the HTTP methods, the compiled pattern, the host name, the
+     * compiled host name, the beforeMatch callback and the route id, in
+     * this order. A route with no host name has no compiled host name, so
+     * there is no getCompiledHostName() call for it.
+     *
+     * @phpstan-return mvc_router_index_data
+     */
+    public function getIndexData(): array
+    {
+        /**
+         * The constructor calls reConfigure(), which always sets the
+         * compiled pattern.
+         */
+        /** @var string $compiledPattern */
+        $compiledPattern  = $this->compiledPattern;
+        $compiledHostName = null;
+
+        if ($this->hostname !== null) {
+            $compiledHostName = $this->getCompiledHostName();
+        }
+
+        return [
+            $this->methods,
+            $compiledPattern,
+            $this->hostname,
+            $compiledHostName,
+            $this->beforeMatch,
+            $this->routeId,
+        ];
+    }
+
+    /**
      * Returns the 'match' callback if any
      *
      * @return callable|null
      */
-    public function getMatch(): callable | null
+    public function getMatch()
     {
         return $this->match;
     }
 
     /**
      * Returns the route's name
-     *
-     * @return string|null
      */
     public function getName(): string | null
     {
@@ -588,7 +658,7 @@ class Route implements RouteInterface
     /**
      * Returns the paths
      *
-     * @return array
+     * @phpstan-return mvc_router_paths
      */
     public function getPaths(): array
     {
@@ -597,8 +667,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's pattern
-     *
-     * @return string
      */
     public function getPattern(): string
     {
@@ -608,7 +676,7 @@ class Route implements RouteInterface
     /**
      * Returns the paths using positions as keys and names as values
      *
-     * @return array
+     * @phpstan-return mvc_router_reversed_paths
      */
     public function getReversedPaths(): array
     {
@@ -619,8 +687,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's id
-     *
-     * @return string
      */
     public function getRouteId(): string
     {
@@ -641,9 +707,12 @@ class Route implements RouteInterface
      * );
      *```
      */
-    public function match(callable $callback): RouteInterface
+    public function match(mixed $callback): RouteInterface
     {
-        $this->match = $callback;
+        /** @var callable|null $match */
+        $match = $callback;
+
+        $this->match = $match;
 
         return $this;
     }
@@ -651,15 +720,11 @@ class Route implements RouteInterface
     /**
      * Reconfigure the route adding a new pattern and a set of paths
      *
-     * @param string            $pattern
-     * @param array|string|null $paths
-     *
-     * @return void
      * @throws Exception
      */
     public function reConfigure(
         string $pattern,
-        array | string | null $paths = null
+        mixed $paths = null
     ): void {
         $routePaths = self::getRoutePaths($paths);
 
@@ -671,6 +736,11 @@ class Route implements RouteInterface
                 /**
                  * The route has named parameters, so we need to extract them
                  */
+                /**
+                 * The pattern holds a brace here, so it is not empty and
+                 * the extraction always returns the pair.
+                 */
+                /** @var mvc_router_named_params $extracted */
                 $extracted   = $this->extractNamedParams($pattern);
                 $pcrePattern = $extracted[0];
                 $routePaths  = array_merge($routePaths, $extracted[1]);
@@ -704,10 +774,6 @@ class Route implements RouteInterface
 
     /**
      * Sets the group associated with the route
-     *
-     * @param GroupInterface $group
-     *
-     * @return RouteInterface
      */
     public function setGroup(GroupInterface $group): RouteInterface
     {
@@ -722,14 +788,10 @@ class Route implements RouteInterface
      *```php
      * $route->setHostname("localhost");
      *```
-     *
-     * @param string $hostname
-     *
-     * @return RouteInterface
      */
     public function setHostname(string $hostname): RouteInterface
     {
-        $this->hostname        = $hostname;
+        $this->hostname         = $hostname;
         $this->compiledHostName = false;
 
         return $this;
@@ -748,12 +810,8 @@ class Route implements RouteInterface
      *     ]
      * );
      *```
-     *
-     * @param array|string $httpMethods
-     *
-     * @return RouteInterface
      */
-    public function setHttpMethods(array | string $httpMethods): RouteInterface
+    public function setHttpMethods(mixed $httpMethods): RouteInterface
     {
         return $this->via($httpMethods);
     }
@@ -769,10 +827,6 @@ class Route implements RouteInterface
      *     ]
      * )->setName("about");
      *```
-     *
-     * @param string $name
-     *
-     * @return RouteInterface
      */
     public function setName(string $name): RouteInterface
     {
@@ -785,10 +839,6 @@ class Route implements RouteInterface
      * Sets the route's id. Intended for restoring cached routes - most
      * applications should rely on the auto-incrementing id assigned by
      * the constructor.
-     *
-     * @param string $routeId
-     *
-     * @return RouteInterface
      */
     public function setRouteId(string $routeId): RouteInterface
     {
@@ -810,14 +860,13 @@ class Route implements RouteInterface
      *     ]
      * );
      *```
-     *
-     * @param array|string|null $httpMethods
-     *
-     * @return RouteInterface
      */
-    public function via(array | string | null $httpMethods): RouteInterface
+    public function via(mixed $httpMethods): RouteInterface
     {
-        $this->methods = $httpMethods;
+        /** @var mvc_router_http_methods|string|null $methods */
+        $methods = self::checkHttpMethods($httpMethods);
+
+        $this->methods = $methods;
 
         return $this;
     }

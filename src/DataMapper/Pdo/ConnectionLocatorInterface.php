@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
@@ -18,17 +18,18 @@ declare(strict_types=1);
 
 namespace Phalcon\DataMapper\Pdo;
 
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection\ConnectionInterface;
 
 /**
  * Locates PDO connections for default, read, and write databases.
+ *
+ * @phpstan-import-type datamapper_connection_factory from DataMapperTypes
  */
 interface ConnectionLocatorInterface
 {
     /**
      * Returns the default connection object.
-     *
-     * @return ConnectionInterface
      */
     public function getMaster(): ConnectionInterface;
 
@@ -36,30 +37,18 @@ interface ConnectionLocatorInterface
      * Returns a read connection by name; if no name is given, picks a
      * random connection; if no read connections are present, returns the
      * default connection.
-     *
-     * @param string $name
-     *
-     * @return ConnectionInterface
      */
-    public function getRead(string $name = ""): ConnectionInterface;
+    public function getRead(string $name = ""): ConnectionInterface | null;
 
     /**
      * Returns a write connection by name; if no name is given, picks a
      * random connection; if no write connections are present, returns the
      * default connection.
-     *
-     * @param string $name
-     *
-     * @return ConnectionInterface
      */
-    public function getWrite(string $name = ""): ConnectionInterface;
+    public function getWrite(string $name = ""): ConnectionInterface | null;
 
     /**
      * Sets the default connection registry entry.
-     *
-     * @param ConnectionInterface $callable
-     *
-     * @return ConnectionLocatorInterface
      */
     public function setMaster(
         ConnectionInterface $callableObject
@@ -68,10 +57,7 @@ interface ConnectionLocatorInterface
     /**
      * Sets a read connection registry entry by name.
      *
-     * @param string   $name
-     * @param callable $callable
-     *
-     * @return ConnectionLocatorInterface
+     * @phpstan-param datamapper_connection_factory $callableObject
      */
     public function setRead(
         string $name,
@@ -81,10 +67,7 @@ interface ConnectionLocatorInterface
     /**
      * Sets a write connection registry entry by name.
      *
-     * @param string   $name
-     * @param callable $callable
-     *
-     * @return ConnectionLocatorInterface
+     * @phpstan-param datamapper_connection_factory $callableObject
      */
     public function setWrite(
         string $name,

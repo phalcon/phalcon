@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,7 +20,7 @@ final class FakeBase64Decode extends Base64
     protected static function phpBase64Decode(
         string $input,
         bool $strict = false
-    ): string | false {
+    ): false | string {
         return false;
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -18,11 +18,10 @@ namespace Phalcon\Contracts\Auth;
 
 use Phalcon\Auth\Exception;
 use Phalcon\Contracts\Auth\Access\Access;
-use Phalcon\Contracts\Auth\Adapter\Adapter;
 use Phalcon\Contracts\Auth\Guard\Guard;
 
 /**
- * @phpstan-import-type AuthCredentials from Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
  */
 interface Manager
 {
@@ -39,14 +38,14 @@ interface Manager
     public function access(string $accessName): self;
 
     /**
-     * @param array<string, class-string<Access>> $accessList
+     * @phpstan-param array<string, class-string<Access>> $accessList
      */
     public function addAccessList(array $accessList): self;
 
     public function addGuard(string $nameGuard, Guard $guard, bool $isDefault = false): self;
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      *
      * @throws Exception
      */
@@ -69,7 +68,7 @@ interface Manager
     public function getAccess(): ?Access;
 
     /**
-     * @return array<string, class-string<Access>>
+     * @phpstan-return array<string, class-string<Access>>
      */
     public function getAccessList(): array;
 
@@ -116,7 +115,7 @@ interface Manager
      * Validates the given credentials against the default guard without
      * logging in.
      *
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      */
     public function validate(array $credentials = []): bool;
 }

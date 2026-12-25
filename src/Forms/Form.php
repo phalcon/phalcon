@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,8 +14,11 @@ declare(strict_types=1);
 namespace Phalcon\Forms;
 
 use Countable;
+use Error;
 use Iterator;
+use Phalcon\Contracts\Forms\FormsTypes;
 use Phalcon\Contracts\Forms\Schema;
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\Injectable;
 use Phalcon\Filter\FilterInterface;
@@ -31,75 +34,90 @@ use Phalcon\Html\Attributes\AttributesInterface;
 use Phalcon\Html\TagFactory;
 use Phalcon\Messages\Messages;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function array_key_exists;
+use function get_debug_type;
+use function is_object;
 use function is_string;
 use function strtolower;
+use function trigger_error;
+
+use const E_USER_WARNING;
 
 /**
  * This component allows to build forms using an object-oriented interface
+ *
+ * @phpstan-import-type forms_data from FormsTypes
+ * @phpstan-import-type forms_elements from FormsTypes
+ * @phpstan-import-type forms_elements_indexed from FormsTypes
+ * @phpstan-import-type forms_options from FormsTypes
+ * @phpstan-import-type forms_schema_definition from FormsTypes
+ * @phpstan-import-type forms_whitelist from FormsTypes
+ * @phpstan-import-type html_attributes from HtmlTypes
+ *
+ * @implements Iterator<int, ElementInterface>
  */
 class Form extends Injectable implements Countable, Iterator, AttributesInterface
 {
     use CamelizeTrait;
+    use WeakTypesTrait;
 
     /**
      * @var Attributes
      */
-    protected Attributes $attributes;
+    protected $attributes;
 
     /**
-     * @var array
+     * @phpstan-var forms_data
      */
     protected array $data = [];
+
     /**
-     * @var array
+     * @phpstan-var forms_elements
      */
     protected array $elements = [];
+
     /**
-     * @var array
+     * @phpstan-var forms_elements_indexed
      */
     protected array $elementsIndexed = [];
+
     /**
      * @var object|null
      */
-    protected object | null $entity = null;
+    protected $entity = null;
+
     /**
-     * @var array
+     * @phpstan-var forms_data
      */
     protected array $filteredData = [];
-    /**
-     * @var Messages
-     */
+
     protected Messages $messages;
-    /**
-     * @var array
-     */
-    protected array $options = [];
-    /**
-     * @var int
-     */
-    protected int $position = 0;
-    /**
-     * @var TagFactory|null
-     */
-    protected TagFactory | null $tagFactory = null;
 
     /**
-     * @var ValidationInterface|null
+     * @phpstan-var forms_options
      */
-    protected ValidationInterface | null $validation = null;
+    protected array $options                   = [];
+
+    protected int $position                    = 0;
+
+    protected ?TagFactory $tagFactory          = null;
+
+    protected ?ValidationInterface $validation = null;
 
     /**
-     * @var array
+     * @phpstan-var forms_whitelist
      */
     protected array $whitelist = [];
 
     /**
      * Phalcon\Forms\Form constructor
+     *
+     * @phpstan-param forms_options $userOptions
      */
-    public function __construct($entity = null, array $userOptions = [])
+    public function __construct(mixed $entity = null, array $userOptions = [])
     {
         if ($entity !== null && !is_object($entity)) {
             throw new InvalidEntity();
@@ -184,16 +202,12 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Binds data to the entity
      *
-     * @param array       $data
-     * @param object|null $entity
-     * @param array       $whitelist
-     *
-     * @return $this
-     * @throws Exception
+     * @phpstan-param forms_data      $data
+     * @phpstan-param forms_whitelist $whitelist
      */
     public function bind(
         array $data,
-        ?object $entity = null,
+        mixed $entity = null,
         array $whitelist = []
     ): static {
         if (empty($this->elements)) {
@@ -203,10 +217,11 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         /**
          * Check if there is a method 'beforeBind'
          */
-        if (true === method_exists($this, "beforeBind")) {
-            if (false === $this->{"beforeBind"}($data, $entity)) {
-                return $this;
-            }
+        if (
+            true === method_exists($this, "beforeBind") &&
+            false === $this->{"beforeBind"}($data, $entity)
+        ) {
+            return $this;
         }
 
         if (empty($whitelist)) {
@@ -224,6 +239,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                 $element instanceof Check &&
                 $element->hasUncheckedValue()
             ) {
+                /** @var string $dataKey */
                 $dataKey = $element->getAttribute('name') ?? $elementName;
                 if (!array_key_exists($dataKey, $data)) {
                     $data[$dataKey] = $element->getUncheckedValue();
@@ -269,7 +285,9 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $filteredValue = $value;
             if ($filters) {
                 if (!is_object($filter)) {
+                    /** @var DiInterface $container */
                     $container = $this->getDI();
+                    /** @var FilterInterface $filter */
                     $filter    = $container->getShared("filter");
                 }
 
@@ -284,11 +302,29 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
             if (null !== $entity) {
                 /**
+                 * As in cphalcon: a value that is not an object has no setter
+                 * and no property. A property write on it gives an Error,
+                 * unless the strict property check is on
+                 */
+                if (!is_object($entity)) {
+                    if (!Settings::get("form.strict_entity_property_check")) {
+                        throw new Error(
+                            'Attempt to assign property "' . $key . '" on '
+                            . get_debug_type($entity)
+                        );
+                    }
+
+                    continue;
+                }
+
+                /**
                  * Use the setter if any available
                  */
-                $method = "set" . $this->toCamelize($key);
+                /** @var string $camelized */
+                $camelized = self::weakCallMethod($this, 'toCamelize', [$key]);
+                $method    = "set" . $camelized;
                 if (true === method_exists($entity, $method)) {
-                    $entity->{$method}($filteredValue);
+                    self::weakCall($entity, $method, $filteredValue);
 
                     continue;
                 }
@@ -297,13 +333,33 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                  * Use the public property if it does not have a setter
                  */
                 if (!Settings::get("form.strict_entity_property_check")) {
-                    $entity->{$key} = $filteredValue;
+                    /**
+                     * cphalcon gives a warning and does not set a property
+                     * with a numeric name
+                     */
+                    if (!is_string($key)) {
+                        trigger_error('Property should be string', E_USER_WARNING);
+
+                        continue;
+                    }
+
+                    self::weakWrite($entity, $key, $filteredValue);
 
                     continue;
                 }
 
-                if (property_exists($entity, $key)) {
-                    $entity->{$key} = $filteredValue;
+                if (self::weakCallArray('property_exists', [$entity, $key])) {
+                    /**
+                     * cphalcon gives a warning and does not set a property
+                     * with a numeric name
+                     */
+                    if (!is_string($key)) {
+                        trigger_error('Property should be string', E_USER_WARNING);
+
+                        continue;
+                    }
+
+                    self::weakWrite($entity, $key, $filteredValue);
                 }
             }
         }
@@ -324,11 +380,9 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Clears every element in the form to its default value
      *
-     * @param array|string|null $fields
-     *
-     * @return $this
+     * @phpstan-param array<array-key, string>|string|null $fields
      */
-    public function clear(array | string | null $fields = null): static
+    public function clear(mixed $fields = null): static
     {
         $data = $this->data;
 
@@ -344,7 +398,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                 $data[$element->getName()] = $element->getDefault();
             }
         } else {
-            if (is_string($fields)) {
+            if (!is_array($fields)) {
                 $fields = [$fields];
             }
 
@@ -373,8 +427,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the number of elements in the form
-     *
-     * @return int
      */
     public function count(): int
     {
@@ -383,8 +435,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the current element in the iterator
-     *
-     * @return mixed
      */
     public function current(): mixed
     {
@@ -397,11 +447,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns an element added to the form by its name
-     *
-     * @param string $name
-     *
-     * @return ElementInterface
-     * @throws Exception
      */
     public function get(string $name): ElementInterface
     {
@@ -414,19 +459,18 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the form's action
-     *
-     * @return string
      */
     public function getAction(): string
     {
-        return (string)$this->getAttributes()->get("action");
+        /** @var string|null $action */
+        $action = $this->getAttributes()->get("action");
+
+        return (string)$action;
     }
 
     /**
-     * Get Form attributes collection
-     *
-     * @return Attributes
-     */
+    * Get Form attributes collection
+    */
     public function getAttributes(): Attributes
     {
         return $this->attributes;
@@ -445,19 +489,15 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Returns the entity related to the model
      *
-     * @return object|null
+     * @return mixed
      */
-    public function getEntity(): object | null
+    public function getEntity()
     {
         return $this->entity;
     }
 
     /**
      * Gets a value from the internal filtered data or calls getValue(name)
-     *
-     * @param string $name
-     *
-     * @return mixed
      */
     public function getFilteredValue(string $name): mixed
     {
@@ -466,11 +506,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns a label for an element
-     *
-     * @param string $name
-     *
-     * @return string
-     * @throws Exception
      */
     public function getLabel(string $name): string
     {
@@ -495,8 +530,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      *     }
      * }
      * ```
-     *
-     * @return Messages
      */
     public function getMessages(): Messages
     {
@@ -505,11 +538,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the messages generated for a specific element
-     *
-     * @param string $name
-     *
-     * @return Messages
-     * @throws Exception
      */
     public function getMessagesFor(string $name): Messages
     {
@@ -522,8 +550,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the tagFactory object
-     *
-     * @return TagFactory|null
      */
     public function getTagFactory(): TagFactory | null
     {
@@ -532,11 +558,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the value of an option if present
-     *
-     * @param string     $option
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     public function getUserOption(
         string $option,
@@ -548,7 +569,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Returns the options for the element
      *
-     * @return array
+     * @phpstan-return forms_options
      */
     public function getUserOptions(): array
     {
@@ -556,7 +577,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     }
 
     /**
-     * @return ValidationInterface|null
+     * return ValidationInterface|null
      */
     public function getValidation(): ValidationInterface | null
     {
@@ -565,10 +586,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Gets a value from the internal related entity or from the default value
-     *
-     * @param string $name
-     *
-     * @return mixed
      */
     public function getValue(string $name): mixed
     {
@@ -581,7 +598,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             return $this->getCustomValue($name, $this->entity, $this->data);
         }
 
-        if (null !== $this->entity) {
+        if (is_object($this->entity)) {
             /**
              * Check if the entity has a getter
              */
@@ -621,7 +638,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             "label"         => true,
             "messages"      => true,
             "messagesfor"   => true,
-            "tagFactory"    => true,
+            "tagfactory"    => true,
             "useroption"    => true,
             "useroptions"   => true,
             "validation"    => true,
@@ -655,7 +672,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     }
 
     /**
-     * @return array
+     * @phpstan-return forms_whitelist
      */
     public function getWhitelist(): array
     {
@@ -664,10 +681,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Check if the form contains an element
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function has(string $name): bool
     {
@@ -676,11 +689,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Check if messages were generated for a specific element
-     *
-     * @param string $name
-     *
-     * @return bool
-     * @throws Exception
      */
     public function hasMessagesFor(string $name): bool
     {
@@ -690,17 +698,13 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Validates the form
      *
-     * @param array       $data
-     * @param object|null $entity
-     * @param array       $whitelist
-     *
-     * @return bool
-     * @throws Exception
-     * @throws ValidationException
+     * @phpstan-param forms_data      $data
+     * @phpstan-param object|null     $entity
+     * @phpstan-param forms_whitelist $whitelist
      */
     public function isValid(
-        array $data = [],
-        ?object $entity = null,
+        mixed $data = null,
+        mixed $entity = null,
         array $whitelist = []
     ): bool {
         if (empty($this->elements)) {
@@ -739,7 +743,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
              */
             $filters = $element->getFilters();
 
-            if (count($validators) === 0 && empty($filters)) {
+            if (empty($validators) && empty($filters)) {
                 continue;
             }
 
@@ -803,8 +807,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Returns the current position/key in the iterator
-     *
-     * @return int
      */
     public function key(): int
     {
@@ -814,11 +816,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Generate the label of an element added to the form including HTML
      *
-     * @param string $name
-     * @param array  $attributes
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param html_attributes $attributes
      */
     public function label(string $name, array $attributes = []): string
     {
@@ -834,14 +832,11 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      * The locator resolves the type string to an element factory; custom
      * types can be registered on the locator with setElement().
      *
-     * @param Schema       $schema
-     * @param FormsLocator $locator
-     *
-     * @return $this
      * @throws Exception
      */
     public function load(Schema $schema, FormsLocator $locator): static
     {
+        /** @var forms_schema_definition $definition */
         foreach ($schema->load() as $definition) {
             $type = strtolower((string) $definition['type']);
 
@@ -849,7 +844,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $attributes = (array) ($definition['attributes'] ?? []);
             $options    = (array) ($definition['options'] ?? []);
 
-            $element = ($locator->getElement($type))($name, $options, $attributes);
+            /** @var ElementInterface $element */
+            $element = self::weakInvoke($locator->getElement($type), [$name, $options, $attributes]);
 
             if (!empty($definition['label'])) {
                 $element->setLabel((string) $definition['label']);
@@ -875,8 +871,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Moves the internal iteration pointer to the next position
-     *
-     * @return void
      */
     public function next(): void
     {
@@ -885,10 +879,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Removes an element from the form
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function remove(string $name): bool
     {
@@ -912,11 +902,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Renders a specific item in the form
      *
-     * @param string $name
-     * @param array  $attributes
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param html_attributes $attributes
      */
     public function render(string $name, array $attributes = []): string
     {
@@ -927,8 +913,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Rewinds the internal iterator
-     *
-     * @return void
      */
     public function rewind(): void
     {
@@ -938,10 +922,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Sets the form's action
-     *
-     * @param string $action
-     *
-     * @return $this
      */
     public function setAction(string $action): static
     {
@@ -952,10 +932,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Set form attributes collection
-     *
-     * @param Attributes $attributes
-     *
-     * @return $this
      */
     public function setAttributes(Attributes $attributes): static
     {
@@ -968,10 +944,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      * Sets the entity related to the model
      *
      * @param object $entity
-     *
-     * @return $this
      */
-    public function setEntity(object $entity): static
+    public function setEntity(mixed $entity): static
     {
         $this->entity = $entity;
 
@@ -980,10 +954,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Sets the tagFactory for the form
-     *
-     * @param TagFactory $tagFactory
-     *
-     * @return $this
      */
     public function setTagFactory(TagFactory $tagFactory): static
     {
@@ -994,11 +964,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Sets an option for the form
-     *
-     * @param string $option
-     * @param mixed  $value
-     *
-     * @return $this
      */
     public function setUserOption(string $option, mixed $value): static
     {
@@ -1010,9 +975,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Sets options for the element
      *
-     * @param array $options
-     *
-     * @return $this
+     * @phpstan-param forms_options $options
      */
     public function setUserOptions(array $options): static
     {
@@ -1023,10 +986,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Sets the default validation
-     *
-     * @param ValidationInterface $validation
-     *
-     * @return $this
      */
     public function setValidation(ValidationInterface $validation): static
     {
@@ -1038,9 +997,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Sets the default whitelist
      *
-     * @param array $whitelist
-     *
-     * @return $this
+     * @phpstan-param forms_whitelist $whitelist
      */
     public function setWhitelist(array $whitelist): static
     {
@@ -1051,8 +1008,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     /**
      * Check if the current element in the iterator is valid
-     *
-     * @return bool
      */
     public function valid(): bool
     {

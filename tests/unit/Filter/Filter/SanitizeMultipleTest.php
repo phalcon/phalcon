@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -33,8 +33,8 @@ final class SanitizeMultipleTest extends AbstractUnitTestCase
             [
                 [4, 2, 0],
                 [
-                    'sum'  => fn($input) => array_sum($input),
-                    'half' => fn($input) => $input / 2,
+                    'sum'  => fn ($input) => array_sum($input),
+                    'half' => fn ($input) => $input / 2,
                 ],
                 true,
                 3,
@@ -42,8 +42,8 @@ final class SanitizeMultipleTest extends AbstractUnitTestCase
             [
                 [4, 2, 0],
                 [
-                    'double'  => fn($input) => $input * 2,
-                    'inverse' => fn($input) => 0 - $input,
+                    'double'  => fn ($input) => $input * 2,
+                    'inverse' => fn ($input) => 0 - $input,
                 ],
                 false,
                 [-8, -4, 0],

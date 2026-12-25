@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -19,45 +19,24 @@ namespace Phalcon\Assets\Traits;
  */
 trait SourceTargetTrait
 {
-    /**
-     * @var bool
-     */
-    protected bool $isLocal = true;
+    protected bool $isLocal      = true;
 
-    /**
-     * @var string
-     */
     protected string $sourcePath = '';
 
-    /**
-     * @var string
-     */
     protected string $targetPath = '';
 
-    /**
-     * @var string
-     */
-    protected string $targetUri = '';
+    protected string $targetUri  = '';
 
-    /**
-     * @return string
-     */
     public function getSourcePath(): string
     {
         return $this->sourcePath;
     }
 
-    /**
-     * @return string
-     */
     public function getTargetPath(): string
     {
         return $this->targetPath;
     }
 
-    /**
-     * @return string
-     */
     public function getTargetUri(): string
     {
         return $this->targetUri;
@@ -65,8 +44,6 @@ trait SourceTargetTrait
 
     /**
      * Checks if the asset is local or not
-     *
-     * @return bool
      */
     public function isLocal(): bool
     {
@@ -75,10 +52,6 @@ trait SourceTargetTrait
 
     /**
      * Sets if the asset is local or external
-     *
-     * @param bool $flag
-     *
-     * @return static
      */
     public function setIsLocal(bool $flag): static
     {
@@ -89,10 +62,6 @@ trait SourceTargetTrait
 
     /**
      * Sets the asset's source path
-     *
-     * @param string $sourcePath
-     *
-     * @return static
      */
     public function setSourcePath(string $sourcePath): static
     {
@@ -103,10 +72,6 @@ trait SourceTargetTrait
 
     /**
      * Sets the asset's target path
-     *
-     * @param string $targetPath
-     *
-     * @return static
      */
     public function setTargetPath(string $targetPath): static
     {
@@ -117,10 +82,6 @@ trait SourceTargetTrait
 
     /**
      * Sets a target uri for the generated HTML
-     *
-     * @param string $targetUri
-     *
-     * @return static
      */
     public function setTargetUri(string $targetUri): static
     {

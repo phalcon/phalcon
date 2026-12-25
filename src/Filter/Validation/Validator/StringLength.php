@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,18 +13,22 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator;
 
-use Phalcon\Filter\Validation\AbstractValidator;
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation\AbstractValidatorComposite;
-use Phalcon\Filter\Validation\Exception;
 use Phalcon\Filter\Validation\Validator\StringLength\Max;
 use Phalcon\Filter\Validation\Validator\StringLength\Min;
-use Phalcon\Messages\Message;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Validates that a string has the specified maximum and minimum constraints
  * The test is passed if for a string's length L, min<=L<=max, i.e. L must
  * be at least min, and at most max.
  * Since Phalcon v4.0 this validator works like a container
+ *
+ * The "includedMinimum" and "includedMaximum" options are true by
+ * default. Set an option to false to exclude that boundary. The two
+ * options are independent of each other. The "included" option sets
+ * the two boundaries together and has precedence.
  *
  * ```php
  * use Phalcon\Filter\Validation;
@@ -81,50 +85,60 @@ use Phalcon\Messages\Message;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class StringLength extends AbstractValidatorComposite
 {
+    use WeakTypesTrait;
+
     /**
      * Constructor
      *
-     * @param array $options = [
-     *                       'min'             => 100,
-     *                       'message'         => '',
-     *                       'messageMinimum'  => '',
-     *                       'included'        => '',
-     *                       'includedMinimum' => false,
-     *                       'max'             => 1000,
-     *                       'messageMaximum'  => '',
-     *                       'includedMaximum' => false,
-     *                       ]
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
         $included = null;
         $message  = null;
 
+        /**
+         * The generic options apply to both validators. Read them before the
+         * loop, because each branch removes them from the options
+         */
+        $hasIncluded = isset($options["included"]);
+        $hasMessage  = isset($options["message"]);
+
+        if ($hasIncluded) {
+            $included = $options["included"];
+        }
+
+        if ($hasMessage) {
+            $message = $options["message"];
+        }
+
         // create individual validators
         foreach ($options as $key => $value) {
-            if (strcasecmp($key, "min") === 0) {
+            if (self::weakCallArray('strcasecmp', [$key, "min"]) === 0) {
                 // get custom message
-                if (isset($options["message"])) {
-                    $message = $options["message"];
-                } elseif (isset($options["messageMinimum"])) {
-                    $message = $options["messageMinimum"];
+                $messageMinimum = $message;
+
+                if (!$hasMessage && isset($options["messageMinimum"])) {
+                    $messageMinimum = $options["messageMinimum"];
                 }
 
                 // get included option
-                if (isset($options["included"])) {
-                    $included = $options["included"];
-                } elseif (isset($options["includedMinimum"])) {
-                    $included = $options["includedMinimum"];
+                $includedMinimum = $included;
+
+                if (!$hasIncluded && isset($options["includedMinimum"])) {
+                    $includedMinimum = $options["includedMinimum"];
                 }
 
                 $validator = new Min(
                     [
                         "min"      => $value,
-                        "message"  => $message,
-                        "included" => $included,
+                        "message"  => $messageMinimum,
+                        "included" => $includedMinimum,
                     ]
                 );
 
@@ -133,26 +147,26 @@ class StringLength extends AbstractValidatorComposite
                 unset($options["messageMinimum"]);
                 unset($options["included"]);
                 unset($options["includedMinimum"]);
-            } elseif (strcasecmp($key, "max") === 0) {
+            } elseif (self::weakCallArray('strcasecmp', [$key, "max"]) === 0) {
                 // get custom message
-                if (isset($options["message"])) {
-                    $message = $options["message"];
-                } elseif (isset($options["messageMaximum"])) {
-                    $message = $options["messageMaximum"];
+                $messageMaximum = $message;
+
+                if (!$hasMessage && isset($options["messageMaximum"])) {
+                    $messageMaximum = $options["messageMaximum"];
                 }
 
                 // get included option
-                if (isset($options["included"])) {
-                    $included = $options["included"];
-                } elseif (isset($options["includedMaximum"])) {
-                    $included = $options["includedMaximum"];
+                $includedMaximum = $included;
+
+                if (!$hasIncluded && isset($options["includedMaximum"])) {
+                    $includedMaximum = $options["includedMaximum"];
                 }
 
                 $validator = new Max(
                     [
                         "max"      => $value,
-                        "message"  => $message,
-                        "included" => $included,
+                        "message"  => $messageMaximum,
+                        "included" => $includedMaximum,
                     ]
                 );
 

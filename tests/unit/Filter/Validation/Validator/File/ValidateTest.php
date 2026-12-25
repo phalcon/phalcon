@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,7 +18,6 @@ use Phalcon\Filter\Validation\Validator\File;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use PHPUnit\Framework\Attributes\BackupGlobals;
 
-use const UPLOAD_ERR_NO_FILE;
 use const UPLOAD_ERR_OK;
 
 #[BackupGlobals(true)]

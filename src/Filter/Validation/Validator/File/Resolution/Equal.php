@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator\File\Resolution;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\Validator\File\AbstractFile;
-use Phalcon\Messages\Message;
-
-use function explode;
-use function getimagesize;
-use function is_array;
 
 /**
  * Checks if a file has the right resolution
@@ -59,18 +55,17 @@ use function is_array;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class Equal extends AbstractFile
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "The resolution of the field :field has to be equal :resolution";
+    protected $template = "The resolution of the field :field has to be equal :resolution";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -79,37 +74,26 @@ class Equal extends AbstractFile
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
-        // Check file upload
-        if (false === $this->checkUpload($validation, $field)) {
+        /**
+         * Validation iterates its validators by field name, so the field is
+         * a string here. The parameter is mixed to match the untyped Zephir
+         * signature.
+         *
+         * @var string $field
+         */
+        $size = $this->getUploadedImageSize($validation, $field);
+
+        if (false === $size) {
             return false;
         }
 
-        $value  = $validation->getValue($field);
-        $tmp    = getimagesize($value["tmp_name"]);
-        $width  = $tmp[0];
-        $height = $tmp[1];
+        $width  = $size[0];
+        $height = $size[1];
 
-        $resolution = $this->getOption("resolution");
-
-        if (is_array($resolution)) {
-            $resolution = $resolution[$field];
-        }
-
-        $resolutionArray = explode("x", $resolution);
-        $equalWidth      = $resolutionArray[0];
-        $equalHeight     = $resolutionArray[1];
-
-        if (is_array($resolution)) {
-            $resolution = $resolution[$field];
-        }
+        [$resolution, $equalWidth, $equalHeight] = $this->getDimensionsOption($field, "resolution");
 
         if ($width != $equalWidth || $height != $equalHeight) {
             $replacePairs = [

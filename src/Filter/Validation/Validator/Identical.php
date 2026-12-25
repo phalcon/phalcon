@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,10 +13,13 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidator;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function is_array;
+use function is_numeric;
 
 /**
  * Checks if a value is identical to other
@@ -56,18 +59,19 @@ use function is_array;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class Identical extends AbstractValidator
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field does not have the expected value";
+    use WeakTypesTrait;
+
+    protected $template = "Field :field does not have the expected value";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -76,17 +80,19 @@ class Identical extends AbstractValidator
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
+        /**
+         * Validation iterates its validators by field name, so the field is
+         * a string here. The parameter is mixed to match the untyped Zephir
+         * signature.
+         *
+         * @var string $field
+         */
         $accepted = false;
         $valid    = false;
-        $value    = $validation->getValue($field);
+        $value    = self::weakCallMethod($validation, 'getValue', [$field]);
         if ($this->allowEmpty($field, $value)) {
             return true;
         }
@@ -97,12 +103,12 @@ class Identical extends AbstractValidator
             $accepted = $this->getOption("value");
         }
 
-        if ($accepted) {
+        if ($accepted || is_numeric($accepted)) {
             if (is_array($accepted)) {
                 $accepted = $accepted[$field];
             }
 
-            $valid = $value == $accepted;
+            $valid = null !== $value && $value == $accepted;
         }
 
         if (!$valid) {

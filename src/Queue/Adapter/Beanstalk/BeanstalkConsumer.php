@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -41,6 +41,8 @@ class BeanstalkConsumer extends AbstractConsumer implements VisibilityAware
 {
     /**
      * Default Beanstalkd priority used when releasing or burying.
+     *
+     * @var int
      */
     public const DEFAULT_PRIORITY = 100;
 
@@ -64,7 +66,7 @@ class BeanstalkConsumer extends AbstractConsumer implements VisibilityAware
         $this->connection->deleteJob($this->resolveJobId($message));
     }
 
-    public function receive(int $timeout = 0): ?MessageInterface
+    public function receive(int $timeout = 0): MessageInterface | null
     {
         if ($timeout <= 0) {
             $seconds = null;
@@ -75,7 +77,7 @@ class BeanstalkConsumer extends AbstractConsumer implements VisibilityAware
         return $this->buildMessage($this->connection->reserve($seconds));
     }
 
-    public function receiveNoWait(): ?MessageInterface
+    public function receiveNoWait(): MessageInterface | null
     {
         return $this->buildMessage($this->connection->reserve(0));
     }
@@ -102,7 +104,7 @@ class BeanstalkConsumer extends AbstractConsumer implements VisibilityAware
     /**
      * Builds a BeanstalkMessage from a reserved [id, body] pair, or null.
      *
-     * @param array{0: string, 1: string|false}|null $job
+     * @param array{0: string, 1: false|string}|null $job
      */
     private function buildMessage(?array $job): ?MessageInterface
     {

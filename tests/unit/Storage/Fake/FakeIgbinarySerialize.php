@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,7 +17,7 @@ use Phalcon\Storage\Serializer\Igbinary;
 
 final class FakeIgbinarySerialize extends Igbinary
 {
-    protected static function phpIgbinarySerialize($value): string|null
+    protected static function phpIgbinarySerialize($value): string | null
     {
         return null;
     }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -28,7 +28,7 @@ final class GetSetRendererTest extends AbstractUnitTestCase
 
     public function testSetRendererIsUsedForRendering(): void
     {
-        $fake = new class extends HtmlRenderer {
+        $fake = new class () extends HtmlRenderer {
             public function render(ExceptionReport $report): string
             {
                 return 'FAKE_OUTPUT';

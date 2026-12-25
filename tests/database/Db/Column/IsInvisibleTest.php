@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -41,6 +41,7 @@ final class IsInvisibleTest extends AbstractDatabaseTestCase
 
         $this->assertFalse($column->isInvisible());
     }
+
     /**
      * Tests Phalcon\Db\Column :: isInvisible() - defaults to false when
      * the `invisible` key is not provided.

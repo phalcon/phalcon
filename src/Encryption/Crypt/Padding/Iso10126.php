@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,7 +15,6 @@ namespace Phalcon\Encryption\Crypt\Padding;
 
 use function chr;
 use function ord;
-use function rand;
 use function strlen;
 use function substr;
 
@@ -24,17 +23,12 @@ use function substr;
  */
 class Iso10126 implements PadInterface
 {
-    /**
-     * @param int $paddingSize
-     *
-     * @return string
-     */
     public function pad(int $paddingSize): string
     {
         $padding = "";
         $length  = $paddingSize - 2;
         for ($counter = 0; $counter <= $length; $counter++) {
-            $padding .= chr(rand() % 256);
+            $padding .= random_bytes(1);
         }
 
         $padding .= chr($paddingSize);
@@ -42,12 +36,6 @@ class Iso10126 implements PadInterface
         return $padding;
     }
 
-    /**
-     * @param string $input
-     * @param int    $blockSize
-     *
-     * @return int
-     */
     public function unpad(string $input, int $blockSize): int
     {
         $length = strlen($input);

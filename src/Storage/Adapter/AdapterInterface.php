@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,9 +14,18 @@ declare(strict_types=1);
 namespace Phalcon\Storage\Adapter;
 
 use DateInterval;
+use Phalcon\Contracts\Storage\StorageTypes;
 
 /**
  * Interface for Phalcon\Logger adapters
+ *
+ * @phpstan-import-type storage_keys from StorageTypes
+ *
+ * The adapter classes carry this member and the framework calls it on
+ * the interface. It joins the contract in the next major; until then the
+ * tag below records what all implementations provide.
+ *
+ * @method int getLifetime()
  */
 interface AdapterInterface
 {
@@ -27,81 +36,51 @@ interface AdapterInterface
 
     /**
      * Decrements a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     public function decrement(string $key, int $value = 1): false | int;
 
     /**
      * Deletes data from the adapter
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function delete(string $key): bool;
 
     /**
      * Deletes multiple data from the adapter
      *
-     * @param array $keys
-     *
-     * @return bool
+     * @phpstan-param storage_keys $keys
      */
     public function deleteMultiple(array $keys): bool;
 
     /**
      * Reads data from the adapter
-     *
-     * @param string     $key
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     public function get(string $key, mixed $defaultValue = null): mixed;
 
     /**
-     * Returns the adapter - connects to the storage if not connected
-     *
-     * @return mixed
+     * Returns the already connected adapter or connects to the backend
+     * server(s)
      */
     public function getAdapter(): mixed;
 
     /**
      * Returns all the keys stored
      *
-     * @param string $prefix
-     *
-     * @return array
+     * @phpstan-return storage_keys
      */
     public function getKeys(string $prefix = ''): array;
 
     /**
      * Returns the prefix for the keys
-     *
-     * @return string
      */
     public function getPrefix(): string;
 
     /**
      * Checks if an element exists in the cache
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function has(string $key): bool;
 
     /**
      * Increments a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     public function increment(string $key, int $value = 1): false | int;
 
@@ -112,22 +91,13 @@ interface AdapterInterface
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
      *
-     * @param string                $key
-     * @param mixed                 $value
      * @param DateInterval|int|null $ttl
-     *
-     * @return bool
      */
     public function set(string $key, mixed $value, mixed $ttl = null): bool;
 
     /**
      * Stores data in the adapter forever. The key needs to be manually deleted
      * from the adapter.
-     *
-     * @param string $key
-     * @param mixed  $data
-     *
-     * @return bool
      */
     public function setForever(string $key, mixed $data): bool;
 }

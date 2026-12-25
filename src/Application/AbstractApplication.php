@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Application;
 
+use Closure;
 use Phalcon\Application\Exceptions\ModuleNotRegistered;
+use Phalcon\Contracts\Application\ApplicationTypes;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\Injectable;
 use Phalcon\Events\EventsAwareInterface;
@@ -23,31 +25,22 @@ use Phalcon\Events\Traits\EventsAwareTrait;
 /**
  * Base class for Phalcon\Cli\Console and Phalcon\Mvc\Application.
  *
- * @phpstan-type TModule = array{
- *     string: array{
- *          className: string,
- *          path: string,
- *     }
- * }
+ * @phpstan-import-type application_module_definition from ApplicationTypes
+ * @phpstan-import-type application_modules from ApplicationTypes
  */
 abstract class AbstractApplication extends Injectable implements EventsAwareInterface
 {
     use EventsAwareTrait;
 
-    /**
-     * @var string
-     */
     protected string $defaultModule = '';
 
     /**
-     * @var TModule[]
+     * @phpstan-var application_modules
      */
     protected array $modules = [];
 
     /**
      * AbstractApplication constructor.
-     *
-     * @param DiInterface|null $container
      */
     public function __construct(DiInterface | null $container = null)
     {
@@ -58,8 +51,6 @@ abstract class AbstractApplication extends Injectable implements EventsAwareInte
 
     /**
      * Returns the default module name
-     *
-     * @return string
      */
     public function getDefaultModule(): string
     {
@@ -69,12 +60,9 @@ abstract class AbstractApplication extends Injectable implements EventsAwareInte
     /**
      * Gets the module definition registered in the application via module name
      *
-     * @param string $name
-     *
-     * @return TModule
-     * @throws Exception
+     * @phpstan-return Closure|application_module_definition
      */
-    public function getModule(string $name)
+    public function getModule(string $name): mixed
     {
         if (!isset($this->modules[$name])) {
             throw new ModuleNotRegistered($name);
@@ -86,7 +74,7 @@ abstract class AbstractApplication extends Injectable implements EventsAwareInte
     /**
      * Return the modules registered in the application
      *
-     * @return TModule[]
+     * @phpstan-return application_modules
      */
     public function getModules(): array
     {
@@ -111,10 +99,7 @@ abstract class AbstractApplication extends Injectable implements EventsAwareInte
      * );
      * ```
      *
-     * @param TModule[] $modules
-     * @param bool      $merge
-     *
-     * @return $this
+     * @phpstan-param application_modules $modules
      */
     public function registerModules(
         array $modules,
@@ -132,10 +117,6 @@ abstract class AbstractApplication extends Injectable implements EventsAwareInte
     /**
      * Sets the module name to be used if the router does not return a valid
      * module
-     *
-     * @param string $defaultModule
-     *
-     * @return $this
      */
     public function setDefaultModule(string $defaultModule): static
     {
@@ -146,12 +127,13 @@ abstract class AbstractApplication extends Injectable implements EventsAwareInte
 
     /**
      * Sets the events manager
-     *
-     * @param ManagerInterface $eventsManager
      */
     public function setEventsManager(ManagerInterface $eventsManager): void
     {
-        $this->getDI()->set('eventsManager', $eventsManager);
+        /** @var DiInterface $container */
+        $container = $this->getDI();
+
+        $container->set('eventsManager', $eventsManager);
         $this->eventsManager = $eventsManager;
     }
 }

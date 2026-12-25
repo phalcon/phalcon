@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -75,7 +75,7 @@ final class CustomMessagesTest extends AbstractUnitTestCase
     public function testFilterValidationValidatorFileEqualSize(): void
     {
         $options = [
-            'equalSize'       => '1M',
+            'equalSize'        => '1M',
             'messageEqualSize' => 'File does not have the expected size',
         ];
         $file       = new File($options);

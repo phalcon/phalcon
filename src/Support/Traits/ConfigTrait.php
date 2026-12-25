@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,30 +14,45 @@ declare(strict_types=1);
 namespace Phalcon\Support\Traits;
 
 use Phalcon\Config\ConfigInterface;
+use Throwable;
+
+use function is_array;
 
 trait ConfigTrait
 {
     /**
-     * @param array<string, mixed>|ConfigInterface $config
+     * Normalizes the factory configuration. The parameter is `mixed` on
+     * purpose: anything that is neither an array nor a `ConfigInterface` is
+     * rejected here at runtime.
      *
      * @return array<string, mixed>
      */
-    protected function checkConfig(array | ConfigInterface $config): array
+    protected function checkConfig(mixed $config): array
     {
         if ($config instanceof ConfigInterface) {
-            return $config->toArray();
+            /** @var array<string, mixed> $converted */
+            $converted = $config->toArray();
+
+            return $converted;
         }
 
+        if (!is_array($config)) {
+            $exception = $this->getExceptionClass();
+            throw new $exception(
+                "Config must be array or Phalcon\\Config\\Config object"
+            );
+        }
+
+        /** @var array<string, mixed> $config */
         return $config;
     }
 
     /**
      * Checks if the config has a specific element
      *
-     * @param array  $config
-     * @param string $element
+     * @param array<string, mixed> $config
      *
-     * @return array
+     * @return array<string, mixed>
      */
     protected function checkConfigElement(array $config, string $element): array
     {
@@ -54,7 +69,7 @@ trait ConfigTrait
     /**
      * Returns the exception class for the factory
      *
-     * @return string
+     * @return class-string<Throwable>
      */
     abstract protected function getExceptionClass(): string;
 }

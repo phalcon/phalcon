@@ -5,12 +5,15 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace Phalcon\Encryption;
 
+use Phalcon\Contracts\Encryption\EncryptionTypes;
 use Phalcon\Encryption\Crypt\CryptInterface;
 use Phalcon\Encryption\Crypt\Exception\DecryptionFailed;
 use Phalcon\Encryption\Crypt\Exception\EmptyDecryptionKey;
@@ -27,6 +30,7 @@ use Phalcon\Encryption\Crypt\Exception\MissingOpensslExtension;
 use Phalcon\Encryption\Crypt\Exception\RandomBytesGenerationFailed;
 use Phalcon\Encryption\Crypt\Exception\UnsupportedAlgorithm;
 use Phalcon\Encryption\Crypt\PadFactory;
+use Phalcon\Traits\Php\Base64Trait;
 use Phalcon\Traits\Php\HashTrait;
 use Phalcon\Traits\Php\InfoTrait;
 use Phalcon\Traits\Php\OpensslTrait;
@@ -50,58 +54,56 @@ use Throwable;
  *
  * echo $crypt->decrypt($encrypted, $key);
  * ```
+ *
+ * @phpstan-import-type encryption_cipher_list from EncryptionTypes
+ * @phpstan-import-type encryption_hash_algorithms from EncryptionTypes
+ * @phpstan-import-type encryption_hash_length_cache from EncryptionTypes
  */
 class Crypt implements CryptInterface
 {
+    use Base64Trait;
     use HashTrait;
     use InfoTrait;
     use OpensslTrait;
 
     public const DEFAULT_ALGORITHM = "sha256";
+
     public const DEFAULT_CIPHER    = "aes-256-cfb";
 
     /**
      * Padding
      */
     public const PADDING_ANSI_X_923     = 1;
+
     public const PADDING_DEFAULT        = 0;
+
     public const PADDING_ISO_10126      = 3;
+
     public const PADDING_ISO_IEC_7816_4 = 4;
+
     public const PADDING_PKCS7          = 2;
+
     public const PADDING_SPACE          = 6;
+
     public const PADDING_ZERO           = 5;
 
-    /**
-     * @var string
-     */
     protected string $authData = "";
 
-    /**
-     * @var string
-     */
     protected string $authTag = "";
 
-    /**
-     * @var int
-     */
     protected int $authTagLength = 16;
 
     /**
      * Available cipher methods.
      *
-     * @var array
+     * @phpstan-var encryption_cipher_list
      */
     protected array $availableCiphers = [];
 
-    /**
-     * @var string
-     */
     protected string $cipher = self::DEFAULT_CIPHER;
 
     /**
      * The name of hashing algorithm.
-     *
-     * @var string
      */
     protected string $hashAlgorithm = self::DEFAULT_ALGORITHM;
 
@@ -111,45 +113,28 @@ class Crypt implements CryptInterface
      * given algorithm, so this collapses the per-decrypt strlen+hash
      * call to a single hash lookup after warm-up.
      *
-     * @var array
+     * @phpstan-var encryption_hash_length_cache
      */
     protected array $hashLengthCache = [];
 
     /**
      * The cipher iv length.
-     *
-     * @var int
      */
     protected int $ivLength = 16;
 
-    /**
-     * @var string
-     */
     protected string $key = "";
 
-    /**
-     * @var int
-     */
     protected int $padding = 0;
 
-    /**
-     * @var PadFactory
-     */
     protected PadFactory $padFactory;
 
     /**
      * Whether calculating message digest enabled or not.
-     *
-     * @var bool
      */
     protected bool $useSigning = true;
 
     /**
      * Crypt constructor.
-     *
-     * @param string          $cipher
-     * @param bool            $useSigning
-     * @param PadFactory|null $padFactory
      *
      * @throws Exception
      */
@@ -182,10 +167,6 @@ class Crypt implements CryptInterface
      * );
      * ```
      *
-     * @param string      $input
-     * @param string|null $key
-     *
-     * @return string
      * @throws Exception
      * @throws InvalidDecryptLength
      * @throws Mismatch
@@ -222,7 +203,7 @@ class Crypt implements CryptInterface
         if (true === $this->useSigning) {
             $hashLength = $this->hashLengthCache[$hashAlgorithm] ?? null;
             if (!$hashLength) {
-                $hashLength = strlen($this->phpHash($hashAlgorithm, "", true));
+                $hashLength                            = strlen($this->phpHash($hashAlgorithm, "", true));
                 $this->hashLengthCache[$hashAlgorithm] = $hashLength;
             }
 
@@ -232,28 +213,55 @@ class Crypt implements CryptInterface
             $cipherText = mb_substr($input, $ivLength, null, "8bit");
         }
 
+        if (true === $this->useSigning) {
+            /**
+             * Blind the CBC padding oracle (CWE-649): an OpenSSL padding
+             * failure and an HMAC mismatch must be indistinguishable. Tolerate
+             * a decrypt failure, always compute the HMAC (over the padded
+             * plaintext, before unpadding) so the timing does not leak which
+             * one happened, and report a single generic error. On a failure
+             * the HMAC runs over a dummy of the ciphertext length, so the
+             * amount of work is the same on both paths. hash_equals() keeps
+             * the comparison constant-time.
+             */
+            try {
+                $decrypted = $this->decryptGcmCcmAuth(
+                    $mode,
+                    $cipherText,
+                    $decryptKey,
+                    $iv
+                );
+            } catch (DecryptionFailed $e) {
+                $decrypted = false;
+            }
+
+            if (
+                true !== $this->phpHashEquals(
+                    $this->phpHashHmac(
+                        $hashAlgorithm,
+                        false === $decrypted ? str_repeat(chr(0), strlen($cipherText)) : $decrypted,
+                        $decryptKey,
+                        true
+                    ),
+                    $digest
+                ) || false === $decrypted
+            ) {
+                throw new Mismatch("Hash does not match.");
+            }
+
+            return $this->decryptGetUnpadded(
+                $mode,
+                $blockSize,
+                $decrypted
+            );
+        }
+
         $decrypted = $this->decryptGcmCcmAuth(
             $mode,
             $cipherText,
             $decryptKey,
             $iv
         );
-
-        if (true === $this->useSigning) {
-            /**
-             * Checks on the decrypted message digest using the HMAC method.
-             * The check runs against the padded plaintext, before unpadding,
-             * and uses hash_equals() so that the comparison is constant-time.
-             */
-            if (
-                true !== $this->phpHashEquals(
-                    $this->phpHashHmac($hashAlgorithm, $decrypted, $decryptKey, true),
-                    $digest
-                )
-            ) {
-                throw new Mismatch("Hash does not match.");
-            }
-        }
 
         return $this->decryptGetUnpadded(
             $mode,
@@ -265,11 +273,6 @@ class Crypt implements CryptInterface
     /**
      * Decrypt a text that is coded as a base64 string.
      *
-     * @param string     $input
-     * @param mixed|null $key
-     * @param bool       $safe
-     *
-     * @return string
      * @throws Exception
      * @throws Mismatch
      */
@@ -279,8 +282,7 @@ class Crypt implements CryptInterface
         bool $safe = false
     ): string {
         if ($safe) {
-            $input = strtr($input, "-_", "+/")
-                . substr("===", (strlen($input) + 3) % 4);
+            return $this->decrypt($this->doDecodeUrl($input), $key);
         }
 
         return $this->decrypt(base64_decode($input), $key);
@@ -296,10 +298,6 @@ class Crypt implements CryptInterface
      * );
      * ```
      *
-     * @param string      $input
-     * @param string|null $key
-     *
-     * @return string
      * @throws Exception
      */
     public function encrypt(string $input, ?string $key = null): string
@@ -352,11 +350,6 @@ class Crypt implements CryptInterface
     /**
      * Encrypts a text returning the result as a base64 string.
      *
-     * @param string     $input
-     * @param mixed|null $key
-     * @param bool       $safe
-     *
-     * @return string
      * @throws Exception
      */
     public function encryptBase64(
@@ -382,8 +375,6 @@ class Crypt implements CryptInterface
 
     /**
      * Returns the auth data
-     *
-     * @return string
      */
     public function getAuthData(): string
     {
@@ -392,8 +383,6 @@ class Crypt implements CryptInterface
 
     /**
      * Returns the auth tag
-     *
-     * @return string
      */
     public function getAuthTag(): string
     {
@@ -402,8 +391,6 @@ class Crypt implements CryptInterface
 
     /**
      * Returns the auth tag length
-     *
-     * @return int
      */
     public function getAuthTagLength(): int
     {
@@ -413,7 +400,7 @@ class Crypt implements CryptInterface
     /**
      * Returns a list of available ciphers.
      *
-     * @return array
+     * @phpstan-return encryption_cipher_list
      */
     public function getAvailableCiphers(): array
     {
@@ -423,7 +410,7 @@ class Crypt implements CryptInterface
     /**
      * Return a list of registered hashing algorithms suitable for hash_hmac.
      *
-     * @return array
+     * @phpstan-return encryption_hash_algorithms
      */
     public function getAvailableHashAlgorithms(): array
     {
@@ -436,8 +423,6 @@ class Crypt implements CryptInterface
 
     /**
      * Returns the current cipher
-     *
-     * @return string
      */
     public function getCipher(): string
     {
@@ -446,8 +431,6 @@ class Crypt implements CryptInterface
 
     /**
      * Get the name of hashing algorithm.
-     *
-     * @return string
      */
     public function getHashAlgorithm(): string
     {
@@ -456,8 +439,6 @@ class Crypt implements CryptInterface
 
     /**
      * Returns the encryption key
-     *
-     * @return string
      */
     public function getKey(): string
     {
@@ -467,10 +448,6 @@ class Crypt implements CryptInterface
     /**
      * Returns if the input length for decryption is valid or not
      * (number of bytes required by the cipher).
-     *
-     * @param string $input
-     *
-     * @return bool
      */
     public function isValidDecryptLength(string $input): bool
     {
@@ -483,11 +460,6 @@ class Crypt implements CryptInterface
         return $length <= strlen($input);
     }
 
-    /**
-     * @param string $data
-     *
-     * @return CryptInterface
-     */
     public function setAuthData(string $data): CryptInterface
     {
         $this->authData = $data;
@@ -495,11 +467,6 @@ class Crypt implements CryptInterface
         return $this;
     }
 
-    /**
-     * @param string $tag
-     *
-     * @return CryptInterface
-     */
     public function setAuthTag(string $tag): CryptInterface
     {
         $this->authTag = $tag;
@@ -508,9 +475,6 @@ class Crypt implements CryptInterface
     }
 
     /**
-     * @param int $length
-     *
-     * @return CryptInterface
      * @throws InvalidAuthTagLength
      */
     public function setAuthTagLength(int $length): CryptInterface
@@ -527,9 +491,6 @@ class Crypt implements CryptInterface
     /**
      * Sets the cipher algorithm for data encryption and decryption.
      *
-     * @param string $cipher
-     *
-     * @return CryptInterface
      * @throws Exception
      */
     public function setCipher(string $cipher): CryptInterface
@@ -545,9 +506,6 @@ class Crypt implements CryptInterface
     /**
      * Set the name of hashing algorithm.
      *
-     * @param string $hashAlgorithm
-     *
-     * @return static
      * @throws Exception
      */
     public function setHashAlgorithm(string $hashAlgorithm): static
@@ -573,10 +531,6 @@ class Crypt implements CryptInterface
      *
      * Good key:
      * "T4\xb1\x8d\xa9\x98\x05\\\x8c\xbe\x1d\x07&[\x99\x18\xa4~Lc1\xbeW\xb3"
-     *
-     * @param string $key
-     *
-     * @return CryptInterface
      */
     public function setKey(string $key): CryptInterface
     {
@@ -587,10 +541,6 @@ class Crypt implements CryptInterface
 
     /**
      * Changes the padding scheme used.
-     *
-     * @param int $scheme
-     *
-     * @return CryptInterface
      */
     public function setPadding(int $scheme): CryptInterface
     {
@@ -601,10 +551,6 @@ class Crypt implements CryptInterface
 
     /**
      * Sets if the calculating message digest must used.
-     *
-     * @param bool $useSigning
-     *
-     * @return CryptInterface
      */
     public function useSigning(bool $useSigning): CryptInterface
     {
@@ -615,9 +561,6 @@ class Crypt implements CryptInterface
 
     /**
      * Checks if a cipher or a hash algorithm is available
-     *
-     * @param string $cipher
-     * @param string $type
      *
      * @throws Exception
      */
@@ -640,12 +583,6 @@ class Crypt implements CryptInterface
      * Pads texts before encryption. See
      * [cryptopad](https://www.di-mgt.com.au/cryptopad.html)
      *
-     * @param string $input
-     * @param string $mode
-     * @param int    $blockSize
-     * @param int    $paddingType
-     *
-     * @return string
      * @throws Exception
      */
     protected function cryptPadText(
@@ -682,12 +619,6 @@ class Crypt implements CryptInterface
      * If the function detects that the text was not padded, it will return it
      * unmodified.
      *
-     * @param string $input
-     * @param string $mode
-     * @param int    $blockSize
-     * @param int    $paddingType
-     *
-     * @return string
      * @throws Exception
      */
     protected function cryptUnpadText(
@@ -729,12 +660,6 @@ class Crypt implements CryptInterface
     }
 
     /**
-     * @param string $mode
-     * @param string $cipherText
-     * @param string $decryptKey
-     * @param string $iv
-     *
-     * @return string
      * @throws Exception
      */
     protected function decryptGcmCcmAuth(
@@ -778,13 +703,6 @@ class Crypt implements CryptInterface
         return $decrypted;
     }
 
-    /**
-     * @param string $mode
-     * @param int    $blockSize
-     * @param string $decrypted
-     *
-     * @return string
-     */
     protected function decryptGetUnpadded(
         string $mode,
         int $blockSize,
@@ -792,7 +710,7 @@ class Crypt implements CryptInterface
     ): string {
         $localDecrypted = $decrypted;
         if (true === $this->checkIsMode(["cbc"], $mode)) {
-            $padding   = $this->padding;
+            $padding        = $this->padding;
             $localDecrypted = $this->cryptUnpadText(
                 $decrypted,
                 $mode,
@@ -805,12 +723,6 @@ class Crypt implements CryptInterface
     }
 
     /**
-     * @param string $mode
-     * @param string $padded
-     * @param string $encryptKey
-     * @param string $iv
-     *
-     * @return string
      * @throws Exception
      */
     protected function encryptGcmCcm(
@@ -847,6 +759,7 @@ class Crypt implements CryptInterface
                 $authTagLength
             );
 
+            /** @phpstan-var non-empty-string $authTag */
             $this->authTag = $authTag;
         } else {
             $encrypted = openssl_encrypt(
@@ -870,11 +783,6 @@ class Crypt implements CryptInterface
     }
 
     /**
-     * @param string $mode
-     * @param string $input
-     * @param int    $blockSize
-     *
-     * @return string
      * @throws Exception
      */
     protected function encryptGetPadded(
@@ -895,7 +803,6 @@ class Crypt implements CryptInterface
     /**
      * Initialize available cipher algorithms.
      *
-     * @return static
      * @throws Exception
      */
     protected function initializeAvailableCiphers(): static
@@ -926,10 +833,7 @@ class Crypt implements CryptInterface
     /**
      * Checks if a mode (string) is in the values to compare (modes array)
      *
-     * @param array  $modes
-     * @param string $mode
-     *
-     * @return bool
+     * @phpstan-param encryption_cipher_list $modes
      */
     private function checkIsMode(array $modes, string $mode): bool
     {
@@ -939,9 +843,6 @@ class Crypt implements CryptInterface
     /**
      * Returns the block size
      *
-     * @param string $mode
-     *
-     * @return int
      * @throws Exception
      */
     private function getBlockSize(string $mode): int
@@ -958,9 +859,6 @@ class Crypt implements CryptInterface
     /**
      * Initialize available cipher algorithms.
      *
-     * @param string $cipher
-     *
-     * @return int
      * @throws Exception
      */
     private function getIvLength(string $cipher): int
@@ -975,8 +873,6 @@ class Crypt implements CryptInterface
 
     /**
      * Returns the mode (last few characters of the cipher)
-     *
-     * @return string
      */
     private function getMode(): string
     {

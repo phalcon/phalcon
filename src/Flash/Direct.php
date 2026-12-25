@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,13 +23,9 @@ class Direct extends AbstractFlash
     /**
      * Outputs a message
      *
-     * @param string $type
-     * @param mixed  $message
-     *
-     * @return string|null
      * @throws Exception
      */
-    public function message(string $type, $message): string | null
+    public function message(string $type, mixed $message): string | null
     {
         return $this->outputMessage($type, $message);
     }

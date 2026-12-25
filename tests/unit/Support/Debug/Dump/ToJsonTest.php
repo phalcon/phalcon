@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -30,7 +30,7 @@ final class ToJsonTest extends AbstractUnitTestCase
         $dump = new Dump();
 
         $expected = "{\n    \"key\": \"value\"\n}";
-        $actual = $dump->toJson($test);
+        $actual   = $dump->toJson($test);
         $this->assertSame($expected, $actual);
     }
 }

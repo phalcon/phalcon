@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -46,10 +46,10 @@ final class CommentTest extends AbstractUnitTestCase
         $source   = 'Hello {# greeting comment #} World';
         $expected = [
             [
-                'type' => 357,
+                'type'  => 357,
                 'value' => 'Hello  World',
-                'file' => 'eval code',
-                'line' => 1,
+                'file'  => 'eval code',
+                'line'  => 1,
             ],
         ];
         $actual   = $this->compiler->parse($source);

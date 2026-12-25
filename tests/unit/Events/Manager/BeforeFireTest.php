@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -42,6 +42,7 @@ final class BeforeFireTest extends AbstractUnitTestCase
         $this->assertNull($result);
         $this->assertCount(1, $manager->beforeCalls);
     }
+
     public function testBeforeFireReceivesArguments(): void
     {
         $manager = new DeferredManager();
@@ -59,6 +60,23 @@ final class BeforeFireTest extends AbstractUnitTestCase
 
         $expected = [['test:event', $source, $data, true]];
         $this->assertSame($expected, $manager->beforeCalls);
+    }
+
+    public function testBeforeFireRunsOnEachFire(): void
+    {
+        $manager = new DeferredManager();
+
+        $manager->attach(
+            'test:event',
+            function () {
+                return 'handled';
+            }
+        );
+
+        $manager->fire('test:event', new stdClass());
+        $manager->fire('test:event', new stdClass());
+
+        $this->assertCount(2, $manager->beforeCalls);
     }
 
     public function testBeforeFireRunsWithoutListeners(): void

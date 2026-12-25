@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -25,38 +25,43 @@ use const PHP_EOL;
 class Doctype
 {
     public const HTML32               = 1;
+
     public const HTML401_FRAMESET     = 4;
+
     public const HTML401_STRICT       = 2;
+
     public const HTML401_TRANSITIONAL = 3;
+
     public const HTML5                = 5;
+
     public const XHTML10_FRAMESET     = 8;
+
     public const XHTML10_STRICT       = 6;
+
     public const XHTML10_TRANSITIONAL = 7;
+
     public const XHTML11              = 9;
+
     public const XHTML20              = 10;
+
     public const XHTML5               = 11;
 
-    /**
-     * @var string
-     */
     private string $delimiter = PHP_EOL;
 
-    /**
-     * @var int
-     */
     private int $type = self::HTML5;
 
+    public function __construct()
+    {
+        $this->type      = self::HTML5;
+        $this->delimiter = PHP_EOL;
+    }
+
     /**
-     * Produce a <doctype> tag
-     *
-     * @param int    $type
-     * @param string $delimiter
-     *
-     * @return static
+     * Produce a `<doctype>` tag
      */
     public function __invoke(
         int $type = self::HTML5,
-        string $delimiter = PHP_EOL
+        string $delimiter = "\n"
     ): static {
         $this->type      = $type;
         $this->delimiter = $delimiter;
@@ -64,9 +69,6 @@ class Doctype
         return $this;
     }
 
-    /**
-     * @return string
-     */
     public function __toString(): string
     {
         $prefix = "<!DOCTYPE html PUBLIC \"-//W3C//DTD ";
@@ -97,9 +99,6 @@ class Doctype
         return $map[$this->type] ?? "<!DOCTYPE html>" . $dlm;
     }
 
-    /**
-     * @return int
-     */
     public function getType(): int
     {
         return $this->type;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,67 +13,82 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\Exceptions\FieldNotPrintable;
+use Phalcon\Filter\Validation\Exceptions\InvalidDomainOption;
+use Phalcon\Filter\Validation\Exceptions\InvalidStrictOption;
 use Phalcon\Messages\Message;
-use Phalcon\Support\Helper\Arr\Whitelist;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Stringable;
 
 use function array_merge;
-use function current;
 use function get_class;
 use function implode;
 use function is_array;
+use function is_bool;
+use function is_object;
 use function is_string;
+use function method_exists;
 
 /**
  * This is a base class for validators
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
+ * @phpstan-import-type filter_validator_replacements from FilterTypes
+ * @phpstan-import-type filter_validator_templates from FilterTypes
  */
 abstract class AbstractValidator implements ValidatorInterface
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array
+     * @phpstan-var filter_validator_options
      */
     protected array $options = [];
+
     /**
      * Message template
      *
      * @var string|null
      */
-    protected string | null $template = null;
+    protected $template = null;
 
     /**
      * Whether the template/message has been explicitly assigned on the
      * instance (constructor `message`/`template` option or setTemplate()).
      * While false, `template` still holds the validator's class default and a
      * global default registered via Validation::setDefaultMessages() applies.
-     *
-     * @var bool
      */
     protected bool $templateChanged = false;
 
     /**
      * Message templates
      *
-     * @var array
+     * @phpstan-var filter_validator_templates
      */
     protected array $templates = [];
 
     /**
      * Phalcon\Filter\Validation\Validator constructor
      *
-     * @param mixed[] $options {
-     *                         $option string "message"
-     *                         $option string "template"
-     *                         $option bool   "allowEmpty"
-     *                         }
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
-        $template = current(
-            (new Whitelist())($options, ["template", "message", 0])
-        );
+        $template = false;
+
+        // Find the first "template", "message" or 0 key, in the order of the options
+        foreach ($options as $key => $value) {
+            if ($key === "template" || $key === "message" || $key === 0) {
+                $template = $options[$key];
+
+                break;
+            }
+        }
 
         if (is_array($template)) {
+            /** @phpstan-var filter_validator_templates $template */
             $this->setTemplates($template);
         } elseif (is_string($template)) {
             $this->setTemplate($template);
@@ -92,11 +107,6 @@ abstract class AbstractValidator implements ValidatorInterface
     /**
      * Returns an option in the validator's options
      * Returns null if the option hasn't set
-     *
-     * @param string     $key
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     public function getOption(string $key, mixed $defaultValue = null): mixed
     {
@@ -109,10 +119,6 @@ abstract class AbstractValidator implements ValidatorInterface
 
     /**
      * Get the template message
-     *
-     * @param string|null $field
-     *
-     * @return string
      */
     public function getTemplate(string | null $field = null): string
     {
@@ -145,7 +151,7 @@ abstract class AbstractValidator implements ValidatorInterface
     /**
      * Get templates collection object
      *
-     * @return array
+     * @phpstan-return filter_validator_templates
      */
     public function getTemplates(): array
     {
@@ -154,10 +160,6 @@ abstract class AbstractValidator implements ValidatorInterface
 
     /**
      * Checks if an option is defined
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function hasOption(string $key): bool
     {
@@ -168,11 +170,6 @@ abstract class AbstractValidator implements ValidatorInterface
      * Checks whether the field can be considered empty and therefore
      * skipped, honoring the `allowEmpty` option (boolean flag, list of
      * empty values, or per-field map).
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
     public function isAllowEmpty(Validation $validation, string $field): bool
     {
@@ -184,18 +181,18 @@ abstract class AbstractValidator implements ValidatorInterface
     /**
      * Create a default message by factory
      *
-     * @param Validation   $validation
      * @param array|string $field
-     * @param array        $replacements
      *
-     * @return Message
+     * @phpstan-param mixed                         $field
+     * @phpstan-param filter_validator_replacements $replacements
      */
     public function messageFactory(
         Validation $validation,
-        array | string $field,
+        mixed $field,
         array $replacements = []
     ): Message {
         if (is_array($field)) {
+            /** @phpstan-var array<array-key, string> $field */
             $singleField = implode(", ", $field);
         } elseif (is_string($field)) {
             $singleField = $field;
@@ -220,11 +217,6 @@ abstract class AbstractValidator implements ValidatorInterface
 
     /**
      * Sets an option in the validator
-     *
-     * @param string $key
-     * @param mixed  $value
-     *
-     * @return void
      */
     public function setOption(string $key, mixed $value): void
     {
@@ -233,10 +225,6 @@ abstract class AbstractValidator implements ValidatorInterface
 
     /**
      * Set a new template message
-     *
-     * @param string $template
-     *
-     * @return ValidatorInterface
      */
     public function setTemplate(string $template): ValidatorInterface
     {
@@ -249,9 +237,7 @@ abstract class AbstractValidator implements ValidatorInterface
     /**
      * Clear current templates and set new from an array,
      *
-     * @param array $templates
-     *
-     * @return ValidatorInterface
+     * @phpstan-param filter_validator_templates $templates
      */
     public function setTemplates(array $templates): ValidatorInterface
     {
@@ -268,24 +254,14 @@ abstract class AbstractValidator implements ValidatorInterface
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
     abstract public function validate(
         Validation $validation,
-        string $field
+        mixed $field
     ): bool;
 
     /**
      * Checks if field can be empty.
-     *
-     * @param string $field
-     * @param mixed  $value
-     *
-     * @return bool
      */
     protected function allowEmpty(mixed $field, mixed $value): bool
     {
@@ -295,6 +271,8 @@ abstract class AbstractValidator implements ValidatorInterface
             /**
              * Per-field map: ['fieldName' => true/false]
              * Used by multi-field validators such as Ip.
+             *
+             * @var string $field
              */
             if (isset($allowEmpty[$field])) {
                 return $allowEmpty[$field] && empty($value);
@@ -319,11 +297,6 @@ abstract class AbstractValidator implements ValidatorInterface
     /**
      * Checks if a value is an array and returns the element based on the
      * passed field name
-     *
-     * @param mixed  $value
-     * @param string $field
-     *
-     * @return mixed
      */
     protected function checkArray(mixed $value, string $field): mixed
     {
@@ -335,30 +308,75 @@ abstract class AbstractValidator implements ValidatorInterface
     }
 
     /**
+     * Returns the list of values of the "domain" option for the field
+     *
+     * @param int|string $field
+     *
+     * @return array<array-key, mixed>
+     * @throws InvalidDomainOption
+     */
+    protected function getDomainOption(mixed $field): array
+    {
+        /** @phpstan-var array<array-key, mixed>|null $domain */
+        $domain = $this->getOption("domain");
+
+        if (isset($domain[$field])) {
+            $fieldDomain = $domain[$field];
+            if (is_array($fieldDomain)) {
+                $domain = $fieldDomain;
+            }
+        }
+
+        if (!is_array($domain)) {
+            throw new InvalidDomainOption();
+        }
+
+        return $domain;
+    }
+
+    /**
+     * Returns the "strict" option for the field. The default is false.
+     *
+     * @param int|string $field
+     *
+     * @throws InvalidStrictOption
+     */
+    protected function getStrictOption(mixed $field): bool
+    {
+        $strict = false;
+
+        if ($this->hasOption("strict")) {
+            $strict = $this->getOption("strict");
+
+            if (is_array($strict)) {
+                $strict = $strict[$field];
+            }
+
+            if (!is_bool($strict)) {
+                throw new InvalidStrictOption();
+            }
+        }
+
+        return $strict;
+    }
+
+    /**
      * Prepares a validation code.
-     *
-     * @param string $field
-     *
-     * @return int
      */
     protected function prepareCode(string $field): int
     {
+        /** @phpstan-var array<string, int>|int $code */
         $code = $this->getOption("code", 0);
 
         if (is_array($code)) {
             $code = $code[$field];
         }
 
-        return $code;
+        return self::weakReturnInt($code);
     }
 
     /**
      * Prepares a label for the field.
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return mixed
      */
     protected function prepareLabel(
         Validation $validation,
@@ -375,5 +393,29 @@ abstract class AbstractValidator implements ValidatorInterface
         }
 
         return $label;
+    }
+
+    /**
+     * Rejects a value that cannot be a string: an array, or an object without
+     * __toString(). A cast would turn an array into the constant "Array",
+     * which satisfies the string checks. Appends the message and returns
+     * true when the value is rejected.
+     *
+     * @phpstan-assert-if-false string|int|float|bool|Stringable|null $value
+     */
+    protected function rejectNonStringable(
+        Validation $validation,
+        mixed $field,
+        mixed $value
+    ): bool {
+        if (is_array($value) || (is_object($value) && !method_exists($value, '__toString'))) {
+            $validation->appendMessage(
+                $this->messageFactory($validation, $field)
+            );
+
+            return true;
+        }
+
+        return false;
     }
 }

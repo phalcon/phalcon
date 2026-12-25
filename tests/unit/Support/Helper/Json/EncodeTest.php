@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -29,12 +29,12 @@ final class EncodeTest extends AbstractUnitTestCase
     public function testSupportHelperJsonEncode(): void
     {
         $object = new Encode();
-        $data = [
+        $data   = [
             'one' => 'two',
             'three',
         ];
         $expected = '{"one":"two","0":"three"}';
-        $actual = $object($data);
+        $actual   = $object($data);
         $this->assertSame($expected, $actual);
     }
 

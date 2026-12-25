@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -35,6 +35,7 @@ namespace Phalcon\Tests\Unit\Container;
 
 use Closure;
 use Phalcon\Container\Container;
+use Phalcon\Container\Definition\DefinitionType;
 use Phalcon\Container\Definition\ServiceDefinition;
 use Phalcon\Container\Definition\ServiceLifetime;
 use Phalcon\Container\Exceptions\CannotExtendResolved;
@@ -46,16 +47,33 @@ use Phalcon\Container\Exceptions\ServiceNotFound;
 use Phalcon\Container\Exceptions\ServiceNotRegistered;
 use Phalcon\Container\Resolver\Lazy\Env;
 use Phalcon\Contracts\Container\Service\Collection;
+use Phalcon\Contracts\Container\Service\Enumerable;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Tests\Unit\Container\Fake\FakeService;
-use Phalcon\Tests\Unit\Container\Fake\FakeServiceProvider;
 use Phalcon\Tests\Unit\Container\Fake\FakeServiceWithDependency;
 use PHPUnit\Framework\Attributes\BackupGlobals;
-use stdClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 #[BackupGlobals(true)]
 final class ContainerTest extends AbstractUnitTestCase
 {
+    /**
+     * @return array<string, array{0: callable(Container): mixed}>
+     */
+    public static function getCyclicAliasCalls(): array
+    {
+        return [
+            'extend' => [
+                static fn (Container $bucket): mixed => $bucket->extend(
+                    'a',
+                    static fn (object $svc): object => $svc
+                ),
+            ],
+            'has'    => [static fn (Container $bucket): mixed => $bucket->has('a')],
+            'new'    => [static fn (Container $bucket): mixed => $bucket->new('a')],
+        ];
+    }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-04-18
@@ -71,6 +89,61 @@ final class ContainerTest extends AbstractUnitTestCase
         $bucket->setAlias('b', 'c');
         $bucket->setAlias('c', 'd');
         $this->assertInstanceOf(FakeService::class, $bucket->get('d'));
+    }
+
+    /**
+     * An alias chain resolves to the service in extend().
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-04
+     */
+    public function testContainerAliasChainResolvesForExtend(): void
+    {
+        $bucket = new Container();
+        $bucket->set('service', FakeService::class);
+        $bucket->setAlias('service', 'first');
+        $bucket->setAlias('first', 'second');
+
+        $bucket->extend('second', static function (FakeService $svc): FakeService {
+            $svc->value = 'extended';
+
+            return $svc;
+        });
+
+        $this->assertSame('extended', $bucket->get('service')->value);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerAliasChainResolvesForHasAndNew(): void
+    {
+        $bucket = new Container();
+        $bucket->set('service', FakeService::class);
+        $bucket->setAlias('service', 'first');
+        $bucket->setAlias('first', 'second');
+
+        $this->assertTrue($bucket->has('second'));
+        $this->assertFalse($bucket->has('unknown'));
+        $this->assertInstanceOf(FakeService::class, $bucket->new('second'));
+        $this->assertNotSame($bucket->new('second'), $bucket->new('second'));
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerAliasChainWithNumericNames(): void
+    {
+        $bucket = new Container();
+        $bucket->set('1', FakeService::class);
+        $bucket->setAlias('1', '2');
+        $bucket->setAlias('2', '3');
+
+        $this->assertSame('2', $bucket->getAlias('3'));
+        $this->assertTrue($bucket->has('3'));
+        $this->assertInstanceOf(FakeService::class, $bucket->get('3'));
     }
 
     /**
@@ -144,6 +217,23 @@ final class ContainerTest extends AbstractUnitTestCase
 
         $this->assertInstanceOf(Closure::class, $callable);
         $this->assertNotSame($callable(), $callable());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerCircularAliasThrowsForLongChain(): void
+    {
+        $bucket = new Container();
+        $bucket->set('a', FakeService::class);
+        $bucket->setAlias('a', 'b');
+        $bucket->setAlias('b', 'c');
+
+        $this->expectException(CircularAliasFound::class);
+        $this->expectExceptionMessage("Circular alias detected: 'a'");
+
+        $bucket->setAlias('c', 'a');
     }
 
     /**
@@ -223,6 +313,64 @@ final class ContainerTest extends AbstractUnitTestCase
         $bucket->extend('fake', static function (FakeService $svc): FakeService {
             return $svc;
         });
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerFindProcessorChoosesByDefinition(): void
+    {
+        $bucket    = new Container();
+        $invokable = new class () {
+            public function __invoke(): string
+            {
+                return 'invoked';
+            }
+        };
+
+        $this->assertSame(
+            DefinitionType::STRING_TYPE,
+            $bucket->set('string', FakeService::class)->getType()
+        );
+        $this->assertSame(
+            DefinitionType::CLOSURE_TYPE,
+            $bucket->set('closure', static fn (): FakeService => new FakeService())->getType()
+        );
+        $this->assertSame(
+            DefinitionType::OBJECT_TYPE,
+            $bucket->set('object', new FakeService())->getType()
+        );
+        $this->assertSame(
+            DefinitionType::OBJECT_TYPE,
+            $bucket->set('invokable', $invokable)->getType()
+        );
+        $this->assertSame(
+            DefinitionType::STRING_TYPE,
+            $bucket->set('closureName', Closure::class)->getType()
+        );
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerFindProcessorThrowsForArray(): void
+    {
+        $bucket = new Container();
+        $this->expectException(NoProcessorFound::class);
+        $bucket->set('svc', [FakeService::class]);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerFindProcessorThrowsForUnknownClassString(): void
+    {
+        $bucket = new Container();
+        $this->expectException(NoProcessorFound::class);
+        $bucket->set('svc', 'Phalcon\Tests\Unit\Container\Fake\NoSuchClass');
     }
 
     /**
@@ -405,6 +553,60 @@ final class ContainerTest extends AbstractUnitTestCase
 
     /**
      * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-27
+     */
+    public function testContainerGetServiceNamesExcludesNonDefinitions(): void
+    {
+        $bucket = new Container();
+        $bucket->set('fake', FakeService::class);
+        $bucket->setAlias('fake.alias', 'fake');
+        $bucket->setInstance('preset', new FakeService(), ServiceLifetime::SINGLETON);
+        $bucket->setParameter('db.host', 'localhost');
+
+        $this->assertSame(['fake'], $bucket->getServiceNames());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-27
+     */
+    public function testContainerGetServiceNamesReturnsDefinitionNames(): void
+    {
+        $bucket = new Container();
+        $bucket->set('fake', FakeService::class);
+        $bucket->setDefinition('other', new ServiceDefinition('other', 'string'));
+
+        $this->assertSame(['fake', 'other'], $bucket->getServiceNames());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-27
+     */
+    public function testContainerGetServiceNamesReturnsEmptyArrayWhenNoDefinitions(): void
+    {
+        $bucket = new Container();
+
+        $this->assertSame([], $bucket->getServiceNames());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-27
+     */
+    public function testContainerGetServiceNamesSkipsUnsetDefinition(): void
+    {
+        $bucket = new Container();
+        $bucket->set('fake', FakeService::class);
+        $bucket->set('other', FakeService::class);
+
+        $bucket->unsetDefinition('fake');
+
+        $this->assertSame(['other'], $bucket->getServiceNames());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
      * @since  2026-04-18
      */
     public function testContainerGetServiceReturnsObject(): void
@@ -540,6 +742,17 @@ final class ContainerTest extends AbstractUnitTestCase
 
     /**
      * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-29
+     */
+    public function testContainerImplementsEnumerable(): void
+    {
+        $bucket = new Container();
+
+        $this->assertInstanceOf(Enumerable::class, $bucket);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
      * @since  2026-04-18
      */
     public function testContainerImplicitAutowiringOfKnownClass(): void
@@ -618,6 +831,39 @@ final class ContainerTest extends AbstractUnitTestCase
     }
 
     /**
+     * A cycle in the aliases stops has(), new() and extend().
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-04
+     */
+    #[DataProvider('getCyclicAliasCalls')]
+    public function testContainerResolveAliasThrowsOnCyclicChainMethods(callable $call): void
+    {
+        $bucket = new Container();
+        $this->setProtectedProperty($bucket, 'aliases', ['a' => 'b', 'b' => 'a']);
+
+        $this->expectException(CircularAliasFound::class);
+        $this->expectExceptionMessage("Circular alias detected: 'a'");
+
+        $call($bucket);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-30
+     */
+    public function testContainerResolveAliasThrowsOnLongCyclicChain(): void
+    {
+        $bucket = new Container();
+        $this->setProtectedProperty($bucket, 'aliases', ['a' => 'b', 'b' => 'c', 'c' => 'a']);
+
+        $this->expectException(CircularAliasFound::class);
+        $this->expectExceptionMessage("Circular alias detected: 'b'");
+
+        $bucket->get('b');
+    }
+
+    /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-04-18
      */
@@ -628,6 +874,23 @@ final class ContainerTest extends AbstractUnitTestCase
         $bucket->setAlias('fake', 'alias');
 
         $this->assertSame('fake', $bucket->getAlias('alias'));
+    }
+
+    /**
+     * A name cannot be its own alias.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-04
+     */
+    public function testContainerSetAliasToItselfThrows(): void
+    {
+        $bucket = new Container();
+        $bucket->set('a', FakeService::class);
+
+        $this->expectException(CircularAliasFound::class);
+        $this->expectExceptionMessage("Circular alias detected: 'a'");
+
+        $bucket->setAlias('a', 'a');
     }
 
     /**

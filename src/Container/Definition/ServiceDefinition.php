@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -37,35 +37,58 @@ use Phalcon\Container\Exceptions\FrozenDefinition;
 use Phalcon\Container\Exceptions\InvalidExtender;
 use Phalcon\Container\Exceptions\NoClassSet;
 use Phalcon\Container\Exceptions\NoFactorySet;
+use Phalcon\Contracts\Container\ContainerTypes;
+use Phalcon\Contracts\Container\Ioc\IocContainer;
+use Phalcon\Contracts\Container\Resolver\Resolvable;
+use Phalcon\Contracts\Container\Service\Collection;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionClass;
 use ReflectionException;
 
 use function in_array;
 use function method_exists;
 
+/**
+ * @phpstan-import-type container_arguments from ContainerTypes
+ * @phpstan-import-type container_extenders from ContainerTypes
+ * @phpstan-import-type container_tags from ContainerTypes
+ */
 class ServiceDefinition
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array<array-key, mixed>
+     * @phpstan-var container_arguments
      */
-    protected array $arguments = [];
-    protected string|null $className = null;
+    protected array $arguments         = [];
+
+    protected string | null $className = null;
+
     /**
-     * @var array
+     * @phpstan-var container_arguments
      */
     protected array $constructorArgs = [];
 
-    protected object|null $container = null;
+    protected object | null $container = null;
+
     /**
-     * @var array<array-key, callable>
+     * @phpstan-var container_extenders
      */
-    protected array $extenders  = [];
-    protected mixed $factory    = null;
-    protected bool $frozen      = false;
-    protected bool $isCacheable = false;
-    protected string $lifetime  = ServiceLifetime::SCOPED;
+    protected array $extenders = [];
+
     /**
-     * @var array<array-key, string>
+     * @var callable|null
+     */
+    protected mixed $factory    = null;
+
+    protected bool $frozen      = false;
+
+    protected bool $isCacheable = false;
+
+    protected string $lifetime  = ServiceLifetime::SCOPED;
+
+    /**
+     * @phpstan-var container_tags
      */
     protected array $tags = [];
 
@@ -79,14 +102,18 @@ class ServiceDefinition
     /**
      * Adds an extender
      *
-     * @param callable $extender
+     * A value that cannot be called fails when the service is built, the
+     * same as cphalcon.
      *
-     * @return $this
+     * @phpstan-param callable $extender
+     *
      * @throws FrozenDefinition
      */
-    public function addExtender(callable $extender): static
+    public function addExtender(mixed $extender): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->extenders[] = $extender;
 
         return $this;
@@ -95,14 +122,13 @@ class ServiceDefinition
     /**
      * Adds a tag
      *
-     * @param string $tag
-     *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function addTag(string $tag): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
 
         if (!in_array($tag, $this->tags, true)) {
             $this->tags[] = $tag;
@@ -121,16 +147,15 @@ class ServiceDefinition
     /**
      * Builds a service and returns the instance back
      *
-     * @param object $container
-     *
-     * @return object
      * @throws ReflectionException
      */
     public function buildService(object $container): object
     {
         if ($this->hasFactory()) {
-            $instance = ($this->factory)($container);
+            /** @var object $instance */
+            $instance = self::weakInvoke($this->factory, [$container]);
         } else {
+            /** @var class-string $className */
             $className  = $this->className ?? $this->serviceName;
             $args       = $this->resolveArgs($container, $this->constructorArgs);
             $reflection = new ReflectionClass($className);
@@ -138,7 +163,8 @@ class ServiceDefinition
         }
 
         foreach ($this->extenders as $extender) {
-            $instance = $extender($instance, $container);
+            /** @var object $instance */
+            $instance = self::weakInvoke($extender, [$instance, $container]);
         }
 
         return $instance;
@@ -147,9 +173,6 @@ class ServiceDefinition
     /**
      * Freezes the container
      *
-     * @param object $container
-     *
-     * @return void
      * @throws ReflectionException
      */
     public function freeze(object $container): void
@@ -163,12 +186,14 @@ class ServiceDefinition
             method_exists($container, 'isAutowireEnabled') &&
             $container->isAutowireEnabled()
         ) {
+            /** @var class-string $className */
             $className   = $this->className ?? $this->serviceName;
             $reflection  = new ReflectionClass($className);
             $constructor = $reflection->getConstructor();
             $params      = $constructor !== null ? $constructor->getParameters() : [];
 
             if (method_exists($container, 'getResolver')) {
+                /** @var Collection $container */
                 $this->constructorArgs = $container->getResolver()->resolveParameters(
                     $container,
                     $params,
@@ -185,7 +210,7 @@ class ServiceDefinition
     /**
      * Returns the arguments
      *
-     * @return array
+     * @phpstan-return container_arguments
      */
     public function getArguments(): array
     {
@@ -195,7 +220,6 @@ class ServiceDefinition
     /**
      * Returns the class
      *
-     * @return string
      * @throws NoClassSet
      */
     public function getClass(): string
@@ -210,7 +234,7 @@ class ServiceDefinition
     /**
      * Returns the constructor arguments
      *
-     * @return array
+     * @phpstan-return container_arguments
      */
     public function getConstructorArgs(): array
     {
@@ -220,7 +244,7 @@ class ServiceDefinition
     /**
      * Returns the extenders
      *
-     * @return array<array-key, callable>
+     * @phpstan-return container_extenders
      */
     public function getExtenders(): array
     {
@@ -230,7 +254,6 @@ class ServiceDefinition
     /**
      * Returns the factory
      *
-     * @return callable
      * @throws NoFactorySet
      */
     public function getFactory(): callable
@@ -244,8 +267,6 @@ class ServiceDefinition
 
     /**
      * Returns the lifetime
-     *
-     * @return string
      */
     public function getLifetime(): string
     {
@@ -254,8 +275,6 @@ class ServiceDefinition
 
     /**
      * Returns the name of the service
-     *
-     * @return string
      */
     public function getServiceName(): string
     {
@@ -265,7 +284,7 @@ class ServiceDefinition
     /**
      * Returns the tags
      *
-     * @return array<array-key, string>
+     * @phpstan-return container_tags
      */
     public function getTags(): array
     {
@@ -274,8 +293,6 @@ class ServiceDefinition
 
     /**
      * Returns the type
-     *
-     * @return string
      */
     public function getType(): string
     {
@@ -284,8 +301,6 @@ class ServiceDefinition
 
     /**
      * Does it have a class
-     *
-     * @return bool
      */
     public function hasClass(): bool
     {
@@ -294,8 +309,6 @@ class ServiceDefinition
 
     /**
      * Do we have extenders
-     *
-     * @return bool
      */
     public function hasExtenders(): bool
     {
@@ -304,8 +317,6 @@ class ServiceDefinition
 
     /**
      * Does it have a factory
-     *
-     * @return bool
      */
     public function hasFactory(): bool
     {
@@ -314,8 +325,6 @@ class ServiceDefinition
 
     /**
      * Is it cacheable
-     *
-     * @return bool
      */
     public function isCacheable(): bool
     {
@@ -324,8 +333,6 @@ class ServiceDefinition
 
     /**
      * Is it frozen
-     *
-     * @return bool
      */
     public function isFrozen(): bool
     {
@@ -336,14 +343,14 @@ class ServiceDefinition
      * Set an argument
      *
      * @param int|string $param
-     * @param mixed      $value
      *
-     * @return $this
      * @throws FrozenDefinition
      */
-    public function setArgument(int|string $param, mixed $value): static
+    public function setArgument(mixed $param, mixed $value): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->arguments[$param] = $value;
 
         return $this;
@@ -352,14 +359,13 @@ class ServiceDefinition
     /**
      * Set a class
      *
-     * @param string $className
-     *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function setClass(string $className): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->className = $className;
 
         return $this;
@@ -367,10 +373,6 @@ class ServiceDefinition
 
     /**
      * Set the container
-     *
-     * @param object $container
-     *
-     * @return $this
      */
     public function setContainer(object $container): static
     {
@@ -382,15 +384,16 @@ class ServiceDefinition
     /**
      * Set extenders
      *
-     * @param array<array-key, callable> $extenders
+     * @phpstan-param container_arguments $extenders
      *
-     * @return $this
      * @throws FrozenDefinition
      * @throws InvalidExtender
      */
     public function setExtenders(array $extenders): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
 
         foreach ($extenders as $key => $extender) {
             if (!is_callable($extender)) {
@@ -398,6 +401,7 @@ class ServiceDefinition
             }
         }
 
+        /** @var container_extenders $extenders */
         $this->extenders = $extenders;
 
         return $this;
@@ -406,14 +410,18 @@ class ServiceDefinition
     /**
      * Set a factory
      *
-     * @param callable $factory
+     * A value that cannot be called fails when the service is built, the
+     * same as cphalcon.
      *
-     * @return $this
+     * @phpstan-param callable $factory
+     *
      * @throws FrozenDefinition
      */
-    public function setFactory(callable $factory): static
+    public function setFactory(mixed $factory): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->factory = $factory;
 
         return $this;
@@ -421,14 +429,14 @@ class ServiceDefinition
 
     /**
      * Set cachable
-     * @param bool $isCacheable
      *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function setIsCacheable(bool $isCacheable): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->isCacheable = $isCacheable;
 
         return $this;
@@ -437,14 +445,13 @@ class ServiceDefinition
     /**
      * Set lifetime
      *
-     * @param string $lifetime
-     *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function setLifetime(string $lifetime): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->lifetime = $lifetime;
 
         return $this;
@@ -453,12 +460,13 @@ class ServiceDefinition
     /**
      * Unset class
      *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function unsetClass(): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->className = null;
 
         return $this;
@@ -467,12 +475,13 @@ class ServiceDefinition
     /**
      * Unset extenders
      *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function unsetExtenders(): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->extenders = [];
 
         return $this;
@@ -481,21 +490,22 @@ class ServiceDefinition
     /**
      * Unset the factory
      *
-     * @return $this
      * @throws FrozenDefinition
      */
     public function unsetFactory(): static
     {
-        $this->checkFrozen();
+        if ($this->frozen) {
+            $this->checkFrozen();
+        }
         $this->factory = null;
 
         return $this;
     }
 
     /**
-     * Check if frozen
+     * Check if frozen. The setters call this method only when the
+     * definition is frozen: the method call costs more than the check.
      *
-     * @return void
      * @throws FrozenDefinition
      */
     protected function checkFrozen(): void
@@ -508,17 +518,23 @@ class ServiceDefinition
     /**
      * Resolve arguments
      *
-     * @param object $container
-     * @param array  $args
-     *
-     * @return array
+     * @phpstan-param  container_arguments $args
+     * @phpstan-return container_arguments
      */
     private function resolveArgs(object $container, array $args): array
     {
         $resolved = [];
 
         foreach ($args as $key => $arg) {
-            if (is_object($arg) && method_exists($arg, 'resolve')) {
+            /**
+             * Only a genuine lazy value (Resolvable) is resolved here. A plain
+             * object that merely exposes a resolve() method - the container
+             * itself, whose resolve() is private - must be passed through
+             * untouched, otherwise that private resolve() would be called from
+             * this scope.
+             */
+            if ($arg instanceof Resolvable) {
+                /** @var IocContainer $container */
                 $resolved[$key] = $arg->resolve($container);
             } else {
                 $resolved[$key] = $arg;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -53,9 +53,9 @@ class ForwardTest extends AbstractUnitTestCase
             function ($event, $dispatcher, $exception) {
                 $dispatcher->forward(
                     [
-                        'namespace' => 'Phalcon\Tests\Support\Controllers',
+                        'namespace'  => 'Phalcon\Tests\Support\Controllers',
                         'controller' => 'exception',
-                        'action' => 'second',
+                        'action'     => 'second',
                     ]
                 );
 

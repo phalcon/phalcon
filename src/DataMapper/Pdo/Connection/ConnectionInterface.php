@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
@@ -20,11 +20,22 @@ namespace Phalcon\DataMapper\Pdo\Connection;
 
 use PDO;
 use PDOStatement;
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Profiler\ProfilerInterface;
 
 /**
  * Provides array quoting, profiling, a new `perform()` method, new `fetch*()`
  * methods
+ *
+ * @phpstan-import-type datamapper_assoc_rows from DataMapperTypes
+ * @phpstan-import-type datamapper_column from DataMapperTypes
+ * @phpstan-import-type datamapper_constructor_arguments from DataMapperTypes
+ * @phpstan-import-type datamapper_grouped_rows from DataMapperTypes
+ * @phpstan-import-type datamapper_objects from DataMapperTypes
+ * @phpstan-import-type datamapper_pairs from DataMapperTypes
+ * @phpstan-import-type datamapper_row from DataMapperTypes
+ * @phpstan-import-type datamapper_rows from DataMapperTypes
+ * @phpstan-import-type datamapper_values from DataMapperTypes
  */
 interface ConnectionInterface extends PdoInterface
 {
@@ -41,10 +52,7 @@ interface ConnectionInterface extends PdoInterface
     /**
      * Performs a statement and returns the number of affected rows.
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return int
+     * @phpstan-param datamapper_values $values
      */
     public function fetchAffected(string $statement, array $values = []): int;
 
@@ -52,10 +60,9 @@ interface ConnectionInterface extends PdoInterface
      * Fetches a sequential array of rows from the database; the rows are
      * returned as associative arrays.
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_rows
      */
     public function fetchAll(string $statement, array $values = []): array;
 
@@ -68,21 +75,18 @@ interface ConnectionInterface extends PdoInterface
      * that value will overwrite earlier rows. This method is more resource
      * intensive and should be avoided if possible.
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_assoc_rows
      */
     public function fetchAssoc(string $statement, array $values = []): array;
 
     /**
      * Fetches a column of rows as a sequential array (default first one).
      *
-     * @param string $statement
-     * @param array  $values
-     * @param int    $column
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_column
      */
     public function fetchColumn(
         string $statement,
@@ -95,11 +99,9 @@ interface ConnectionInterface extends PdoInterface
      * column will be the index key. The default flags are
      * PDO::FETCH_ASSOC | PDO::FETCH_GROUP
      *
-     * @param string $statement
-     * @param array  $values
-     * @param int    $flags
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_grouped_rows
      */
     public function fetchGroup(
         string $statement,
@@ -116,12 +118,12 @@ interface ConnectionInterface extends PdoInterface
      * constructor, will override the values that have been injected by
      * `fetchObject`. The default object returned is `\stdClass`
      *
-     * @param string $statement
-     * @param array  $values
-     * @param string $class
-     * @param array  $arguments
+     * An empty `stdClass` is returned when there is no row. The
+     * `object|false` return type lands in v7.
      *
-     * @return object
+     * @phpstan-param datamapper_values                $values
+     * @phpstan-param class-string|'stdClass'          $className
+     * @phpstan-param datamapper_constructor_arguments $arguments
      */
     public function fetchObject(
         string $statement,
@@ -140,12 +142,11 @@ interface ConnectionInterface extends PdoInterface
      * constructor, will override the values that have been injected by
      * `fetchObject`. The default object returned is `\stdClass`
      *
-     * @param string $statement
-     * @param array  $values
-     * @param string $class
-     * @param array  $arguments
+     * @phpstan-param datamapper_values                $values
+     * @phpstan-param class-string|'stdClass'          $className
+     * @phpstan-param datamapper_constructor_arguments $arguments
      *
-     * @return array
+     * @phpstan-return datamapper_objects
      */
     public function fetchObjects(
         string $statement,
@@ -157,10 +158,9 @@ interface ConnectionInterface extends PdoInterface
     /**
      * Fetches one row from the database as an associative array.
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_row
      */
     public function fetchOne(string $statement, array $values = []): array;
 
@@ -168,41 +168,31 @@ interface ConnectionInterface extends PdoInterface
      * Fetches an associative array of rows as key-value pairs (first column is
      * the key, second column is the value).
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_pairs
      */
     public function fetchPairs(string $statement, array $values = []): array;
 
     /**
      * Fetches the very first value (i.e., first column of the first row).
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return mixed
+     * @phpstan-param datamapper_values $values
      */
-    public function fetchValue(string $statement, array $values = []);
+    public function fetchValue(string $statement, array $values = []): mixed;
 
     /**
      * Return the inner PDO (if any)
-     *
-     * @return \PDO
      */
     public function getAdapter(): PDO;
 
     /**
      * Returns the Profiler instance.
-     *
-     * @return ProfilerInterface
      */
     public function getProfiler(): ProfilerInterface;
 
     /**
      * Is the PDO connection active?
-     *
-     * @return bool
      */
     public function isConnected(): bool;
 
@@ -212,17 +202,14 @@ interface ConnectionInterface extends PdoInterface
      * respective placeholders will be replaced in the query string. If the
      * profiler is enabled, the operation will be recorded.
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return \PDOStatement
+     * @phpstan-param datamapper_values $values
      */
     public function perform(string $statement, array $values = []): PDOStatement;
 
     /**
      * Sets the Profiler instance.
      *
-     * @param ProfilerInterface $profiler The Profiler instance.
+     * @return static
      */
     public function setProfiler(ProfilerInterface $profiler);
 }

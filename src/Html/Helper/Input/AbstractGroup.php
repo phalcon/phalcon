@@ -17,15 +17,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper\Input;
 
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Html\Helper\AbstractHelper;
 
 use function array_merge;
 use function implode;
-use function in_array;
 use function is_array;
 use function is_string;
 use function rtrim;
-use function str_contains;
 use function str_replace;
 
 use const PHP_EOL;
@@ -41,41 +40,32 @@ use const PHP_EOL;
  * The $checked parameter is resolved by the concrete subclass:
  *   - CheckboxGroup compares against an array of selected values
  *   - RadioGroup compares against a single scalar value
+ *
+ * @phpstan-import-type html_attributes from HtmlTypes
+ * @phpstan-import-type html_group_definition from HtmlTypes
+ * @phpstan-import-type html_group_options from HtmlTypes
  */
 abstract class AbstractGroup extends AbstractHelper
 {
-    /**
-     * @var mixed
-     */
     protected mixed $checked = null;
 
-    /**
-     * @var string
-     */
-    protected string $name = '';
+    protected string $name   = '';
 
     /**
-     * @var array
+     * @phpstan-var html_group_options
      */
     protected array $options = [];
 
     /**
-     * @var array
+     * @phpstan-var html_attributes
      */
     protected array $sharedAttributes = [];
 
-    /**
-     * @var string
-     */
-    protected string $type = 'checkbox';
+    protected string $type            = 'checkbox';
 
     /**
-     * @param string               $name
-     * @param array<string, mixed> $options
-     * @param mixed                $checked
-     * @param array<string, mixed> $attributes
-     *
-     * @return static
+     * @phpstan-param html_group_options $options
+     * @phpstan-param html_attributes     $attributes
      */
     public function __invoke(
         string $name,
@@ -93,8 +83,6 @@ abstract class AbstractGroup extends AbstractHelper
 
     /**
      * Renders the group of inputs as a string.
-     *
-     * @return string
      */
     public function __toString(): string
     {
@@ -105,7 +93,7 @@ abstract class AbstractGroup extends AbstractHelper
                 continue;
             }
 
-            /** @var string|array<string, mixed> $definition */
+            /** @phpstan-var html_group_definition $definition */
             $lines[] = $this->renderItem((string) $value, $definition);
         }
 
@@ -118,26 +106,20 @@ abstract class AbstractGroup extends AbstractHelper
 
     /**
      * Determines whether the given value is considered checked.
-     *
-     * @param string $value
-     *
-     * @return bool
      */
     abstract protected function isChecked(string $value): bool;
 
     /**
      * Renders a single input + optional label pair.
      *
-     * @param string       $value
-     * @param string|array<string, mixed> $definition
-     *
-     * @return string
+     * @phpstan-param html_group_definition $definition
      */
-    protected function renderItem(string $value, string | array $definition): string
+    protected function renderItem(string $value, mixed $definition): string
     {
         if (is_array($definition)) {
-            $label     = $definition['label'] ?? null;
-            $labelText  = is_string($label) ? $label : $value;
+            $labelText  = isset($definition['label']) && is_string($definition['label'])
+                ? $definition['label']
+                : $value;
             $itemExtras = $definition;
             unset($itemExtras['label']);
         } else {

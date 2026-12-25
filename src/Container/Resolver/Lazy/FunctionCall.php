@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,11 +33,18 @@ declare(strict_types=1);
 
 namespace Phalcon\Container\Resolver\Lazy;
 
+use Phalcon\Contracts\Container\ContainerTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
+
+/**
+ * @phpstan-import-type container_arguments from ContainerTypes
+ */
 class FunctionCall extends Lazy
 {
+    use WeakTypesTrait;
+
     /**
-     * @param string                  $functionName
-     * @param array<array-key, mixed> $arguments
+     * @phpstan-param container_arguments $arguments
      */
     public function __construct(
         protected string $functionName,
@@ -47,15 +54,12 @@ class FunctionCall extends Lazy
 
     /**
      * Resolve a function
-     *
-     * @param object $ioc
-     *
-     * @return mixed
      */
     public function resolve(object $ioc): mixed
     {
         $arguments = $this->resolveArguments($ioc, $this->arguments);
+        $function  = $this->functionName;
 
-        return call_user_func_array($this->functionName, $arguments);
+        return self::weakCallArray($function, $arguments);
     }
 }

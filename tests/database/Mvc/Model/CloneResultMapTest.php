@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,17 +14,23 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Database\Mvc\Model;
 
 use PDO;
+use Phalcon\Db\Column;
 use Phalcon\Mvc\Model;
 use Phalcon\Support\Settings;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use Phalcon\Tests\Support\Migrations\InvoicesMigration;
+use Phalcon\Tests\Support\Models\Invoices;
 use Phalcon\Tests\Support\Models\InvoicesMap;
+use Phalcon\Tests\Support\Models\InvoicesWithPrivateSetters;
+use Phalcon\Tests\Support\Models\InvoicesWithProtectedSetter;
 use Phalcon\Tests\Support\Models\InvoicesWithQuerySetter;
 use Phalcon\Tests\Support\Models\InvoicesWithSetters;
 use Phalcon\Tests\Support\Models\InvoicesWithTypedSetters;
+use Phalcon\Tests\Support\Models\InvoicesWithUndeclaredSetter;
 use Phalcon\Tests\Support\Traits\DiTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use ReflectionProperty;
 
 final class CloneResultMapTest extends AbstractDatabaseTestCase
 {
@@ -48,8 +54,16 @@ final class CloneResultMapTest extends AbstractDatabaseTestCase
     }
 
     /**
-     * @return array
+     * @return array<string, array{0: class-string<Model>, 1: string, 2: string, 3: bool}>
      */
+    public static function getNullValueModels(): array
+    {
+        return [
+            'no column map' => [Invoices::class, 'inv_id', 'inv_title', false],
+            'column map'    => [InvoicesMap::class, 'id', 'title', true],
+        ];
+    }
+
     public static function modelDataProvider(): array
     {
         return [
@@ -163,9 +177,39 @@ final class CloneResultMapTest extends AbstractDatabaseTestCase
     }
 
     /**
+     * With the setters on, a column whose setter is a local method of the
+     * model (setConnectionService) is set as a property, and the method is
+     * not called.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-05
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapDoesNotCallLocalMethodAsSetter(): void
+    {
+        Settings::set('orm.call_setters_on_hydration', true);
+
+        $base = new class () extends Model {
+            public string $connection_service = '';
+        };
+
+        $model = Model::cloneResultMap(
+            $base,
+            [
+                'connection_service' => 'db2',
+            ],
+            null
+        );
+
+        $this->assertSame('db2', $model->connection_service);
+    }
+
+    /**
      * Tests that cloneResultMap() does NOT call model setters during hydration
      * at default settings (orm.call_setters_on_hydration is false), restoring
-     * the pre-5.12 behaviour and preventing setter side effects on hydration.
+     * the pre-5.12 behavior and preventing setter side effects on hydration.
      *
      * @issue  https://github.com/phalcon/cphalcon/issues/17214
      * @author Phalcon Team <team@phalcon.io>
@@ -193,6 +237,212 @@ final class CloneResultMapTest extends AbstractDatabaseTestCase
         // Default settings: setters are skipped, so the raw values remain.
         $this->assertSame('original-title', $invoice->inv_title);
         $this->assertSame(10.0, (float) $invoice->inv_total);
+    }
+
+    /**
+     * A null value of a not null column (inv_id) does not change the model.
+     * A null value of a nullable column (inv_title) is set. The nullable
+     * column comes first, so the not null list is read there and used again.
+     *
+     * @param class-string<Model> $className
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-05
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    #[DataProvider('getNullValueModels')]
+    public function testMvcModelCloneResultMapNullValues(
+        string $className,
+        string $idProperty,
+        string $titleProperty,
+        bool $mapped
+    ): void {
+        $base                 = new $className();
+        $base->$idProperty    = 99;
+        $base->$titleProperty = 'base';
+
+        $columnMap = $mapped
+            ? $base->getModelsMetaData()->getColumnMap($base)
+            : null;
+
+        $invoice = Model::cloneResultMap(
+            $base,
+            [
+                'inv_title' => null,
+                'inv_id'    => null,
+            ],
+            $columnMap
+        );
+
+        $this->assertSame(99, $invoice->$idProperty);
+        $this->assertNull($invoice->$titleProperty);
+    }
+
+    /**
+     * Tests that cloneResultMap() calls the setter of a private property when
+     * orm.call_setters_on_hydration is enabled.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapPrivateCallsSetterWhenEnabled(): void
+    {
+        Settings::set('orm.call_setters_on_hydration', true);
+
+        /** @var InvoicesWithPrivateSetters $invoice */
+        $invoice = Model::cloneResultMap(
+            new InvoicesWithPrivateSetters(),
+            [
+                'inv_id'      => 1,
+                'secretValue' => 'raw-db-value',
+            ],
+            null
+        );
+
+        // Opt-in: setSecretValue() prepends 'SETTER:'.
+        $this->assertSame('SETTER:raw-db-value', $invoice->getSecretValue());
+    }
+
+    /**
+     * Tests that cloneResultMap() does NOT call the setter of a private
+     * property during hydration at default settings; the raw DB value must be
+     * written directly.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapPrivateDoesNotCallSetter(): void
+    {
+        /** @var InvoicesWithPrivateSetters $invoice */
+        $invoice = Model::cloneResultMap(
+            new InvoicesWithPrivateSetters(),
+            [
+                'inv_id'      => 1,
+                'secretValue' => 'raw-db-value',
+            ],
+            null
+        );
+
+        // The private property receives the raw value - no 'SETTER:' prefix.
+        $this->assertSame('raw-db-value', $invoice->getSecretValue());
+    }
+
+    /**
+     * Tests that cloneResultMap() hydrates a private property without a
+     * setter instead of throwing PropertyNotAccessible.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapPrivateNoSetterHydratesRaw(): void
+    {
+        /** @var Invoices $invoice */
+        $invoice = Model::cloneResultMap(
+            new Invoices(),
+            [
+                'inv_id'      => 1,
+                'superSecret' => 'raw-db-value',
+            ],
+            null
+        );
+
+        $property = new ReflectionProperty(Invoices::class, 'superSecret');
+
+        $this->assertSame('raw-db-value', $property->getValue($invoice));
+    }
+
+    /**
+     * Tests that cloneResultMap() writes the raw value to a private property
+     * when a column map is used.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapPrivateWithColumnMap(): void
+    {
+        /** @var InvoicesWithPrivateSetters $invoice */
+        $invoice = Model::cloneResultMap(
+            new InvoicesWithPrivateSetters(),
+            [
+                'secretValue' => 'raw-db-value',
+            ],
+            [
+                'secretValue' => 'secretValue',
+            ]
+        );
+
+        $this->assertSame('raw-db-value', $invoice->getSecretValue());
+    }
+
+    /**
+     * Tests that cloneResultMap() writes the raw value to a private property
+     * when a typed column map is used.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapPrivateWithTypedColumnMap(): void
+    {
+        /** @var InvoicesWithPrivateSetters $invoice */
+        $invoice = Model::cloneResultMap(
+            new InvoicesWithPrivateSetters(),
+            [
+                'secretValue' => 'raw-db-value',
+            ],
+            [
+                'secretValue' => ['secretValue', Column::TYPE_VARCHAR],
+            ]
+        );
+
+        $this->assertSame('raw-db-value', $invoice->getSecretValue());
+    }
+
+    /**
+     * Tests that cloneResultMap() keeps writing protected properties directly
+     * (raw DB value, no setter) at default settings.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapProtectedDoesNotCallSetter(): void
+    {
+        /** @var InvoicesWithProtectedSetter $invoice */
+        $invoice = Model::cloneResultMap(
+            new InvoicesWithProtectedSetter(),
+            [
+                'inv_id'    => 1,
+                'inv_title' => 'raw-db-value',
+            ],
+            null
+        );
+
+        $this->assertSame('raw-db-value', $invoice->getInvTitle());
     }
 
     /**
@@ -257,6 +507,34 @@ final class CloneResultMapTest extends AbstractDatabaseTestCase
         // setInvTitle() expects ?array - the raw string causes a TypeError.
         // The ORM must NOT throw; it must fall back to direct property assignment.
         $this->assertSame('raw-string-from-db', $invoice->inv_title);
+    }
+
+    /**
+     * Tests that hydrating an undeclared property keeps routing through
+     * __set()/possibleSetter() - longstanding behavior that the #16454 fix
+     * for private properties must not change.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/16454
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-16
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelCloneResultMapUndeclaredCallsSetter(): void
+    {
+        /** @var InvoicesWithUndeclaredSetter $invoice */
+        $invoice = Model::cloneResultMap(
+            new InvoicesWithUndeclaredSetter(),
+            [
+                'inv_id'    => 1,
+                'inv_title' => 'raw-db-value',
+            ],
+            null
+        );
+
+        // inv_title is not declared: __set() finds setInvTitle() and calls it.
+        $this->assertSame('SETTER:raw-db-value', $invoice->inv_title);
     }
 
     /**

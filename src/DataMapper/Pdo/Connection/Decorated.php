@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
@@ -29,15 +29,10 @@ use Phalcon\DataMapper\Pdo\Profiler\ProfilerInterface;
 class Decorated extends AbstractConnection
 {
     /**
-     *
      * Constructor.
      *
      * This overrides the parent so that it can take an existing PDO instance
      * and decorate it with the extended methods.
-     *
-     * @param \PDO                   $pdo
-     * @param ProfilerInterface|null $profiler
-     *
      */
     public function __construct(PDO $pdo, ?ProfilerInterface $profiler = null)
     {

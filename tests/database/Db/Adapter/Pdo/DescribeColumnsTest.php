@@ -5,18 +5,24 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the
- * LICENSE.txt file that was distributed with this source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\Tests\Database\Db\Adapter\Pdo;
 
+use Phalcon\Db\Adapter\Pdo\AbstractPdo;
 use Phalcon\Db\Adapter\Pdo\Mysql;
+use Phalcon\Db\Adapter\Pdo\Postgresql;
+use Phalcon\Db\Adapter\Pdo\Sqlite;
 use Phalcon\Db\Column;
+use Phalcon\Db\ColumnInterface;
+use Phalcon\Db\Enum;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use Phalcon\Tests\Support\Migrations\ComplexDefaultMigration;
+use Phalcon\Tests\Support\Migrations\DefaultEscapesMigration;
 use Phalcon\Tests\Support\Migrations\DialectMigration;
 use Phalcon\Tests\Support\Migrations\InvoicesMigration;
 use Phalcon\Tests\Support\Traits\DiTrait;
@@ -28,8 +34,6 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
 
     /**
      * Executed before each test
-     *
-     * @return void
      */
     public function setUp(): void
     {
@@ -106,7 +110,7 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
                 'inv_total'       => Column::TYPE_FLOAT,
                 'inv_created_at'  => Column::TYPE_TEXT,
             ],
-        ][self::getDatabaseDriver()];
+        ][self::getDatabaseDialect()];
 
         foreach ($expectedTypes as $col => $type) {
             $this->assertSame(
@@ -119,8 +123,6 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
 
     /**
      * Tests Phalcon\Db\Adapter\Pdo :: describeColumns()
-     *
-     * @return void
      *
      * @author Jeremy PASTOURET <https://github.com/jenovateurs>
      * @since  2020-03-09
@@ -140,9 +142,56 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
     }
 
     /**
-     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns()
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - escaped defaults
      *
-     * @return void
+     * Runs on both engines on purpose: MySQL resolves these literals itself and
+     * so pins the true value, MariaDB has to unquote its way back to the same
+     * answer.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17417
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-30
+     */
+    #[Group('mysql')]
+    public function testDbAdapterPdoDescribeColumnsEscapedDefaults(): void
+    {
+        $db        = $this->container->get('db');
+        $migration = new DefaultEscapesMigration(self::getPdoConnection());
+
+        $columns = [];
+        foreach ($db->describeColumns($migration->getTable()) as $column) {
+            $columns[$column->getName()] = $column->getDefault();
+        }
+
+        $expected = [
+            'field_id'         => null,
+            'field_quote'      => "it's",
+            'field_apostrophe' => "'",
+            'field_backslash'  => 'a\\b',
+            'field_newline'    => "a\nb",
+            'field_tab'        => "a\tb",
+            'field_empty'      => '',
+            'field_bit'        => "b'1'",
+            'field_nullable'   => null,
+        ];
+
+        foreach ($expected as $name => $value) {
+            $this->assertSame($value, $columns[$name], $name);
+        }
+
+        /**
+         * A `DEFAULT 'NULL'` string is indistinguishable from `DEFAULT NULL` on
+         * MySQL, which resolves both to the bare word. MariaDB quotes the
+         * literal and so keeps them apart.
+         */
+        $this->assertSame(
+            $this->isMariaDb() ? 'NULL' : null,
+            $columns['field_null_word']
+        );
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns()
      *
      * @author Phalcon Team <team@phalcon.io>
      * @since  2020-03-02
@@ -157,14 +206,357 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
 
         $columns = $db->describeColumns($migration->getTable());
 
+        if ($this->isMariaDb()) {
+            $this->assertSame('current_timestamp() on update current_timestamp()', $columns[2]->getDefault());
+            $this->assertSame('NULL on update current_timestamp()', $columns[3]->getDefault());
+
+            return;
+        }
+
         $this->assertSame('CURRENT_TIMESTAMP DEFAULT_GENERATED on update CURRENT_TIMESTAMP', $columns[2]->getDefault());
         $this->assertSame('NULL on update CURRENT_TIMESTAMP', $columns[3]->getDefault());
     }
 
     /**
-     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - supported
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - PostgreSQL blob types
      *
-     * @return void
+     * PostgreSQL has no blob types and `information_schema` reports a domain by
+     * its base type. A real column cannot get to these branches. Thus, this test
+     * gives the rows to the adapter.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17724
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-03
+     */
+    #[Group('pgsql')]
+    public function testDbAdapterPdoDescribeColumnsPostgresqlBlobTypes(): void
+    {
+        $descriptor = $this->container->get('db')->getDescriptor();
+
+        $db = new class ($descriptor) extends Postgresql {
+            public function fetchAll(
+                string $sqlQuery,
+                int $fetchMode = Enum::FETCH_ASSOC,
+                array $bindParams = [],
+                array $bindTypes = []
+            ): array {
+                $rows = [];
+                foreach (['blob', 'longblob', 'mediumblob', 'tinyblob'] as $type) {
+                    $rows[] = [$type, $type, null, null, null, 'YES', '', '', 1, null, null, 'NEVER', null];
+                }
+
+                return $rows;
+            }
+        };
+
+        $expected = [
+            'blob'       => Column::TYPE_BLOB,
+            'longblob'   => Column::TYPE_LONGBLOB,
+            'mediumblob' => Column::TYPE_MEDIUMBLOB,
+            'tinyblob'   => Column::TYPE_TINYBLOB,
+        ];
+
+        $actual = array_map(
+            static fn (ColumnInterface $column) => $column->getType(),
+            $this->getColumnsByName($db, 'co_blob')
+        );
+
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - SQLite blob round trip
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17724
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-03
+     */
+    #[Group('sqlite')]
+    public function testDbAdapterPdoDescribeColumnsSqliteBlobRoundTrip(): void
+    {
+        $db = new Sqlite(['dbname' => ':memory:']);
+
+        $expected = [
+            'field_blob'       => Column::TYPE_BLOB,
+            'field_longblob'   => Column::TYPE_LONGBLOB,
+            'field_mediumblob' => Column::TYPE_MEDIUMBLOB,
+            'field_tinyblob'   => Column::TYPE_TINYBLOB,
+        ];
+
+        $columns = [];
+        foreach ($expected as $name => $type) {
+            $columns[] = new Column($name, ['type' => $type]);
+        }
+
+        $db->createTable('co_blob', '', ['columns' => $columns]);
+
+        $actual = array_map(
+            static fn (ColumnInterface $column) => $column->getType(),
+            $this->getColumnsByName($db, 'co_blob')
+        );
+
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - SQLite blob types
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17724
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-03
+     */
+    #[Group('sqlite')]
+    public function testDbAdapterPdoDescribeColumnsSqliteBlobTypes(): void
+    {
+        $db = new Sqlite(['dbname' => ':memory:']);
+        $db->execute(
+            'CREATE TABLE co_blob (
+                field_id         INTEGER PRIMARY KEY,
+                field_blob       BLOB,
+                field_tinyblob   TINYBLOB,
+                field_mediumblob MEDIUMBLOB,
+                field_longblob   LONGBLOB,
+                field_lower      blob,
+                field_sized      BLOB(100),
+                field_text       TEXT,
+                field_other      OTHER
+            )'
+        );
+
+        $columns = $this->getColumnsByName($db, 'co_blob');
+
+        $expected = [
+            'field_blob'       => Column::TYPE_BLOB,
+            'field_tinyblob'   => Column::TYPE_TINYBLOB,
+            'field_mediumblob' => Column::TYPE_MEDIUMBLOB,
+            'field_longblob'   => Column::TYPE_LONGBLOB,
+            'field_lower'      => Column::TYPE_BLOB,
+            'field_sized'      => Column::TYPE_BLOB,
+        ];
+
+        foreach ($expected as $name => $type) {
+            $this->assertSame($type, $columns[$name]->getType(), $name);
+            $this->assertSame(Column::BIND_PARAM_STR, $columns[$name]->getBindType(), $name);
+            $this->assertFalse($columns[$name]->isNumeric(), $name);
+        }
+
+        $this->assertSame(100, $columns['field_sized']->getSize());
+
+        /**
+         * The types that are not blob types do not change.
+         */
+        $this->assertSame(Column::TYPE_INTEGER, $columns['field_id']->getType());
+        $this->assertSame(Column::TYPE_TEXT, $columns['field_text']->getType());
+        $this->assertSame(Column::TYPE_VARCHAR, $columns['field_other']->getType());
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - SQLite composite
+     * primary key
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/940
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-22
+     */
+    #[Group('sqlite')]
+    public function testDbAdapterPdoDescribeColumnsSqliteCompositePrimaryKey(): void
+    {
+        $db = new Sqlite(['dbname' => ':memory:']);
+
+        $statements = [
+            'CREATE TABLE co_mixed (
+                field_store INTEGER NOT NULL,
+                field_code  TEXT    NOT NULL,
+                PRIMARY KEY (field_store, field_code)
+            )',
+            'CREATE TABLE co_rowid (
+                field_store INTEGER NOT NULL,
+                field_sku   INTEGER NOT NULL,
+                PRIMARY KEY (field_store, field_sku)
+            )',
+            'CREATE TABLE co_single (
+                field_id   INTEGER PRIMARY KEY,
+                field_name TEXT
+            )',
+            'CREATE TABLE co_three (
+                field_store INTEGER NOT NULL,
+                field_sku   INTEGER NOT NULL,
+                field_line  INTEGER NOT NULL,
+                PRIMARY KEY (field_store, field_sku, field_line)
+            )',
+            'CREATE TABLE co_without_rowid (
+                field_store INTEGER NOT NULL,
+                field_sku   INTEGER NOT NULL,
+                PRIMARY KEY (field_sku, field_store)
+            ) WITHOUT ROWID',
+        ];
+
+        foreach ($statements as $statement) {
+            $db->execute($statement);
+        }
+
+        $expected = [
+            'co_mixed'         => ['field_store', 'field_code'],
+            'co_rowid'         => ['field_store', 'field_sku'],
+            'co_three'         => ['field_store', 'field_sku', 'field_line'],
+            'co_without_rowid' => ['field_store', 'field_sku'],
+        ];
+
+        foreach ($expected as $table => $names) {
+            $columns = $this->getColumnsByName($db, $table);
+
+            foreach ($names as $name) {
+                $this->assertTrue($columns[$name]->isPrimary(), $table . '.' . $name);
+                $this->assertFalse($columns[$name]->isAutoIncrement(), $table . '.' . $name);
+            }
+        }
+
+        /**
+         * A single-column primary key does not change.
+         */
+        $columns = $this->getColumnsByName($db, 'co_single');
+
+        $this->assertTrue($columns['field_id']->isPrimary());
+        $this->assertTrue($columns['field_id']->isAutoIncrement());
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - SQLite defaults
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/939
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-21
+     */
+    #[Group('sqlite')]
+    public function testDbAdapterPdoDescribeColumnsSqliteDefaults(): void
+    {
+        $db = new Sqlite(['dbname' => ':memory:']);
+        $db->execute(
+            "CREATE TABLE co_defaults (
+                field_id     INTEGER PRIMARY KEY,
+                field_zero   INTEGER NOT NULL DEFAULT 0,
+                field_quoted TEXT    NOT NULL DEFAULT '0',
+                field_one    INTEGER NOT NULL DEFAULT 1,
+                field_empty  TEXT    NOT NULL DEFAULT '',
+                field_null   INTEGER DEFAULT NULL,
+                field_none   INTEGER
+            )"
+        );
+
+        $columns  = $this->getColumnsByName($db, 'co_defaults');
+        $expected = [
+            'field_id'     => null,
+            'field_zero'   => '0',
+            'field_quoted' => '0',
+            'field_one'    => '1',
+            'field_empty'  => '',
+            'field_null'   => null,
+            'field_none'   => null,
+        ];
+
+        foreach ($expected as $name => $value) {
+            $this->assertSame($value, $columns[$name]->getDefault(), $name);
+        }
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - SQLite float bind type
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17724
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-03
+     */
+    #[Group('sqlite')]
+    public function testDbAdapterPdoDescribeColumnsSqliteFloatBindType(): void
+    {
+        $db = new Sqlite(['dbname' => ':memory:']);
+        $db->execute(
+            'CREATE TABLE co_float (
+                field_id    INTEGER PRIMARY KEY,
+                field_float FLOAT,
+                field_lower float,
+                field_sized FLOAT(10, 2),
+                field_real  REAL
+            )'
+        );
+
+        $columns = $this->getColumnsByName($db, 'co_float');
+
+        foreach (['field_float', 'field_lower', 'field_sized', 'field_real'] as $name) {
+            $this->assertSame(Column::TYPE_FLOAT, $columns[$name]->getType(), $name);
+            $this->assertSame(Column::BIND_PARAM_DECIMAL, $columns[$name]->getBindType(), $name);
+            $this->assertTrue($columns[$name]->isNumeric(), $name);
+        }
+
+        $this->assertSame(10, $columns['field_sized']->getSize());
+        $this->assertSame(2, $columns['field_sized']->getScale());
+
+        /**
+         * With the bind type from the column, SQLite must keep the value as a
+         * number and not as a blob.
+         */
+        $db->execute(
+            'INSERT INTO co_float (field_float) VALUES (?)',
+            [1.5],
+            [$columns['field_float']->getBindType()]
+        );
+
+        $row = $db->fetchOne(
+            'SELECT field_float, typeof(field_float) AS field_storage FROM co_float',
+            Enum::FETCH_ASSOC
+        );
+
+        $this->assertSame('real', $row['field_storage']);
+        $this->assertSame(1.5, (float) $row['field_float']);
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - SQLite tinyint(1)
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17724
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-03
+     */
+    #[Group('sqlite')]
+    public function testDbAdapterPdoDescribeColumnsSqliteTinyintOne(): void
+    {
+        $db = new Sqlite(['dbname' => ':memory:']);
+        $db->execute(
+            'CREATE TABLE co_tinyint (
+                field_id      INTEGER PRIMARY KEY,
+                field_upper   TINYINT(1),
+                field_lower   tinyint(1),
+                field_tinyint TINYINT,
+                field_sized   TINYINT(10),
+                field_bigint  BIGINT
+            )'
+        );
+
+        $columns = $this->getColumnsByName($db, 'co_tinyint');
+
+        foreach (['field_upper', 'field_lower'] as $name) {
+            $this->assertSame(Column::TYPE_BOOLEAN, $columns[$name]->getType(), $name);
+            $this->assertSame(Column::BIND_PARAM_BOOL, $columns[$name]->getBindType(), $name);
+            $this->assertFalse($columns[$name]->isNumeric(), $name);
+            $this->assertSame(0, $columns[$name]->getSize(), $name);
+        }
+
+        /**
+         * The other integer types do not change.
+         */
+        foreach (['field_id' => 0, 'field_tinyint' => 0, 'field_sized' => 10] as $name => $size) {
+            $this->assertSame(Column::TYPE_INTEGER, $columns[$name]->getType(), $name);
+            $this->assertSame(Column::BIND_PARAM_INT, $columns[$name]->getBindType(), $name);
+            $this->assertTrue($columns[$name]->isNumeric(), $name);
+            $this->assertSame($size, $columns[$name]->getSize(), $name);
+        }
+
+        $this->assertTrue($columns['field_id']->isAutoIncrement());
+        $this->assertSame(Column::TYPE_BIGINTEGER, $columns['field_bigint']->getType());
+    }
+
+    /**
+     * Tests Phalcon\Db\Adapter\Pdo :: describeColumns() - supported
      *
      * @author Phalcon Team <team@phalcon.io>
      * @since  2021-04-20
@@ -186,17 +578,17 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
 
         foreach ($columns as $index => $column) {
             $expected = $this->getExpected($index);
-            $actual   = $this->getActual($column);
+
+            if ($this->isMariaDb()) {
+                $expected = array_merge($expected, $this->getExpectedMariaDb($index));
+            }
+
+            $actual = $this->getActual($column);
 
             $this->assertSame($expected, $actual);
         }
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return array
-     */
     private function getActual(Column $column): array
     {
         return [
@@ -218,6 +610,19 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
             'isPrimary'        => $column->isPrimary(),
             'isUnsigned'       => $column->isUnsigned(),
         ];
+    }
+
+    /**
+     * @return array<string, ColumnInterface>
+     */
+    private function getColumnsByName(AbstractPdo $db, string $table): array
+    {
+        $columns = [];
+        foreach ($db->describeColumns($table) as $column) {
+            $columns[$column->getName()] = $column;
+        }
+
+        return $columns;
     }
 
     private function getExpected(int $index): array
@@ -1041,6 +1446,33 @@ final class DescribeColumnsTest extends AbstractDatabaseTestCase
                 'isPrimary'        => false,
                 'isUnsigned'       => false,
             ],
+        ];
+
+        return $metadata[$index] ?? [];
+    }
+
+    /**
+     * MariaDB keeps the integer display width MySQL dropped in 8.0.19, and
+     * reports `JSON` columns as `LONGTEXT`.
+     *
+     * @return array<string, int>
+     */
+    private function getExpectedMariaDb(int $index): array
+    {
+        $metadata = [
+            0  => ['getSize' => 11],
+            5  => ['getSize' => 20],
+            6  => ['getSize' => 20],
+            7  => ['getSize' => 1],
+            14 => ['getSize' => 10],
+            15 => ['getSize' => 10],
+            16 => ['getType' => Column::TYPE_LONGTEXT],
+            27 => ['getSize' => 10],
+            28 => ['getSize' => 10],
+            29 => ['getSize' => 10],
+            30 => ['getSize' => 10],
+            31 => ['getSize' => 10],
+            32 => ['getSize' => 10],
         ];
 
         return $metadata[$index] ?? [];

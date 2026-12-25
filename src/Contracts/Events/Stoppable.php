@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,15 +14,16 @@ declare(strict_types=1);
 namespace Phalcon\Contracts\Events;
 
 /**
- * Phalcon's local mirror of PSR-14 StoppableEventInterface.
+ * Phalcon's local mirror of PSR-14 StoppableEventInterface. Identical shape;
+ * not extended from the PSR interface because the Zephir extension cannot
+ * reference Composer-loaded interfaces at build time. A separate bridge
+ * package exposes a PSR-14 adapter.
  */
 interface Stoppable
 {
     /**
      * Returns true when the event must stop propagating to subsequent
      * listeners.
-     *
-     * @return bool
      */
     public function isPropagationStopped(): bool;
 }

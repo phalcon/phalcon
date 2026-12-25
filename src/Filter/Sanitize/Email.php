@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -30,7 +30,7 @@ class Email implements Sanitizer
      *
      * @return string
      */
-    public function __invoke(mixed $input): string
+    public function __invoke(mixed $input)
     {
         return (string)filter_var(
             $input,

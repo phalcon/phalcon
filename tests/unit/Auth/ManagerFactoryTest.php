@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -41,6 +41,7 @@ use Phalcon\Tests\Unit\Auth\Fake\FakeSessionManager;
 final class ManagerFactoryTest extends AbstractUnitTestCase
 {
     private Container $container;
+
     private Security $security;
 
     protected function setUp(): void
@@ -282,7 +283,7 @@ final class ManagerFactoryTest extends AbstractUnitTestCase
             adapterLocator: $adapterLocator,
         );
 
-        $config = $this->singleSessionConfig();
+        $config                                     = $this->singleSessionConfig();
         $config['guards']['web']['adapter']['name'] = 'aliased_memory';
 
         $manager = $factory->load($config);
@@ -303,7 +304,7 @@ final class ManagerFactoryTest extends AbstractUnitTestCase
             guardLocator: $guardLocator,
         );
 
-        $config = $this->singleSessionConfig();
+        $config                          = $this->singleSessionConfig();
         $config['guards']['web']['type'] = 'aliased_session';
 
         $manager = $factory->load($config);

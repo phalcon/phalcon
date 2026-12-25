@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,14 +14,38 @@ declare(strict_types=1);
 namespace Phalcon\Annotations\Router;
 
 use Attribute;
-use Phalcon\Http\Message\Interfaces\RequestMethodInterface;
+use Phalcon\Contracts\Annotations\AnnotationsTypes;
+use Phalcon\Http\Message\RequestMethodInterface;
 
-#[Attribute(Attribute::TARGET_METHOD)]
+/**
+ * Marks a method as a HEAD route. It is the attribute form of `@Head`.
+ *
+ * @phpstan-import-type annotations_route_before_match from AnnotationsTypes
+ * @phpstan-import-type annotations_route_converters from AnnotationsTypes
+ * @phpstan-import-type annotations_route_paths from AnnotationsTypes
+ */
+#[Attribute(Attribute::TARGET_METHOD | Attribute::IS_REPEATABLE)]
 class Head extends Route
 {
-    public function __construct(...$params)
-    {
-        $params['methods'] = RequestMethodInterface::METHOD_HEAD;
-        parent::__construct(...$params);
+    /**
+     * @phpstan-param annotations_route_paths        $paths
+     * @phpstan-param annotations_route_converters   $converters
+     * @phpstan-param annotations_route_before_match $beforeMatch
+     */
+    public function __construct(
+        string $route,
+        string | null $name = null,
+        array $paths = [],
+        array $converters = [],
+        mixed $beforeMatch = null
+    ) {
+        parent::__construct(
+            $route,
+            RequestMethodInterface::METHOD_HEAD,
+            $name,
+            $paths,
+            $converters,
+            $beforeMatch
+        );
     }
 }

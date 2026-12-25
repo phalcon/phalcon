@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -160,7 +160,7 @@ final class NewInstanceTest extends AbstractUnitTestCase
         $factory = new HelperFactory();
 
         $expected = $className;
-        $actual = $factory->newInstance($method);
+        $actual   = $factory->newInstance($method);
         $this->assertInstanceOf($expected, $actual);
     }
 

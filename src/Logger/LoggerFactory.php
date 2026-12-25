@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,22 +16,25 @@ namespace Phalcon\Logger;
 use DateTimeZone;
 use Exception as BaseException;
 use Phalcon\Config\ConfigInterface;
-use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Contracts\Logger\LoggerTypes;
+use Phalcon\Factory\AbstractConfigFactory;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Factory creating logger objects
+ *
+ * @phpstan-import-type logger_adapter_config from LoggerTypes
+ * @phpstan-import-type logger_adapters from LoggerTypes
+ * @phpstan-import-type logger_factory_config from LoggerTypes
  */
-class LoggerFactory
+class LoggerFactory extends AbstractConfigFactory
 {
-    use ConfigTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var AdapterFactory
-     */
     private AdapterFactory $adapterFactory;
 
     /**
-     * @param AdapterFactory $factory
+     * Constructor
      */
     public function __construct(AdapterFactory $factory)
     {
@@ -41,36 +44,35 @@ class LoggerFactory
     /**
      * Factory to create an instance from a Config object
      *
-     * @param array|ConfigInterface $config = {
+     * The adapter list lives under `options`, not at the top level.
      *
-     * @option string "'name"
-     * @option array  "adapters"' = {
-     * @option string "adapter-name" = {
-     * @option string "adapter"
-     * @option string "name"
-     * @option string "options" = {
-     * @option string "mode" = "ab"
-     * @option string "option"
-     * @option string "facility"
-     *              }
-     *          }
-     *      }
-     * }
+     * @phpstan-param ConfigInterface|logger_factory_config $config
      *
-     * @return Logger
-     * @throws BaseException
+     * @param array|ConfigInterface $config = [
+     *                                      'name'    => 'messages',
+     *                                      'options' => [
+     *                                      'adapters' => [
+     *                                      'adapter-name' => [
+     *                                      'adapter' => 'stream',
+     *                                      'name'    => 'file.log',
+     *                                      'options' => [
+     *                                      'mode'     => 'ab',
+     *                                      'option'   => null,
+     *                                      'facility' => null
+     *                                      ],
+     *                                      ],
+     *                                      ],
+     *                                      ]
+     *                                      ]
      */
     public function load(mixed $config): Logger
     {
-        if (!is_array($config) && !($config instanceof ConfigInterface)) {
-            throw new Exception(
-                'Config must be array or Phalcon\Config\Config object'
-            );
-        }
+        $data   = [];
+        $config = $this->checkConfig($config);
 
-        $data     = [];
-        $config   = $this->checkConfig($config);
-        $config   = $this->checkConfigElement($config, "name");
+        /** @phpstan-var logger_factory_config $config */
+        $config = $this->checkConfigElement($config, "name");
+
         $name     = $config["name"];
         $timezone = $config["timezone"] ?? null;
         $options  = $config["options"] ?? [];
@@ -81,24 +83,22 @@ class LoggerFactory
             $adapterFileName = $adapter["name"];
             $adapterOptions  = $adapter["options"] ?? [];
 
-            $data[$adapterName] = $this->adapterFactory->newInstance(
-                $adapterClass,
-                $adapterFileName,
-                $adapterOptions
+            $data[$adapterName] = self::weakCallMethod(
+                $this->adapterFactory,
+                'newInstance',
+                [$adapterClass, $adapterFileName, $adapterOptions]
             );
         }
 
-        return $this->newInstance($name, $data, $timezone);
+        /** @var Logger */
+        return self::weakCallMethod($this, 'newInstance', [$name, $data, $timezone]);
     }
 
     /**
      * Returns a Logger object
      *
-     * @param string            $name
-     * @param array             $adapters
-     * @param DateTimeZone|null $timezone
+     * @phpstan-param logger_adapters $adapters
      *
-     * @return Logger
      * @throws BaseException
      */
     public function newInstance(
@@ -110,7 +110,7 @@ class LoggerFactory
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {

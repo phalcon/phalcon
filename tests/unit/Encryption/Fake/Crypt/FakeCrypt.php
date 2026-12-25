@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,12 +21,6 @@ class FakeCrypt extends Crypt
     /**
      * Makes this method public
      *
-     * @param string $input
-     * @param string $mode
-     * @param int    $blockSize
-     * @param int    $paddingType
-     *
-     * @return string
      * @throws Exception
      */
     public function cryptPadText(
@@ -39,12 +33,6 @@ class FakeCrypt extends Crypt
     }
 
     /**
-     * @param string $input
-     * @param string $mode
-     * @param int    $blockSize
-     * @param int    $paddingType
-     *
-     * @return string
      * @throws Exception
      */
     public function cryptUnpadText(

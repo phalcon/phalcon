@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,9 +24,9 @@ final class ValidateAnyTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrValidateAny(): void
     {
-        $object = new ValidateAny();
+        $object     = new ValidateAny();
         $collection = [1, 2, 3, 4, 5];
-        $actual = $object(
+        $actual     = $object(
             $collection,
             function ($element) {
                 return $element < 2;

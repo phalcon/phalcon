@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -38,22 +38,22 @@ final class SliceTest extends AbstractUnitTestCase
                 'expr' => [
                     'type' => 365,
                     'left' => [
-                        'type' => 265,
+                        'type'  => 265,
                         'value' => 'items',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'start' => [
-                        'type' => 258,
+                        'type'  => 258,
                         'value' => '1',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'end' => [
-                        'type' => 258,
+                        'type'  => 258,
                         'value' => '3',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'file' => 'eval code',
                     'line' => 1,
@@ -79,16 +79,16 @@ final class SliceTest extends AbstractUnitTestCase
                 'expr' => [
                     'type' => 365,
                     'left' => [
-                        'type' => 265,
+                        'type'  => 265,
                         'value' => 'items',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'start' => [
-                        'type' => 258,
+                        'type'  => 258,
                         'value' => '2',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'file' => 'eval code',
                     'line' => 1,
@@ -114,16 +114,16 @@ final class SliceTest extends AbstractUnitTestCase
                 'expr' => [
                     'type' => 365,
                     'left' => [
-                        'type' => 265,
+                        'type'  => 265,
                         'value' => 'items',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'end' => [
-                        'type' => 258,
+                        'type'  => 258,
                         'value' => '4',
-                        'file' => 'eval code',
-                        'line' => 1,
+                        'file'  => 'eval code',
+                        'line'  => 1,
                     ],
                     'file' => 'eval code',
                     'line' => 1,

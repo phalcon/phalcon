@@ -13,21 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Str;
 
-use Phalcon\Traits\Support\Helper\Str\UpperTrait;
-
 /**
  * Converts a string to uppercase using mbstring
  */
-class Upper
+class Upper extends AbstractStr
 {
-    use UpperTrait;
-
-    /**
-     * @param string $text
-     * @param string $encoding
-     *
-     * @return string
-     */
     public function __invoke(
         string $text,
         string $encoding = 'UTF-8'

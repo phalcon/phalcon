@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -23,7 +23,7 @@ use Phalcon\Auth\Exceptions\DefaultGuardNotRegistered;
 use Phalcon\Auth\Exceptions\DoesNotImplement;
 use Phalcon\Auth\Exceptions\GuardNotDefined;
 use Phalcon\Contracts\Auth\Access\Access;
-use Phalcon\Contracts\Auth\Adapter\Adapter;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Auth\Guard\Guard;
 use Phalcon\Contracts\Auth\Guard\GuardStateful;
@@ -35,10 +35,12 @@ use Phalcon\Contracts\Auth\Manager as ManagerContract;
  * Manager::guard(); callers narrow with instanceof against the
  * relevant capability interface (GuardStateful, BasicAuth, etc.).
  *
- * @phpstan-import-type AuthCredentials from Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
  */
 class Manager implements ManagerContract
 {
+    protected ?AccessLocator $accessFactory;
+
     protected ?Access $activeAccess = null;
 
     protected ?Guard $defaultGuard = null;
@@ -48,9 +50,9 @@ class Manager implements ManagerContract
      */
     protected array $guards = [];
 
-    public function __construct(
-        protected AccessLocator $accessFactory
-    ) {
+    public function __construct(AccessLocator $accessFactory)
+    {
+        $this->accessFactory = $accessFactory;
     }
 
     /**
@@ -64,11 +66,18 @@ class Manager implements ManagerContract
 
         $this->activeAccess = $this->accessFactory->newInstance($accessName);
 
+        /**
+         * The action filters belong to this activation only. Clear them in
+         * case the locator handed back a reused instance.
+         */
+        $this->activeAccess->setExceptActions([]);
+        $this->activeAccess->setOnlyActions([]);
+
         return $this;
     }
 
     /**
-     * @param array<string, class-string<Access>> $accessList
+     * @phpstan-param array<string, class-string<Access>> $accessList
      */
     public function addAccessList(array $accessList): self
     {
@@ -94,7 +103,7 @@ class Manager implements ManagerContract
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      *
      * @throws Exception
      */
@@ -118,7 +127,7 @@ class Manager implements ManagerContract
         return $this;
     }
 
-    public function getAccess(): ?Access
+    public function getAccess(): Access | null
     {
         return $this->activeAccess;
     }
@@ -131,7 +140,7 @@ class Manager implements ManagerContract
         return $this->accessFactory->getAll();
     }
 
-    public function getDefaultGuard(): ?Guard
+    public function getDefaultGuard(): Guard | null
     {
         return $this->defaultGuard;
     }
@@ -198,13 +207,13 @@ class Manager implements ManagerContract
         return $this;
     }
 
-    public function user(): ?AuthUser
+    public function user(): AuthUser | null
     {
         return $this->guard()->user();
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      */
     public function validate(array $credentials = []): bool
     {

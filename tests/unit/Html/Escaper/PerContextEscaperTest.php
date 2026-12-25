@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -56,6 +58,7 @@ final class PerContextEscaperTest extends AbstractUnitTestCase
         $this->assertNotSame('', $facade->css('hi'));
         $this->assertNotSame('', $facade->js('hi'));
     }
+
     public function testFacadeProvidesAllFiveContexts(): void
     {
         $facade = new Escaper();

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
+
 /**
  * Interface for Phalcon\Mvc\Model\Relation
+ *
+ * @phpstan-import-type mvc_model_parameters from MvcTypes
+ * @phpstan-import-type mvc_relation_fields from MvcTypes
+ * @phpstan-import-type mvc_relation_options from MvcTypes
  */
 interface RelationInterface
 {
@@ -22,27 +28,31 @@ interface RelationInterface
      * Returns the fields
      *
      * @return array|string
+     *
+     * @phpstan-return mvc_relation_fields
      */
-    public function getFields(): array | string;
+    public function getFields();
 
     /**
      * Returns the foreign key configuration
      *
      * @return array|bool|string
+     *
+     * @phpstan-return array<string, mixed>|string|bool
      */
-    public function getForeignKey(): array | bool | string;
+    public function getForeignKey();
 
     /**
      * Gets the intermediate fields for has-*-through relations
      *
      * @return array|string
+     *
+     * @phpstan-return mvc_relation_fields
      */
-    public function getIntermediateFields(): array | string;
+    public function getIntermediateFields();
 
     /**
      * Gets the intermediate model for has-*-through relations
-     *
-     * @return string
      */
     public function getIntermediateModel(): string;
 
@@ -50,23 +60,23 @@ interface RelationInterface
      * Gets the intermediate referenced fields for has-*-through relations
      *
      * @return array|string
+     *
+     * @phpstan-return mvc_relation_fields
      */
-    public function getIntermediateReferencedFields(): array | string;
+    public function getIntermediateReferencedFields();
 
     /**
      * Returns an option by the specified name
      * If the option does not exist null is returned
      *
-     * @param string $name
-     *
      * @return mixed
      */
-    public function getOption(string $name): mixed;
+    public function getOption(string $name);
 
     /**
      * Returns the options
      *
-     * @return array
+     * @phpstan-return mvc_relation_options
      */
     public function getOptions(): array;
 
@@ -74,64 +84,54 @@ interface RelationInterface
      * Returns parameters that must be always used when the related records are obtained
      *
      * @return array|false
+     *
+     * @phpstan-return mvc_model_parameters|false
      */
-    public function getParams(): array | false;
+    public function getParams();
 
     /**
      * Returns the referenced fields
      *
      * @return array|string
+     *
+     * @phpstan-return mvc_relation_fields
      */
-    public function getReferencedFields(): array | string;
+    public function getReferencedFields();
 
     /**
      * Returns the referenced model
-     *
-     * @return string
      */
     public function getReferencedModel(): string;
 
     /**
      * Returns the relations type
-     *
-     * @return int
      */
     public function getType(): int;
 
     /**
      * Check whether the relation act as a foreign key
-     *
-     * @return bool
      */
     public function isForeignKey(): bool;
 
     /**
      * Check if records returned by getting belongs-to/has-many are implicitly
      * cached during the current request
-     *
-     * @return bool
      */
     public function isReusable(): bool;
 
     /**
      * Check whether the relation is a 'many-to-many' relation or not
-     *
-     * @return bool
      */
     public function isThrough(): bool;
 
     /**
      * Sets the intermediate model data for has-*-through relations
      *
-     * @param array|string $intermediateFields
-     * @param string       $intermediateModel
-     * @param array|string $intermediateReferencedFields
-     *
      * @return mixed
      */
     public function setIntermediateRelation(
-        array | string $intermediateFields,
+        mixed $intermediateFields,
         string $intermediateModel,
-        array | string $intermediateReferencedFields
+        mixed $intermediateReferencedFields
     );
 }

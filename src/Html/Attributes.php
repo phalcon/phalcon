@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -26,6 +26,8 @@ use const ENT_QUOTES;
 
 /**
  * This class helps to work with HTML Attributes
+ *
+ * @extends Collection<mixed>
  */
 class Attributes extends Collection implements RenderInterface
 {
@@ -47,6 +49,8 @@ class Attributes extends Collection implements RenderInterface
 
     /**
      * @todo remove this when we refactor forms. Maybe remove this class? Put it into traits
+     *
+     * @phpstan-param array<array-key, mixed> $attributes
      */
     protected function renderAttributes(array $attributes): string
     {
@@ -86,6 +90,10 @@ class Attributes extends Collection implements RenderInterface
                 if (is_array($value) || is_resource($value)) {
                     throw new AttributeNotRenderable($key, gettype($value));
                 }
+
+                $key = $escaper->escape(
+                    (string) preg_replace('~[\s/=]~', '', $key)
+                );
 
                 $result .= $key . "=\""
                     . $escaper->escape($value)

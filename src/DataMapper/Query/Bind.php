@@ -5,13 +5,13 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
  *
  * @link    https://github.com/atlasphp/Atlas.Query
- * @license https://github.com/atlasphp/Atlas.Qyert/blob/1.x/LICENSE.md
+ * @license https://github.com/atlasphp/Atlas.Query/blob/1.x/LICENSE.md
  */
 
 declare(strict_types=1);
@@ -19,6 +19,8 @@ declare(strict_types=1);
 namespace Phalcon\DataMapper\Query;
 
 use PDO;
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function implode;
 use function is_array;
@@ -27,26 +29,23 @@ use function is_int;
 
 /**
  * Class Bind
+ *
+ * @phpstan-import-type datamapper_bind_store from DataMapperTypes
+ * @phpstan-import-type datamapper_bind_values from DataMapperTypes
+ * @phpstan-import-type datamapper_values from DataMapperTypes
  */
 class Bind
 {
-    /**
-     * @var int
-     */
+    use WeakTypesTrait;
+
     protected int $inlineCount = 0;
 
     /**
-     * @var array
+     * @phpstan-var datamapper_bind_store
      */
     protected array $store = [];
 
-    /**
-     * @param mixed $value
-     * @param int   $type
-     *
-     * @return string
-     */
-    public function bindInline($value, int $type = -1): string
+    public function bindInline(mixed $value, int $type = -1): string
     {
         if ($value instanceof Select) {
             return "(" . $value->getStatement() . ")";
@@ -67,8 +66,6 @@ class Bind
 
     /**
      * Removes a value from the store
-     *
-     * @param string $key
      */
     public function remove(string $key): void
     {
@@ -81,12 +78,8 @@ class Bind
 
     /**
      * Sets a value
-     *
-     * @param string $key
-     * @param mixed  $value
-     * @param int    $type
      */
-    public function setValue(string $key, $value, int $type = -1): void
+    public function setValue(string $key, mixed $value, int $type = -1): void
     {
         $localType = $type;
         if ($localType === -1) {
@@ -99,20 +92,19 @@ class Bind
     /**
      * Sets values from an array
      *
-     * @param array $values
-     * @param int   $type
+     * @phpstan-param datamapper_bind_values $values
      */
     public function setValues(array $values, int $type = -1): void
     {
         foreach ($values as $key => $value) {
-            $this->setValue($key, $value, $type);
+            self::weakCallMethod($this, 'setValue', [$key, $value, $type]);
         }
     }
 
     /**
      * Returns the internal collection
      *
-     * @return array
+     * @phpstan-return datamapper_bind_store
      */
     public function toArray(): array
     {
@@ -121,12 +113,8 @@ class Bind
 
     /**
      * Auto detects the PDO type
-     *
-     * @param mixed $value
-     *
-     * @return int
      */
-    protected function getType($value): int
+    protected function getType(mixed $value): int
     {
         if (null === $value) {
             return PDO::PARAM_NULL;
@@ -146,10 +134,7 @@ class Bind
     /**
      * Processes an array - if passed as an `inline` parameter
      *
-     * @param array $array
-     * @param int   $type
-     *
-     * @return string
+     * @phpstan-param datamapper_values $data
      */
     protected function inlineArray(array $data, int $type): string
     {

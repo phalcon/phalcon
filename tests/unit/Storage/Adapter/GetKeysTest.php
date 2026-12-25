@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,10 +21,7 @@ use Phalcon\Storage\Adapter\Redis;
 use Phalcon\Storage\Adapter\RedisCluster;
 use Phalcon\Storage\Adapter\Stream;
 use Phalcon\Storage\Adapter\Weak;
-use Phalcon\Storage\Exception as StorageException;
 use Phalcon\Storage\SerializerFactory;
-use Phalcon\Support\Exception;
-use Phalcon\Support\Exception as HelperException;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
 use Phalcon\Tests\Unit\Storage\Fake\FakeApcuIterator;
@@ -38,9 +35,6 @@ use function version_compare;
 
 final class GetKeysTest extends AbstractUnitTestCase
 {
-    /**
-     *
-     */
     public static function getAdapters(): array
     {
         return [
@@ -140,7 +134,7 @@ final class GetKeysTest extends AbstractUnitTestCase
         $adapter    = new Libmemcached(
             $serializer,
             [
-                'client' => [],
+                'client'  => [],
                 'servers' => [
                     Talon::settings()->getServiceOptions('memcached')
                 ]
@@ -175,6 +169,20 @@ final class GetKeysTest extends AbstractUnitTestCase
         $this->assertTrue($adapter->clear());
 
         $this->runTests($adapter, 'ph-memc-');
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    public function testStorageAdapterMemoryGetKeysNumericKey(): void
+    {
+        $adapter = new Memory(new SerializerFactory(), ['prefix' => '']);
+        $adapter->set('1', 'one');
+
+        $this->assertSame([], $adapter->getKeys());
     }
 
     /**
@@ -287,7 +295,6 @@ final class GetKeysTest extends AbstractUnitTestCase
         $obj1 = new stdClass();
         $obj2 = new stdClass();
         $obj3 = new stdClass();
-
 
         $adapter->set('key-1', $obj1);
         $adapter->set('key-2', $obj2);

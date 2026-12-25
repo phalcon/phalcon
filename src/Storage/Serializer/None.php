@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,8 +17,6 @@ class None extends AbstractSerializer
 {
     /**
      * Serializes data
-     *
-     * @return string
      */
     public function serialize(): mixed
     {
@@ -27,10 +25,6 @@ class None extends AbstractSerializer
 
     /**
      * Unserializes data
-     *
-     * @param string $data
-     *
-     * @retrun void
      */
     public function unserialize(mixed $data): void
     {

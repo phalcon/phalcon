@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -30,7 +30,7 @@ final class JsonSerializeTest extends AbstractDatabaseTestCase
     }
 
     /**
-     * jsonSerialize() returns one serialised entry per row of the resultset.
+     * jsonSerialize() returns one serialized entry per row of the resultset.
      *
      * @return array<string, array{0: string, 1: int}>
      */

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -54,6 +54,7 @@ final class FindReturnTypeTest extends AbstractUnitTestCase
             $this->addToAssertionCount(1);
         }
     }
+
     /**
      * Locks in the runtime return type of `Phalcon\Mvc\Model::find()`. The
      * type was inadvertently dropped in PR #16578 (Phalcon 5.7.0) while

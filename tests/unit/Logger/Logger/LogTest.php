@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,7 +26,6 @@ use Psr\Log\LogLevel;
 
 use function file_get_contents;
 use function sprintf;
-use function strtoupper;
 use function uniqid;
 
 final class LogTest extends AbstractUnitTestCase
@@ -137,7 +136,7 @@ final class LogTest extends AbstractUnitTestCase
     {
         $fileName   = $this->getNewFileName('log', 'log');
         $outputPath = Talon::settings()->outputPath('tests/logs/' . $fileName);
-        $adapter  = new Stream($outputPath);
+        $adapter    = new Stream($outputPath);
 
         $logger = new Logger(
             'my-logger',

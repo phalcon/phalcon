@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,6 +20,11 @@ use Phalcon\Mvc\ModelInterface;
  */
 abstract class Behavior implements BehaviorInterface
 {
+    /**
+     * Phalcon\Mvc\Model\Behavior
+     *
+     * @phpstan-param array<string, mixed> $options
+     */
     public function __construct(
         protected array $options = []
     ) {
@@ -28,11 +33,9 @@ abstract class Behavior implements BehaviorInterface
     /**
      * Acts as fallbacks when a missing method is called on the model
      *
-     * @param ModelInterface $model
-     * @param string         $method
-     * @param array          $arguments
-     *
      * @return null
+     *
+     * @phpstan-param array<array-key, mixed> $arguments
      */
     public function missingMethod(
         ModelInterface $model,
@@ -45,10 +48,9 @@ abstract class Behavior implements BehaviorInterface
     /**
      * This method receives the notifications from the EventsManager
      *
-     * @param string         $type
-     * @param ModelInterface $model
-     *
      * @return null
+     *
+     * @phpstan-return mixed
      */
     public function notify(string $type, ModelInterface $model)
     {
@@ -58,9 +60,9 @@ abstract class Behavior implements BehaviorInterface
     /**
      * Returns the behavior options related to an event
      *
-     * @param string|null $eventName
-     *
      * @return mixed
+     *
+     * @phpstan-return array<string, mixed>|mixed
      */
     protected function getOptions(string | null $eventName = null)
     {
@@ -73,10 +75,6 @@ abstract class Behavior implements BehaviorInterface
 
     /**
      * Checks whether the behavior must take action on certain event
-     *
-     * @param string $eventName
-     *
-     * @return bool
      */
     protected function mustTakeAction(string $eventName): bool
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,7 +18,9 @@ use Phalcon\Mvc\Model\Behavior;
 use Phalcon\Mvc\Model\Behavior\Exceptions\MissingRequiredOption;
 use Phalcon\Mvc\Model\Exception;
 use Phalcon\Mvc\ModelInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
+use function array_key_exists;
 use function is_array;
 use function is_object;
 
@@ -28,11 +30,10 @@ use function is_object;
  */
 class Timestampable extends Behavior
 {
+    use WeakTypesTrait;
+
     /**
      * Listens for notifications from the models manager
-     *
-     * @param string         $type
-     * @param ModelInterface $model
      *
      * @return void|null
      * @throws Exception
@@ -52,6 +53,8 @@ class Timestampable extends Behavior
             return;
         }
 
+        /** @var array<string, mixed> $options */
+
         /**
          * The field name is required in this behavior
          */
@@ -59,6 +62,7 @@ class Timestampable extends Behavior
             throw new MissingRequiredOption("field");
         }
 
+        /** @var array<array-key, string>|string $field */
         $field     = $options['field'];
         $timestamp = $this->getTimestamp($options);
 
@@ -76,17 +80,22 @@ class Timestampable extends Behavior
     }
 
     /**
-     * @param array $options
-     *
      * @return string
+     *
+     * @phpstan-param array<string, mixed> $options
+     * @phpstan-return int|string
      */
     private function getTimestamp(array $options)
     {
-        if (isset($options['format'])) {
+        if (array_key_exists('format', $options)) {
             /**
-             * Format is a format for date()
+             * Format is a format for date(). cphalcon calls date() in weak
+             * mode: a null format gives a deprecation and an empty string.
              */
-            return date($options['format']);
+            /** @var string $formatted */
+            $formatted = self::weakCallArray('date', [$options['format']]);
+
+            return $formatted;
         }
 
         if (isset($options["generator"])) {
@@ -98,7 +107,10 @@ class Timestampable extends Behavior
                 is_object($generator) &&
                 $generator instanceof Closure
             ) {
-                return call_user_func($generator);
+                /** @var int|string $generated */
+                $generated = call_user_func($generator);
+
+                return $generated;
             }
         }
 

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -34,8 +34,10 @@ class BeanstalkSubscriptionConsumer extends AbstractSubscriptionConsumer
      * The context is retained for transports that may later need it for a
      * native multi-queue receive; the shared poll loop does not use it.
      */
-    public function __construct(protected BeanstalkContext $context, int $pollInterval = 200)
-    {
+    public function __construct(
+        protected BeanstalkContext $context,
+        int $pollInterval = 200
+    ) {
         $this->pollInterval = $pollInterval;
     }
 }

@@ -27,14 +27,8 @@ use Phalcon\Support\Helper\Str\Friendly;
  */
 class FriendlyTitle extends AbstractHelper
 {
-    /**
-     * @var Friendly
-     */
     protected Friendly $friendly;
 
-    /**
-     * @param EscaperInterface $escaper
-     */
     public function __construct(EscaperInterface $escaper)
     {
         parent::__construct($escaper);
@@ -43,12 +37,7 @@ class FriendlyTitle extends AbstractHelper
     }
 
     /**
-     * @param string       $text
-     * @param string       $separator
-     * @param bool         $lowercase
-     * @param mixed|null   $replace
-     *
-     * @return string
+     * @phpstan-param array<array-key, string>|string|null $replace
      */
     public function __invoke(
         string $text,

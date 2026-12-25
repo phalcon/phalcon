@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -31,23 +31,18 @@ use Phalcon\Contracts\Queue\SubscriptionConsumer as SubscriptionConsumerInterfac
 use Phalcon\Queue\Adapter\AbstractContext;
 use Phalcon\Queue\Adapter\MessageEnvelope;
 use Phalcon\Queue\Adapter\QueueDestinationGuard;
+use Phalcon\Traits\Php\FileTrait;
 
 use function array_filter;
 use function array_shift;
 use function base64_decode;
 use function base64_encode;
-use function count;
+use function error_clear_last;
+use function error_reporting;
 use function explode;
-use function fclose;
-use function file_exists;
-use function file_put_contents;
 use function flock;
-use function fopen;
 use function ftruncate;
-use function fwrite;
 use function implode;
-use function is_dir;
-use function mkdir;
 use function preg_replace;
 use function rewind;
 use function rtrim;
@@ -66,6 +61,11 @@ use const PHP_EOL;
  */
 class StreamContext extends AbstractContext
 {
+    use FileTrait;
+
+    /**
+     * Directory (with trailing separator) that holds the queue files.
+     */
     protected string $storageDir = "";
 
     public function __construct(string $storageDir, protected int $pollInterval = 200)
@@ -103,22 +103,22 @@ class StreamContext extends AbstractContext
      * Removes the front message from a queue file, or null when it is empty.
      * Internal transport API used by StreamConsumer.
      */
-    public function popMessage(string $queueName): ?MessageInterface
+    public function popMessage(string $queueName): MessageInterface | null
     {
         $filepath = $this->getFilepath($queueName);
 
-        if (!file_exists($filepath)) {
+        if (!$this->phpFileExists($filepath)) {
             return null;
         }
 
-        $pointer = fopen($filepath, "c+");
+        $pointer = $this->phpFopen($filepath, "c+");
 
         if ($pointer === false) {
             return null;
         }
 
         if (!flock($pointer, LOCK_EX)) {
-            fclose($pointer);
+            $this->phpFclose($pointer);
 
             return null;
         }
@@ -128,19 +128,19 @@ class StreamContext extends AbstractContext
 
         if (empty($lines)) {
             flock($pointer, LOCK_UN);
-            fclose($pointer);
+            $this->phpFclose($pointer);
 
             return null;
         }
 
         $line      = (string) array_shift($lines);
-        $remaining = count($lines) > 0 ? implode(PHP_EOL, $lines) . PHP_EOL : "";
+        $remaining = !empty($lines) ? implode(PHP_EOL, $lines) . PHP_EOL : "";
 
         ftruncate($pointer, 0);
         rewind($pointer);
-        fwrite($pointer, $remaining);
+        $this->phpFwrite($pointer, $remaining);
         flock($pointer, LOCK_UN);
-        fclose($pointer);
+        $this->phpFclose($pointer);
 
         $data = MessageEnvelope::decode((string) base64_decode($line));
 
@@ -155,8 +155,8 @@ class StreamContext extends AbstractContext
     {
         $filepath = $this->getFilepath($queue->getQueueName());
 
-        if (file_exists($filepath)) {
-            unlink($filepath);
+        if ($this->phpFileExists($filepath)) {
+            $this->phpUnlink($filepath);
         }
     }
 
@@ -172,13 +172,20 @@ class StreamContext extends AbstractContext
 
         $line = base64_encode(MessageEnvelope::encode($message)) . PHP_EOL;
 
-        file_put_contents($filepath, $line, FILE_APPEND | LOCK_EX);
+        $this->phpFilePutContents($filepath, $line, FILE_APPEND | LOCK_EX);
     }
 
     private function ensureDir(): void
     {
-        if (!is_dir($this->storageDir)) {
-            mkdir($this->storageDir, 0777, true);
+        /**
+         * A different process can make the directory after the test. Do not
+         * report the "File exists" warning that this condition causes.
+         */
+        if (!$this->phpIsDir($this->storageDir)) {
+            $errorLevel = error_reporting(0);
+            $this->phpMkdir($this->storageDir, 0777, true);
+            error_clear_last();
+            error_reporting($errorLevel);
         }
     }
 

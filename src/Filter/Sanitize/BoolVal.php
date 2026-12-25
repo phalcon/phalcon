@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -32,7 +32,7 @@ class BoolVal implements Sanitizer
      *
      * @return bool
      */
-    public function __invoke(mixed $input): bool
+    public function __invoke(mixed $input)
     {
         $trueArray  = ['true', 'on', 'yes', 'y', '1'];
         $falseArray = ['false', 'off', 'no', 'n', '0'];

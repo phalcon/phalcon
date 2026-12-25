@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -72,6 +72,11 @@ final class FakeCookies implements CookiesInterface
     ): CookiesInterface {
         $cookie = new FakeCookie($name, $value);
         $cookie->setExpiration($expire);
+        $cookie->setPath($path);
+        $cookie->setSecure($secure);
+        $cookie->setDomain($domain);
+        $cookie->setHttpOnly($httpOnly);
+        $cookie->setOptions($options);
 
         $this->store[$name] = $cookie;
 

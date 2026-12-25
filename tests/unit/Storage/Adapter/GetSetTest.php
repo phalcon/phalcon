@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Storage\Adapter;
 
-use ArrayObject;
 use DateInterval;
 use Phalcon\Storage\Adapter\Apcu;
 use Phalcon\Storage\Adapter\Libmemcached;
@@ -26,8 +25,6 @@ use Phalcon\Storage\SerializerFactory;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
 use PHPUnit\Framework\Attributes\DataProvider;
-use SplObjectStorage;
-use SplQueue;
 use stdClass;
 
 use function array_merge;
@@ -49,7 +46,7 @@ final class GetSetTest extends AbstractUnitTestCase
             [
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -80,6 +77,7 @@ final class GetSetTest extends AbstractUnitTestCase
             ],
         ];
     }
+
     /**
      * @return array[]
      */
@@ -132,7 +130,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -143,7 +141,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -154,7 +152,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -165,7 +163,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -176,7 +174,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -187,7 +185,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -198,7 +196,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 'memcached',
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -210,7 +208,7 @@ final class GetSetTest extends AbstractUnitTestCase
                 Libmemcached::class,
                 array_merge(
                     [
-                        'client' => [],
+                        'client'  => [],
                         'servers' => [
                             Talon::settings()->getServiceOptions('memcached')
                         ]

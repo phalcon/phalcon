@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -48,9 +48,9 @@ class FakeNameContainer
     public function get(string $name): mixed
     {
         $this->lastId = $name;
-        $class = new stdClass();
-        $class->name = $name;
-        $class->type = "get";
+        $class        = new stdClass();
+        $class->name  = $name;
+        $class->type  = "get";
 
         return $class;
     }
@@ -73,9 +73,9 @@ class FakeNameContainer
     public function new(string $name): mixed
     {
         $this->lastId = $name;
-        $class = new stdClass();
-        $class->name = $name;
-        $class->type = "new";
+        $class        = new stdClass();
+        $class->name  = $name;
+        $class->type  = "new";
 
         return $class;
     }

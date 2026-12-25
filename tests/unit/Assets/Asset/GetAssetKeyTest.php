@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -29,7 +29,6 @@ final class GetAssetKeyTest extends AbstractUnitTestCase
      * @since  2020-09-09
      */
     #[DataProvider('providerAssets')]
-
     public function testAssetsAssetGetAssetKey(
         string $type,
         string $path

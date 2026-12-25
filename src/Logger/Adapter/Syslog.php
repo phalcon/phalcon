@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Logger\Adapter;
 
+use Phalcon\Contracts\Logger\LoggerTypes;
 use Phalcon\Logger\Adapter\Exceptions\SyslogOpenFailed;
 use Phalcon\Logger\Enum;
 use Phalcon\Logger\Item;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function closelog;
 use function openlog;
-use function sprintf;
 
 use const LOG_ALERT;
 use const LOG_CRIT;
@@ -40,36 +41,30 @@ use const LOG_WARNING;
  * @property string $name
  * @property bool   $opened
  * @property int    $option
+ *
+ * @phpstan-import-type logger_syslog_options from LoggerTypes
  */
 class Syslog extends AbstractAdapter
 {
-    /**
-     * @var int
-     */
+    use WeakTypesTrait;
+
     protected int $facility = 0;
 
-    /**
-     * @var bool
-     */
-    protected bool $opened = false;
+    protected bool $opened  = false;
 
-    /**
-     * @var int
-     */
-    protected int $option = 0;
+    protected int $option   = 0;
 
     /**
      * Syslog constructor.
      *
-     * @param string $name
-     * @param array  $options
+     * @phpstan-param logger_syslog_options $options
      */
     public function __construct(
         protected string $name,
         array $options = []
     ) {
-        $this->option   = $options['option'] ?? LOG_ODELAY;
-        $this->facility = $options['facility'] ?? LOG_USER;
+        self::weakWrite($this, 'option', $options['option'] ?? LOG_ODELAY);
+        self::weakWrite($this, 'facility', $options['facility'] ?? LOG_USER);
     }
 
     /**
@@ -86,8 +81,6 @@ class Syslog extends AbstractAdapter
 
     /**
      * Processes the message i.e. writes it to the syslog
-     *
-     * @param Item $item
      *
      * @throws SyslogOpenFailed
      */
@@ -108,14 +101,6 @@ class Syslog extends AbstractAdapter
 
     /**
      * Open connection to system logger
-     *
-     * @link https://php.net/manual/en/function.openlog.php
-     *
-     * @param string $ident
-     * @param int    $option
-     * @param int    $facility
-     *
-     * @return bool
      */
     protected function openlog(string $ident, int $option, int $facility): bool
     {
@@ -124,10 +109,6 @@ class Syslog extends AbstractAdapter
 
     /**
      * Translates a Logger level to a Syslog level
-     *
-     * @param int $level
-     *
-     * @return int
      */
     private function logLevelToSyslog(int $level): int
     {

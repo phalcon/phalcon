@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -29,5 +29,20 @@ class GetHandlerTest extends AbstractUnitTestCase
         $handler    = new stdClass();
         $collection->setHandler($handler);
         $this->assertSame($handler, $collection->getHandler());
+    }
+
+    /**
+     * Before setHandler() there is no main handler, as in cphalcon.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/838
+     */
+    public function testMvcMicroCollectionGetHandlerBeforeSetHandler(): void
+    {
+        $collection = new Collection();
+
+        $this->assertNull($collection->getHandler());
     }
 }

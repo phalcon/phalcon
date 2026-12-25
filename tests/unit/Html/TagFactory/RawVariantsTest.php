@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,7 +26,7 @@ final class RawVariantsTest extends AbstractUnitTestCase
 {
     public function testAnchorEscapingByDefault(): void
     {
-        $factory = new TagFactory(new Escaper());
+        $factory  = new TagFactory(new Escaper());
         $rendered = $factory->a('/x', '<b>hi</b>');
 
         $this->assertStringContainsString('&lt;b&gt;hi&lt;/b&gt;', $rendered);
@@ -32,7 +34,7 @@ final class RawVariantsTest extends AbstractUnitTestCase
 
     public function testAnchorRawDoesNotEscape(): void
     {
-        $factory = new TagFactory(new Escaper());
+        $factory  = new TagFactory(new Escaper());
         $rendered = $factory->aRaw('/x', '<b>hi</b>');
 
         $this->assertStringContainsString('<b>hi</b>', $rendered);

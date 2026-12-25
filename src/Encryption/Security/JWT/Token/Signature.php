@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,9 +20,6 @@ class Signature extends AbstractItem
 {
     /**
      * Signature constructor.
-     *
-     * @param string $hash
-     * @param string $encoded
      */
     public function __construct(string $hash = '', string $encoded = '')
     {
@@ -30,11 +27,11 @@ class Signature extends AbstractItem
         $this->data['hash']    = $hash;
     }
 
-    /**
-     * @return string
-     */
     public function getHash(): string
     {
-        return $this->data['hash'];
+        /** @phpstan-var string $hash */
+        $hash = $this->data['hash'];
+
+        return $hash;
     }
 }

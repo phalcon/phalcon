@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,7 +15,6 @@ namespace Phalcon\Tests\Unit\Support\Debug\Dump;
 
 use Phalcon\Support\Debug\Dump;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
-use ReflectionException;
 
 final class SetStylesTest extends AbstractUnitTestCase
 {
@@ -31,11 +30,11 @@ final class SetStylesTest extends AbstractUnitTestCase
         );
 
         $expected = 'color:gray';
-        $actual = $this->callProtectedMethod($dump, 'getStyle', 'unknown');
+        $actual   = $this->callProtectedMethod($dump, 'getStyle', 'unknown');
         $this->assertSame($expected, $actual);
 
         $expected = 'color:blue';
-        $actual = $this->callProtectedMethod($dump, 'getStyle', 'int');
+        $actual   = $this->callProtectedMethod($dump, 'getStyle', 'int');
         $this->assertSame($expected, $actual);
     }
 
@@ -51,7 +50,7 @@ final class SetStylesTest extends AbstractUnitTestCase
         );
 
         $expected = 'color:blue';
-        $actual = $this->callProtectedMethod($dump, 'getStyle', 'int');
+        $actual   = $this->callProtectedMethod($dump, 'getStyle', 'int');
         $this->assertSame($expected, $actual);
 
         $dump->setStyles(
@@ -61,7 +60,7 @@ final class SetStylesTest extends AbstractUnitTestCase
         );
 
         $expected = 'color:indigo';
-        $actual = $this->callProtectedMethod($dump, 'getStyle', 'int');
+        $actual   = $this->callProtectedMethod($dump, 'getStyle', 'int');
         $this->assertSame($expected, $actual);
     }
 }

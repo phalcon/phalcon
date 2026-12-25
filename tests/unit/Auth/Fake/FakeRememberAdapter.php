@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -29,6 +29,8 @@ use Phalcon\Contracts\Encryption\Security\Security;
  */
 final class FakeRememberAdapter extends Memory implements RememberAdapter
 {
+    public ?string $lastUserAgent = null;
+
     /**
      * Adapter-level token store keyed by token value, so token entries
      * survive across the fresh user instances Memory hydrates on each call.
@@ -44,18 +46,20 @@ final class FakeRememberAdapter extends Memory implements RememberAdapter
 
     public function createRememberToken(AuthUser $user): RememberToken
     {
-        $token              = 'test-token-' . $user->getAuthIdentifier();
-        $entry              = new FakeRememberToken($token);
+        $token                    = 'test-token-' . $user->getAuthIdentifier();
+        $entry                    = new FakeRememberToken($token);
         $this->tokenStore[$token] = $entry;
 
         return $entry;
     }
 
     public function retrieveByToken(
-        int | string $id,
+        mixed $id,
         string $token,
         ?string $userAgent = null
     ): ?AuthUser {
+        $this->lastUserAgent = $userAgent;
+
         if (!isset($this->tokenStore[$token])) {
             return null;
         }

@@ -5,13 +5,15 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\Logger;
+
+use Phalcon\Contracts\Logger\LoggerTypes;
 
 /**
  * Phalcon Logger.
@@ -21,6 +23,8 @@ namespace Phalcon\Logger;
  * easily using the built-in AdapterFactory. A LoggerFactory is also available
  * that allows developers to create new instances of the Logger or load them
  * from config files (see Phalcon\Config\Config object).
+ *
+ * @phpstan-import-type logger_context from LoggerTypes
  */
 class Logger extends AbstractLogger implements LoggerInterface
 {
@@ -30,10 +34,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      * Example: Entire website down, database unavailable, etc. This should
      * trigger the SMS alerts and wake you up.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function alert(string $message, array $context = []): void
@@ -46,10 +48,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      *
      * Example: Application component unavailable, unexpected exception.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function critical(string $message, array $context = []): void
@@ -60,10 +60,8 @@ class Logger extends AbstractLogger implements LoggerInterface
     /**
      * Detailed debug information.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function debug(string $message, array $context = []): void
@@ -74,10 +72,8 @@ class Logger extends AbstractLogger implements LoggerInterface
     /**
      * System is unusable.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function emergency(string $message, array $context = []): void
@@ -89,10 +85,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      * Runtime errors that do not require immediate action but should typically
      * be logged and monitored.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function error(string $message, array $context = []): void
@@ -105,10 +99,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      *
      * Example: User logs in, SQL logs.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function info(string $message, array $context = []): void
@@ -122,11 +114,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      * An unknown level (a typo or an unmapped value) is not rejected; it maps
      * to the CUSTOM level and is logged, rather than raising an exception.
      *
-     * @param mixed  $level
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function log(mixed $level, string $message, array $context = []): void
@@ -139,10 +128,8 @@ class Logger extends AbstractLogger implements LoggerInterface
     /**
      * Normal but significant events.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function notice(string $message, array $context = []): void
@@ -157,10 +144,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      * HTTP response bodies, or internal state transitions that are too noisy
      * for DEBUG.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function trace(string $message, array $context = []): void
@@ -174,10 +159,8 @@ class Logger extends AbstractLogger implements LoggerInterface
      * Example: Use of deprecated APIs, poor use of an API, undesirable things
      * that are not necessarily wrong.
      *
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return void
      * @throws Exception
      */
     public function warning(string $message, array $context = []): void

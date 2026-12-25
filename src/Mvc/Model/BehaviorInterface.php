@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,11 +23,9 @@ interface BehaviorInterface
     /**
      * Calls a method when it's missing in the model
      *
-     * @param ModelInterface $model
-     * @param string         $method
-     * @param array          $arguments
-     *
      * @return mixed
+     *
+     * @phpstan-param array<array-key, mixed> $arguments
      */
     public function missingMethod(
         ModelInterface $model,
@@ -37,9 +35,6 @@ interface BehaviorInterface
 
     /**
      * This method receives the notifications from the EventsManager
-     *
-     * @param string         $type
-     * @param ModelInterface $model
      *
      * @return mixed
      */

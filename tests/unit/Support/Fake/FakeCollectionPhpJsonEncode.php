@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,7 +21,7 @@ final class FakeCollectionPhpJsonEncode extends Collection
         mixed $value,
         int $flags = 0,
         int $depth = 512,
-    ): false|string {
+    ): false | string {
         return false;
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
@@ -22,8 +22,15 @@ use BadMethodCallException;
 use PDO;
 use PDOException;
 use PDOStatement;
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
+use Phalcon\Contracts\Events\EventsAware;
+use Phalcon\DataMapper\Pdo\Events;
+use Phalcon\DataMapper\Pdo\Exception\OperationCancelled;
 use Phalcon\DataMapper\Pdo\Exception\UnknownDriverMethod;
 use Phalcon\DataMapper\Pdo\Profiler\ProfilerInterface;
+use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use stdClass;
 use Throwable;
 
 use function array_merge;
@@ -35,20 +42,43 @@ use function implode;
 use function is_array;
 use function is_bool;
 use function is_int;
-use function method_exists;
 use function str_contains;
 
 /**
  * Provides array quoting, profiling, a new `perform()` method, new `fetch*()`
  * methods
+ *
+ * Connections fire the lifecycle events in Phalcon\DataMapper\Pdo\Events when
+ * an events manager is set. ConnectionInterface does not declare the events
+ * manager methods; the EventsAware contract is applied here so that existing
+ * implementations of the interface keep working.
+ *
+ * @phpstan-import-type datamapper_assoc_rows from DataMapperTypes
+ * @phpstan-import-type datamapper_call_arguments from DataMapperTypes
+ * @phpstan-import-type datamapper_column from DataMapperTypes
+ * @phpstan-import-type datamapper_constructor_arguments from DataMapperTypes
+ * @phpstan-import-type datamapper_drivers from DataMapperTypes
+ * @phpstan-import-type datamapper_error_info from DataMapperTypes
+ * @phpstan-import-type datamapper_fetch_arguments from DataMapperTypes
+ * @phpstan-import-type datamapper_fetch_result from DataMapperTypes
+ * @phpstan-import-type datamapper_grouped_rows from DataMapperTypes
+ * @phpstan-import-type datamapper_objects from DataMapperTypes
+ * @phpstan-import-type datamapper_pairs from DataMapperTypes
+ * @phpstan-import-type datamapper_pdo_options from DataMapperTypes
+ * @phpstan-import-type datamapper_quote_names from DataMapperTypes
+ * @phpstan-import-type datamapper_quote_value from DataMapperTypes
+ * @phpstan-import-type datamapper_row from DataMapperTypes
+ * @phpstan-import-type datamapper_rows from DataMapperTypes
+ * @phpstan-import-type datamapper_values from DataMapperTypes
  */
-abstract class AbstractConnection implements ConnectionInterface
+abstract class AbstractConnection implements ConnectionInterface, EventsAware
 {
+    use EventsAwareTrait;
+    use WeakTypesTrait;
+
     /**
      * Whether to transparently reconnect and retry once when a statement fails
      * because the connection was lost. Opt-in; off by default.
-     *
-     * @var bool
      */
     protected bool $autoReconnect = false;
 
@@ -57,17 +87,12 @@ abstract class AbstractConnection implements ConnectionInterface
      */
     protected $pdo;
 
-    /**
-     * @var ProfilerInterface
-     */
     protected ProfilerInterface $profiler;
 
     /**
      * Current transaction nesting level. Tracked locally rather than via
      * PDO::inTransaction() because some drivers report a broken connection as
      * being "in transaction".
-     *
-     * @var int
      */
     protected int $transactionLevel = 0;
 
@@ -75,17 +100,22 @@ abstract class AbstractConnection implements ConnectionInterface
      * Proxies to PDO methods created for specific drivers; in particular,
      * `sqlite` and `pgsql`.
      *
-     * @param string $name
-     * @param array  $arguments
+     * @param mixed $name
+     *
+     * @phpstan-param datamapper_call_arguments $arguments
      *
      * @return mixed
      * @throws BadMethodCallException
      */
-    public function __call(string $name, array $arguments)
+    public function __call($name, array $arguments)
     {
         $this->connect();
 
-        if (!method_exists($this->pdo, $name)) {
+        /**
+         * As in cphalcon: the name is given to method_exists() in weak mode
+         */
+        if (!self::weakCallArray('method_exists', [$this->pdo, $name])) {
+            /** @var scalar|null $name */
             $className = get_class($this);
             $message   = "Class '" . $className
                        . "' does not have a method '" . $name . "'";
@@ -93,34 +123,33 @@ abstract class AbstractConnection implements ConnectionInterface
             throw new UnknownDriverMethod($message);
         }
 
-        return call_user_func_array(
-            [
-                $this->pdo,
-                $name,
-            ],
-            $arguments
-        );
+        /** @var callable $callable */
+        $callable = [$this->pdo, $name];
+
+        return call_user_func_array($callable, $arguments);
     }
 
     /**
      * Return an array of available PDO drivers (empty array if none available)
      *
-     * @return array
+     * @phpstan-return datamapper_drivers
      */
     public static function getAvailableDrivers(): array
     {
-        return PDO::getAvailableDrivers();
+        /** @phpstan-var datamapper_drivers $drivers */
+        $drivers = PDO::getAvailableDrivers();
+
+        return $drivers;
     }
 
     /**
      * Begins a transaction. If the profiler is enabled, the operation will
      * be recorded.
-     *
-     * @return bool
      */
     public function beginTransaction(): bool
     {
         $this->connect();
+        $this->fireBefore(Events::BEFORE_BEGIN_TRANSACTION);
         $this->profiler->start(__FUNCTION__);
 
         $result = $this->pdo->beginTransaction();
@@ -129,18 +158,19 @@ abstract class AbstractConnection implements ConnectionInterface
 
         $this->transactionLevel++;
 
+        $this->fireManagerEvent(Events::AFTER_BEGIN_TRANSACTION, null, false);
+
         return $result;
     }
 
     /**
      * Commits the existing transaction. If the profiler is enabled, the
      * operation will be recorded.
-     *
-     * @return bool
      */
     public function commit(): bool
     {
         $this->connect();
+        $this->fireBefore(Events::BEFORE_COMMIT);
         $this->profiler->start(__FUNCTION__);
 
         $result = $this->pdo->commit();
@@ -151,11 +181,15 @@ abstract class AbstractConnection implements ConnectionInterface
             $this->transactionLevel--;
         }
 
+        $this->fireManagerEvent(Events::AFTER_COMMIT, null, false);
+
         return $result;
     }
 
     /**
      * Connects to the database.
+     *
+     * @phpstan-assert !null $this->pdo
      */
     abstract public function connect(): void;
 
@@ -168,8 +202,6 @@ abstract class AbstractConnection implements ConnectionInterface
      * Ensures the connection is alive, reconnecting in place if it is not.
      * disconnect() is required first because connect() is idempotent and will
      * not rebuild a dead-but-present handle.
-     *
-     * @return void
      */
     public function ensureConnection(): void
     {
@@ -181,8 +213,6 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Gets the most recent error code.
-     *
-     * @return string|null
      */
     public function errorCode(): string | null
     {
@@ -194,33 +224,33 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Gets the most recent error info.
      *
-     * @return array
+     * @phpstan-return datamapper_error_info
      */
     public function errorInfo(): array
     {
         $this->connect();
 
-        return $this->pdo->errorInfo();
+        /** @phpstan-var datamapper_error_info $errorInfo */
+        $errorInfo = $this->pdo->errorInfo();
+
+        return $errorInfo;
     }
 
     /**
      * Executes an SQL statement and returns the number of affected rows. If
      * the profiler is enabled, the operation will be recorded.
-     *
-     * @param string $statement
-     *
-     * @return int
      */
     public function exec(string $statement): int
     {
         $this->connect();
+        $this->fireBefore(Events::BEFORE_EXEC, ["statement" => $statement]);
         $this->profiler->start(__FUNCTION__);
 
         try {
             $affectedRows = $this->pdo->exec($statement);
-        } catch (PDOException $exception) {
-            if (!$this->canReconnect($exception)) {
-                throw $exception;
+        } catch (PDOException $ex) {
+            if (!$this->canReconnect($ex)) {
+                throw $ex;
             }
 
             $this->reconnect();
@@ -230,16 +260,22 @@ abstract class AbstractConnection implements ConnectionInterface
 
         $this->profiler->finish($statement);
 
-        return $affectedRows;
+        $this->fireManagerEvent(
+            Events::AFTER_EXEC,
+            [
+                "statement"    => $statement,
+                "affectedRows" => $affectedRows,
+            ],
+            false
+        );
+
+        return (int)$affectedRows;
     }
 
     /**
      * Performs a statement and returns the number of affected rows.
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return int
+     * @phpstan-param datamapper_values $values
      */
     public function fetchAffected(string $statement, array $values = []): int
     {
@@ -252,19 +288,21 @@ abstract class AbstractConnection implements ConnectionInterface
      * Fetches a sequential array of rows from the database; the rows are
      * returned as associative arrays.
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_rows
      */
     public function fetchAll(string $statement, array $values = []): array
     {
-        return $this->fetchData(
+        /** @phpstan-var datamapper_rows $rows */
+        $rows = $this->fetchData(
             "fetchAll",
             [PDO::FETCH_ASSOC],
             $statement,
             $values
         );
+
+        return $rows;
     }
 
     /**
@@ -276,20 +314,23 @@ abstract class AbstractConnection implements ConnectionInterface
      * that value will overwrite earlier rows. This method is more resource
      * intensive and should be avoided if possible.
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_assoc_rows
      */
     public function fetchAssoc(string $statement, array $values = []): array
     {
         $data = [];
         $sth  = $this->perform($statement, $values);
 
+        /** @phpstan-var datamapper_row|false $row */
         $row = $sth->fetch(PDO::FETCH_ASSOC);
         while ($row) {
-            $data[current($row)] = $row;
+            /** @phpstan-var array-key $key */
+            $key        = current($row);
+            $data[$key] = $row;
 
+            /** @phpstan-var datamapper_row|false $row */
             $row = $sth->fetch(PDO::FETCH_ASSOC);
         }
 
@@ -299,23 +340,24 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Fetches a column of rows as a sequential array (default first one).
      *
-     * @param string $statement
-     * @param array  $values
-     * @param int    $column
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_column
      */
     public function fetchColumn(
         string $statement,
         array $values = [],
         int $column = 0
     ): array {
-        return $this->fetchData(
+        /** @phpstan-var datamapper_column $rows */
+        $rows = $this->fetchData(
             "fetchAll",
             [PDO::FETCH_COLUMN, $column],
             $statement,
             $values
         );
+
+        return $rows;
     }
 
     /**
@@ -323,11 +365,9 @@ abstract class AbstractConnection implements ConnectionInterface
      * column will be the index key. The default flags are
      * PDO::FETCH_ASSOC | PDO::FETCH_GROUP
      *
-     * @param string $statement
-     * @param array  $values
-     * @param int    $flags
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_grouped_rows
      */
     public function fetchGroup(
         string $statement,
@@ -351,12 +391,13 @@ abstract class AbstractConnection implements ConnectionInterface
      * constructor, will override the values that have been injected by
      * `fetchObject`. The default object returned is `\stdClass`
      *
-     * @param string $statement
-     * @param array  $values
-     * @param string $class
-     * @param array  $arguments
+     * PDOStatement::fetchObject() returns false when there is no row. The
+     * interface declares `object`, so an empty `stdClass` is returned
+     * instead. The `object|false` return type lands in v7.
      *
-     * @return object
+     * @phpstan-param datamapper_values                $values
+     * @phpstan-param class-string|'stdClass'          $className
+     * @phpstan-param datamapper_constructor_arguments $arguments
      */
     public function fetchObject(
         string $statement,
@@ -366,7 +407,12 @@ abstract class AbstractConnection implements ConnectionInterface
     ): object {
         $sth = $this->perform($statement, $values);
 
-        return $sth->fetchObject($className, $arguments);
+        $result = $sth->fetchObject($className, $arguments);
+        if (false === $result) {
+            return new stdClass();
+        }
+
+        return $result;
     }
 
     /**
@@ -379,12 +425,11 @@ abstract class AbstractConnection implements ConnectionInterface
      * constructor, will override the values that have been injected by
      * `fetchObject`. The default object returned is `\stdClass`
      *
-     * @param string $statement
-     * @param array  $values
-     * @param string $class
-     * @param array  $arguments
+     * @phpstan-param datamapper_values                $values
+     * @phpstan-param class-string|'stdClass'          $className
+     * @phpstan-param datamapper_constructor_arguments $arguments
      *
-     * @return array
+     * @phpstan-return datamapper_objects
      */
     public function fetchObjects(
         string $statement,
@@ -394,35 +439,39 @@ abstract class AbstractConnection implements ConnectionInterface
     ): array {
         $sth = $this->perform($statement, $values);
 
-        return $sth->fetchAll(PDO::FETCH_CLASS, $className, $arguments);
+        /** @phpstan-var datamapper_objects $objects */
+        $objects = $sth->fetchAll(PDO::FETCH_CLASS, $className, $arguments);
+
+        return $objects;
     }
 
     /**
      * Fetches one row from the database as an associative array.
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_row
      */
     public function fetchOne(string $statement, array $values = []): array
     {
-        return $this->fetchData(
+        /** @phpstan-var datamapper_row $row */
+        $row = $this->fetchData(
             "fetch",
             [PDO::FETCH_ASSOC],
             $statement,
             $values
         );
+
+        return $row;
     }
 
     /**
      * Fetches an associative array of rows as key-value pairs (first column is
      * the key, second column is the value).
      *
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param datamapper_values $values
      *
-     * @return array
+     * @phpstan-return datamapper_pairs
      */
     public function fetchPairs(string $statement, array $values = []): array
     {
@@ -437,12 +486,9 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Fetches the very first value (i.e., first column of the first row).
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return mixed
+     * @phpstan-param datamapper_values $values
      */
-    public function fetchValue(string $statement, array $values = [])
+    public function fetchValue(string $statement, array $values = []): mixed
     {
         $sth = $this->perform($statement, $values);
 
@@ -451,8 +497,6 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Return the inner PDO (if any)
-     *
-     * @return \PDO
      */
     public function getAdapter(): PDO
     {
@@ -463,12 +507,8 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Retrieve a database connection attribute
-     *
-     * @param int $attribute
-     *
-     * @return mixed
      */
-    public function getAttribute(int $attribute)
+    public function getAttribute(int $attribute): mixed
     {
         $this->connect();
 
@@ -477,8 +517,6 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Returns whether transparent auto-reconnect is enabled.
-     *
-     * @return bool
      */
     public function getAutoReconnect(): bool
     {
@@ -487,20 +525,19 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Return the driver name
-     *
-     * @return string
      */
     public function getDriverName(): string
     {
         $this->connect();
 
-        return $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        /** @phpstan-var string $driverName */
+        $driverName = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+
+        return $driverName;
     }
 
     /**
      * Returns the Profiler instance.
-     *
-     * @return ProfilerInterface
      */
     public function getProfiler(): ProfilerInterface
     {
@@ -510,9 +547,7 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Gets the quote parameters based on the driver
      *
-     * @param string $driver
-     *
-     * @return array
+     * @phpstan-return datamapper_quote_names
      */
     public function getQuoteNames(string $driver = ""): array
     {
@@ -557,8 +592,6 @@ abstract class AbstractConnection implements ConnectionInterface
      * Is a transaction currently active? If the profiler is enabled, the
      * operation will be recorded. If the profiler is enabled, the operation
      * will be recorded.
-     *
-     * @return bool
      */
     public function inTransaction(): bool
     {
@@ -574,8 +607,6 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Is the PDO connection active?
-     *
-     * @return bool
      */
     public function isConnected(): bool
     {
@@ -585,10 +616,6 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Returns the last inserted autoincrement sequence value. If the profiler
      * is enabled, the operation will be recorded.
-     *
-     * @param string $name
-     *
-     * @return string
      */
     public function lastInsertId(?string $name = null): string
     {
@@ -609,24 +636,28 @@ abstract class AbstractConnection implements ConnectionInterface
      * respective placeholders will be replaced in the query string. If the
      * profiler is enabled, the operation will be recorded.
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return \PDOStatement
+     * @phpstan-param datamapper_values $values
      */
     public function perform(
         string $statement,
         array $values = []
     ): PDOStatement {
         $this->connect();
+        $this->fireBefore(
+            Events::BEFORE_PERFORM,
+            [
+                "statement" => $statement,
+                "values"    => $values,
+            ]
+        );
 
         $this->profiler->start(__FUNCTION__);
 
         try {
             $sth = $this->performStatement($statement, $values);
-        } catch (PDOException $exception) {
-            if (!$this->canReconnect($exception)) {
-                throw $exception;
+        } catch (PDOException $ex) {
+            if (!$this->canReconnect($ex)) {
+                throw $ex;
             }
 
             $this->reconnect();
@@ -636,14 +667,21 @@ abstract class AbstractConnection implements ConnectionInterface
 
         $this->profiler->finish($statement, $values);
 
+        $this->fireManagerEvent(
+            Events::AFTER_PERFORM,
+            [
+                "statement" => $statement,
+                "values"    => $values,
+            ],
+            false
+        );
+
         return $sth;
     }
 
     /**
      * Checks whether the underlying connection is still alive by issuing a
      * trivial query. Returns false if there is no handle or the probe fails.
-     *
-     * @return bool
      */
     public function ping(): bool
     {
@@ -663,24 +701,21 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Prepares an SQL statement for execution.
      *
-     * @param string $statement
-     * @param array  $options
-     *
-     * @return \PDOStatement|false
+     * @phpstan-param datamapper_pdo_options $options
      */
     public function prepare(
         string $statement,
         array $options = []
-    ): PDOStatement | bool {
+    ): bool | PDOStatement {
         $this->connect();
 
         $this->profiler->start(__FUNCTION__);
 
         try {
             $sth = $this->pdo->prepare($statement, $options);
-        } catch (PDOException $exception) {
-            if (!$this->canReconnect($exception)) {
-                throw $exception;
+        } catch (PDOException $ex) {
+            if (!$this->canReconnect($ex)) {
+                throw $ex;
             }
 
             $this->reconnect();
@@ -696,33 +731,52 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Queries the database and returns a PDOStatement. If the profiler is
      * enabled, the operation will be recorded.
-     *
-     * @param string $statement
-     * @param mixed  ...$fetch
-     *
-     * @return \PDOStatement|false
      */
-    public function query(string $statement): PDOStatement | bool
+    public function query(string $statement): bool | PDOStatement
     {
         $this->connect();
 
-        $this->profiler->start(__FUNCTION__);
-
         $arguments = func_get_args();
 
+        $this->fireBefore(
+            Events::BEFORE_QUERY,
+            [
+                "statement" => $statement,
+                "arguments" => $arguments,
+            ]
+        );
+
+        $this->profiler->start(__FUNCTION__);
+
         try {
+            /**
+             * PDO::query() returns false only in silent error mode. The
+             * connection runs in exception mode, so a failure throws.
+             *
+             * @phpstan-var PDOStatement $sth
+             */
             $sth = call_user_func_array([$this->pdo, "query"], $arguments);
-        } catch (PDOException $exception) {
-            if (!$this->canReconnect($exception)) {
-                throw $exception;
+        } catch (PDOException $ex) {
+            if (!$this->canReconnect($ex)) {
+                throw $ex;
             }
 
             $this->reconnect();
 
+            /** @phpstan-var PDOStatement $sth */
             $sth = call_user_func_array([$this->pdo, "query"], $arguments);
         }
 
         $this->profiler->finish($sth->queryString);
+
+        $this->fireManagerEvent(
+            Events::AFTER_QUERY,
+            [
+                "statement" => $statement,
+                "arguments" => $arguments,
+            ],
+            false
+        );
 
         return $sth;
     }
@@ -732,12 +786,9 @@ abstract class AbstractConnection implements ConnectionInterface
      * `PDO::quote()` in that it will convert an array into a string of
      * comma-separated quoted values. The default type is `PDO::PARAM_STR`
      *
-     * @param mixed $value
-     * @param int   $type
-     *
-     * @return string The quoted value.
+     * @phpstan-param datamapper_quote_value $value
      */
-    public function quote($value, int $type = PDO::PARAM_STR): string
+    public function quote(mixed $value, int $type = PDO::PARAM_STR): string
     {
         $elements = [];
 
@@ -747,14 +798,22 @@ abstract class AbstractConnection implements ConnectionInterface
         $quotes  = $this->getQuoteNames();
 
         if (!is_array($element)) {
-            $element = (string)$element;
+            $element = str_replace(
+                $quotes["find"],
+                $quotes["replace"],
+                (string)$element
+            );
 
             return $quotes["prefix"] . $element . $quotes["suffix"];
         }
 
         // quote array values, not keys, then combine with commas
         foreach ($value as $key => $element) {
-            $element        = (string)$element;
+            $element        = str_replace(
+                $quotes["find"],
+                $quotes["replace"],
+                (string)$element
+            );
             $elements[$key] = $quotes["prefix"] . $element . $quotes["suffix"];
         }
 
@@ -764,12 +823,11 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Rolls back the current transaction, and restores autocommit mode. If the
      * profiler is enabled, the operation will be recorded.
-     *
-     * @return bool
      */
     public function rollBack(): bool
     {
         $this->connect();
+        $this->fireBefore(Events::BEFORE_ROLLBACK);
 
         $this->profiler->start(__FUNCTION__);
 
@@ -781,18 +839,15 @@ abstract class AbstractConnection implements ConnectionInterface
             $this->transactionLevel--;
         }
 
+        $this->fireManagerEvent(Events::AFTER_ROLLBACK, null, false);
+
         return $result;
     }
 
     /**
      * Set a database connection attribute
-     *
-     * @param int   $attribute
-     * @param mixed $value
-     *
-     * @return bool
      */
-    public function setAttribute(int $attribute, $value): bool
+    public function setAttribute(int $attribute, mixed $value): bool
     {
         $this->connect();
 
@@ -801,10 +856,6 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Enables or disables transparent auto-reconnect on a lost connection.
-     *
-     * @param bool $autoReconnect
-     *
-     * @return static
      */
     public function setAutoReconnect(bool $autoReconnect): static
     {
@@ -815,8 +866,6 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Sets the Profiler instance.
-     *
-     * @param ProfilerInterface $profiler
      */
     public function setProfiler(ProfilerInterface $profiler): static
     {
@@ -828,12 +877,11 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Helper method to get data from PDO based on the method passed
      *
-     * @param string $method
-     * @param array  $arguments
-     * @param string $statement
-     * @param array  $values
+     * @phpstan-param 'fetch'|'fetchAll'         $method
+     * @phpstan-param datamapper_fetch_arguments $arguments
+     * @phpstan-param datamapper_values          $values
      *
-     * @return array
+     * @phpstan-return datamapper_fetch_result
      */
     protected function fetchData(
         string $method,
@@ -862,18 +910,29 @@ abstract class AbstractConnection implements ConnectionInterface
     }
 
     /**
+     * Fires a cancelable "before" event. A listener cancels by stopping the
+     * event and returning false; see Phalcon\DataMapper\Pdo\Events for the
+     * required idiom. The operation does not run when it is canceled.
+     *
+     * @throws OperationCancelled
+     */
+    protected function fireBefore(string $eventName, mixed $data = null): void
+    {
+        if (false === $this->fireManagerEvent($eventName, $data, true)) {
+            throw new OperationCancelled($eventName);
+        }
+    }
+
+    /**
      * Recognizes a lost ("gone away") connection. Detection is driver-agnostic:
      * the driver name is not queried because the underlying connection may be
      * dead by this point. The MySQL error codes and PostgreSQL SQLSTATEs do not
      * overlap, so all known signatures are checked unconditionally.
-     *
-     * @param Throwable $exception
-     *
-     * @return bool
      */
     protected function isConnectionError(Throwable $exception): bool
     {
         if ($exception instanceof PDOException) {
+            /** @phpstan-var datamapper_error_info|null $errorInfo */
             $errorInfo = $exception->errorInfo;
             if (isset($errorInfo[1])) {
                 $driverCode = (int)$errorInfo[1];
@@ -905,15 +964,11 @@ abstract class AbstractConnection implements ConnectionInterface
 
     /**
      * Bind a value using the proper PDO::PARAM_* type.
-     *
-     * @param \PDOStatement $statement
-     * @param mixed         $name
-     * @param mixed         $arguments
      */
     protected function performBind(
         PDOStatement $statement,
-        $name,
-        $arguments
+        mixed $name,
+        mixed $arguments
     ): void {
         $key = $name;
         if (is_int($key)) {
@@ -949,10 +1004,6 @@ abstract class AbstractConnection implements ConnectionInterface
      * Whether a failed statement may be transparently retried after
      * reconnecting. Only when auto-reconnect is on, a handle exists, we are
      * not in a transaction, and the failure is a recognized connection loss.
-     *
-     * @param Throwable $exception
-     *
-     * @return bool
      */
     private function canReconnect(Throwable $exception): bool
     {
@@ -974,13 +1025,16 @@ abstract class AbstractConnection implements ConnectionInterface
     /**
      * Prepares, binds, and executes a statement, returning the PDOStatement.
      *
-     * @param string $statement
-     * @param array  $values
-     *
-     * @return PDOStatement
+     * @phpstan-param datamapper_values $values
      */
     private function performStatement(string $statement, array $values): PDOStatement
     {
+        /**
+         * prepare() returns false only in silent error mode. The connection
+         * runs in exception mode, so a failure throws.
+         *
+         * @phpstan-var PDOStatement $sth
+         */
         $sth = $this->prepare($statement);
         foreach ($values as $name => $value) {
             $this->performBind($sth, $name, $value);
@@ -995,10 +1049,12 @@ abstract class AbstractConnection implements ConnectionInterface
      * Drops the dead handle and rebuilds it. disconnect() first is required
      * because connect() is idempotent.
      *
-     * @return void
+     * @phpstan-assert !null $this->pdo
      */
     private function reconnect(): void
     {
+        $this->fireManagerEvent(Events::CONNECTION_LOST, null, false);
+
         $this->disconnect();
         $this->connect();
     }

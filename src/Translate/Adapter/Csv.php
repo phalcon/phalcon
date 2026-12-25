@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate\Adapter;
 
-use Exception as BaseException;
+use Phalcon\Contracts\Translate\TranslateTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
 use Phalcon\Translate\Exception;
 use Phalcon\Translate\Exceptions\FileOpenError;
@@ -23,26 +24,24 @@ use Phalcon\Translate\InterpolatorFactory;
 use function is_resource;
 
 /**
- * @phpstan-type TOptions array{
- *      content?: string,
- *      delimiter?: string,
- *      enclosure?: string,
- *      escape?: string
- * }
+ * @phpstan-import-type translate_csv_options from TranslateTypes
+ * @phpstan-import-type translate_data from TranslateTypes
+ * @phpstan-import-type translate_placeholders from TranslateTypes
  */
 class Csv extends AbstractAdapter
 {
     use FileTrait;
+    use WeakTypesTrait;
 
     /**
-     * @var array<string, string>
+     * @phpstan-var translate_data
      */
     protected array $translate = [];
 
     /**
      * Csv constructor.
      *
-     * @phpstan-param TOptions            $options
+     * @phpstan-param translate_csv_options $options
      *
      * @throws Exception
      */
@@ -60,15 +59,25 @@ class Csv extends AbstractAdapter
         $enclosure = $options['enclosure'] ?? "\"";
         $escape    = $options['escape'] ?? "\\";
 
-        $this->load($options['content'], 0, $delimiter, $enclosure, $escape);
+        self::weakCallMethod(
+            $this,
+            'load',
+            [$options['content'], 0, $delimiter, $enclosure, $escape]
+        );
     }
 
     /**
      * Check whether is defined a translation key in the internal array
      *
-     * @param string $index
-     *
-     * @return bool
+     * @deprecated
+     */
+    public function exists(string $index): bool
+    {
+        return $this->has($index);
+    }
+
+    /**
+     * Check whether is defined a translation key in the internal array
      */
     public function has(string $index): bool
     {
@@ -78,10 +87,7 @@ class Csv extends AbstractAdapter
     /**
      * Returns the translation related to the given key
      *
-     * @phpstan-param array<string, string> $placeholders
-     *
-     * @return string
-     * @throws BaseException
+     * @phpstan-param translate_placeholders $placeholders
      */
     public function query(string $translateKey, array $placeholders = []): string
     {
@@ -93,7 +99,7 @@ class Csv extends AbstractAdapter
     /**
      * Returns the internal array
      *
-     * @return array<string, string>
+     * @phpstan-return translate_data
      */
     public function toArray(): array
     {
@@ -106,19 +112,14 @@ class Csv extends AbstractAdapter
      * Lines whose first column begins with a `#` are treated as comments
      * and skipped.
      *
-     * @param string $file
-     * @param int    $length
-     * @param string $separator
-     * @param string $enclosure
-     * @param string $escape
+     * @phpstan-param int<0, max> $length
      *
-     * @return void
      * @throws FileOpenError
      */
     private function load(
         string $file,
         int $length,
-        string $separator,
+        string $delimiter,
         string $enclosure,
         string $escape
     ): void {
@@ -130,13 +131,17 @@ class Csv extends AbstractAdapter
 
         while (true) {
             /** @var array<array-key, string>|false $data */
-            $data = $this->phpFgetCsv($pointer, $length, $separator, $enclosure, $escape);
+            $data = $this->phpFgetCsv($pointer, $length, $delimiter, $enclosure, $escape);
 
             if (false === $data) {
                 break;
             }
 
-            if (str_starts_with($data[0], '#') || !isset($data[1])) {
+            /**
+             * fgetcsv() returns [null] for a blank line, thus check the
+             * second column first
+             */
+            if (!isset($data[1]) || str_starts_with($data[0], '#')) {
                 continue;
             }
 

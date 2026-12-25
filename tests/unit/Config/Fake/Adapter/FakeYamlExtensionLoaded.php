@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -19,10 +19,6 @@ class FakeYamlExtensionLoaded extends Yaml
 {
     /**
      * Find out whether an extension is loaded
-     *
-     * @param string $name
-     *
-     * @return bool
      *
      * @link https://php.net/manual/en/function.extension-loaded.php
      */

@@ -1,0 +1,21 @@
+# Rebuilds the roster in README.md every day from the phalcon/assets roster.
+# The reusable workflow of phalcon/assets does the work. When the roster
+# changed, it opens a pull request "Updating the backers roster" to v6.0.x.
+# phalcon/assets publishes its roster after 04:17 UTC, so this job runs one
+# hour later.
+name: Update backers
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+
+  workflow_dispatch:
+
+permissions: { }
+
+jobs:
+  backers:
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: phalcon/assets/.github/workflows/backers.yml@06b1d996d832203463712ea921d79a687e5102e8 # master

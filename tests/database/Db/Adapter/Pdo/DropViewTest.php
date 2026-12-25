@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -22,6 +22,7 @@ final class DropViewTest extends AbstractDatabaseTestCase
     use DiTrait;
 
     private const SRC  = 'co_scratch_dropview_src';
+
     private const VIEW = 'co_scratch_dropview';
 
     public function setUp(): void

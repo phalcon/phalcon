@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -32,29 +32,51 @@ declare(strict_types=1);
 
 namespace Phalcon\Contracts\Container\Service;
 
+use Phalcon\Contracts\Container\ContainerTypes;
 use Phalcon\Contracts\Container\Ioc\IocContainer;
 
+/**
+ * @phpstan-import-type container_extenders from ContainerTypes
+ */
 interface Definition
 {
     public function addExtender(callable $extender): static;
+
     public function buildService(IocContainer $ioc): object;
+
     public function getClass(): string;
+
+    /**
+     * @phpstan-return container_extenders
+     */
     public function getExtenders(): array;
+
     public function getFactory(): callable;
+
     public function getLifetime(): string;
+
     public function getServiceName(): string;
+
     public function hasClass(): bool;
+
     public function hasExtenders(): bool;
+
     public function hasFactory(): bool;
+
     public function setClass(string $className): static;
 
     /**
-     * @param array<array-key, callable> $extenders
+     * @phpstan-param container_extenders $extenders
      */
     public function setExtenders(array $extenders): static;
+
     public function setFactory(callable $factory): static;
+
     public function setLifetime(string $lifetime): static;
+
     public function unsetClass(): static;
+
     public function unsetExtenders(): static;
+
     public function unsetFactory(): static;
 }

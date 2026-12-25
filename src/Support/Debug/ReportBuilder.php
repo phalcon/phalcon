@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Debug;
 
+use Phalcon\Contracts\Support\SupportTypes;
 use Phalcon\Support\Debug\Report\BacktraceItem;
 use Phalcon\Support\Debug\Report\ExceptionReport;
+use Phalcon\Support\Version;
 use Phalcon\Traits\Php\InfoTrait;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
 use ReflectionClass;
@@ -27,6 +29,8 @@ use function explode;
 use function file;
 use function get_class;
 use function get_included_files;
+use function is_file;
+use function is_readable;
 use function mb_strtolower;
 use function memory_get_peak_usage;
 use function memory_get_usage;
@@ -37,6 +41,12 @@ use function str_starts_with;
  * Collects the runtime data for an exception (backtrace, superglobals, included
  * files, memory, variables) into an ExceptionReport. Holds no presentation
  * logic.
+ *
+ * @phpstan-import-type support_debug_blacklist from SupportTypes
+ * @phpstan-import-type support_debug_fragment from SupportTypes
+ * @phpstan-import-type support_debug_superglobal from SupportTypes
+ * @phpstan-import-type support_debug_trace from SupportTypes
+ * @phpstan-import-type support_debug_variables from SupportTypes
  */
 class ReportBuilder
 {
@@ -44,15 +54,16 @@ class ReportBuilder
     use InfoTrait;
 
     /**
-     * @param Throwable $exception
-     * @param array     $blacklist
-     * @param bool      $showBackTrace
-     * @param bool      $showFiles
-     * @param bool      $showFileFragment
-     * @param string    $uri
-     * @param array     $data
+     * The lines of each file that the current report read
      *
-     * @return ExceptionReport
+     * @var array<string, array<int, string>>
+     */
+    private array $fileLines = [];
+
+    /**
+     * @phpstan-param support_debug_blacklist $blacklist
+     * @phpstan-param support_debug_variables $data
+     *
      * @throws ReflectionException
      */
     public function build(
@@ -64,6 +75,8 @@ class ReportBuilder
         string $uri,
         array $data
     ): ExceptionReport {
+        $this->fileLines = [];
+
         $report = new ExceptionReport(
             get_class($exception),
             $exception->getMessage(),
@@ -72,6 +85,20 @@ class ReportBuilder
             $showBackTrace,
             $uri
         );
+
+        $previousExceptions = [];
+        $previous           = $exception->getPrevious();
+        while (null !== $previous) {
+            $previousExceptions[] = [
+                'className' => get_class($previous),
+                'message'   => $previous->getMessage(),
+                'file'      => $previous->getFile(),
+                'line'      => $previous->getLine(),
+            ];
+            $previous = $previous->getPrevious();
+        }
+
+        $report->setPreviousExceptions($previousExceptions);
 
         if (true !== $showBackTrace) {
             return $report;
@@ -82,10 +109,15 @@ class ReportBuilder
             $items[] = $this->buildItem($trace, $showFiles, $showFileFragment);
         }
 
+        /** @var array<string, int> $requestBlacklist */
+        $requestBlacklist = $this->getArrVal($blacklist, 'request', []);
+        /** @var array<string, int> $serverBlacklist */
+        $serverBlacklist = $this->getArrVal($blacklist, 'server', []);
+
         $report
             ->setBacktrace($items)
-            ->setRequest($this->filter($_REQUEST, $this->getArrVal($blacklist, 'request', [])))
-            ->setServer($this->filter($_SERVER, $this->getArrVal($blacklist, 'server', [])))
+            ->setRequest($this->filter($_REQUEST, $requestBlacklist))
+            ->setServer($this->filter($_SERVER, $serverBlacklist))
             ->setIncludedFiles(get_included_files())
             ->setMemoryUsage(memory_get_usage(true))
             ->setPeakMemoryUsage(memory_get_peak_usage(true))
@@ -95,19 +127,11 @@ class ReportBuilder
     }
 
     /**
-     * @param string $file
-     * @param int    $line
-     * @param bool   $showFileFragment
-     *
-     * @return array
+     * @phpstan-return support_debug_fragment
      */
     private function buildFragment(string $file, int $line, bool $showFileFragment): array
     {
-        $lines = file($file);
-        if (false === $lines) {
-            $lines = [];
-        }
-
+        $lines       = $this->readLines($file);
         $numberLines = count($lines);
 
         if (true === $showFileFragment) {
@@ -115,15 +139,12 @@ class ReportBuilder
             $firstLine  = ($beforeLine < 1) ? 1 : $beforeLine;
             $afterLine  = $line + 5;
             $lastLine   = ($afterLine > $numberLines) ? $numberLines : $afterLine;
-            $mode       = 'fragment';
         } else {
             $firstLine = 1;
             $lastLine  = $numberLines;
-            $mode      = 'full';
         }
 
         return [
-            'mode'      => $mode,
             'firstLine' => $firstLine,
             'line'      => $line,
             'lastLine'  => $lastLine,
@@ -132,11 +153,10 @@ class ReportBuilder
     }
 
     /**
-     * @param array $trace
-     * @param bool  $showFiles
-     * @param bool  $showFileFragment
+     * @phpstan-param support_debug_trace $trace
      *
-     * @return BacktraceItem
+     * @param array<array-key, mixed> $trace
+     *
      * @throws ReflectionException
      */
     private function buildItem(array $trace, bool $showFiles, bool $showFileFragment): BacktraceItem
@@ -163,7 +183,7 @@ class ReportBuilder
         $file     = null;
         $line     = null;
         $fragment = null;
-        if (isset($trace['file'])) {
+        if (isset($trace['file'], $trace['line'])) {
             $file = $trace['file'];
             $line = $trace['line'];
 
@@ -187,16 +207,19 @@ class ReportBuilder
     }
 
     /**
-     * @param array $source
-     * @param array $blacklist
-     *
-     * @return array
+     * @phpstan-param  support_debug_superglobal $source
+     * @phpstan-param  array<string, int>        $blacklist
+     * @phpstan-return support_debug_superglobal
      */
     private function filter(array $source, array $blacklist): array
     {
         $result = [];
         foreach ($source as $key => $value) {
             if (!isset($blacklist[mb_strtolower((string) $key)])) {
+                if (is_array($value)) {
+                    $value = $this->filter($value, $blacklist);
+                }
+
                 $result[$key] = $value;
             }
         }
@@ -205,17 +228,40 @@ class ReportBuilder
     }
 
     /**
-     * @param string $className
+     * Reads each file one time for each report. It reads the file only if it
+     * exists and is readable. This prevents a warning for eval()'d code.
      *
-     * @return string|null
+     * @return array<int, string>
+     */
+    private function readLines(string $file): array
+    {
+        if (!isset($this->fileLines[$file])) {
+            $lines = false;
+            if (is_file($file) && is_readable($file)) {
+                $lines = file($file);
+            }
+
+            $this->fileLines[$file] = (false === $lines) ? [] : $lines;
+        }
+
+        return $this->fileLines[$file];
+    }
+
+    /**
+     * @phpstan-param class-string $className
+     *
      * @throws ReflectionException
      */
     private function resolveClassLink(string $className): string | null
     {
-        if (str_starts_with($className, 'Phalcon')) {
-            $parts = explode('\\', $className);
+        if (str_starts_with($className, 'Phalcon\\')) {
+            $parts   = explode('\\', $className);
+            $version = new Version();
 
-            return 'https://docs.phalcon.io/6.0/en/api/' . $parts[0] . '_' . $parts[1];
+            return 'https://docs.phalcon.io/'
+                . $version->getPart(Version::VERSION_MAJOR) . '.'
+                . $version->getPart(Version::VERSION_MEDIUM)
+                . '/api/' . mb_strtolower($parts[0] . '_' . $parts[1]) . '/';
         }
 
         $reflection = new ReflectionClass($className);
@@ -229,9 +275,6 @@ class ReportBuilder
     }
 
     /**
-     * @param string $functionName
-     *
-     * @return string|null
      * @throws ReflectionException
      */
     private function resolveFunctionLink(string $functionName): string | null

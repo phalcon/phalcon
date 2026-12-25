@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,10 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Http\Response;
 
+use Phalcon\Contracts\Http\HttpTypes;
 use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Di\DiInterface;
+use Phalcon\Http\Cookie;
 use Phalcon\Http\Cookie\CookieInterface;
-use Phalcon\Http\Cookie\Exception;
+use Phalcon\Http\Response as HttpResponse;
 use Phalcon\Http\Response\Exceptions\ResponseServiceUnavailable;
 use Phalcon\Http\Traits\EncryptionAwareTrait;
 
@@ -27,8 +29,8 @@ use function headers_sent;
  *
  * A cookies bag is automatically registered as part of the 'response' service
  * in the DI. By default, cookies are automatically encrypted before being sent
- * to the client and are decrypted when retrieved from the user. To set sign
- * key used to generate a message authentication code use
+ * to the client and are decrypted when retrieved from the user. To set sign key
+ * used to generate a message authentication code use
  * `Phalcon\Http\Response\Cookies::setSignKey()`.
  *
  * ```php
@@ -70,27 +72,25 @@ use function headers_sent;
  *     }
  * );
  * ```
+ *
+ * @phpstan-import-type http_cookie_bag from HttpTypes
+ * @phpstan-import-type http_cookie_options from HttpTypes
  */
 class Cookies extends AbstractInjectionAware implements CookiesInterface
 {
     use EncryptionAwareTrait;
 
     /**
-     * @var array
+     * @phpstan-var http_cookie_bag
      */
-    protected array $cookies = [];
-    /**
-     * @var bool
-     */
+    protected array $cookies     = [];
+
     protected bool $isRegistered = false;
-    /**
-     * @var bool
-     */
-    protected bool $isSent = false;
+
+    protected bool $isSent       = false;
+
     /**
      * The cookie's sign key.
-     *
-     * @var string|null
      */
     protected string | null $signKey = null;
 
@@ -109,18 +109,32 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
     /**
      * Deletes a cookie by its name
      * This method does not remove cookies from the _COOKIE super-global
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function delete(string $name): bool
     {
-        if (!isset($this->cookies[$name])) {
-            return false;
+        /**
+         * Check the internal bag. Cookies that arrived with the request are
+         * not in it, so fall back to the _COOKIE superglobal.
+         */
+        $cookie = $this->cookies[$name] ?? null;
+
+        if (null === $cookie) {
+            if (true !== isset($_COOKIE[$name])) {
+                return false;
+            }
+
+            $cookie = new Cookie($name);
+
+            /**
+             * Pass the DI to the created cookie when one is available, so that
+             * the cookie definition stored in the session can be cleared. A
+             * container is not required to delete a cookie.
+             */
+            if ($this->container !== null) {
+                $cookie->setDI($this->container);
+            }
         }
 
-        $cookie = $this->cookies[$name];
         $cookie->delete();
 
         return true;
@@ -128,11 +142,6 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
 
     /**
      * Gets a cookie from the bag
-     *
-     * @param string $name
-     *
-     * @return CookieInterface
-     * @throws Exception
      */
     public function get(string $name): CookieInterface
     {
@@ -150,13 +159,13 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
          */
         $container = $this->checkGetContainer();
 
-        /** @var CookieInterface $cookie */
+        /** @var Cookie $cookie */
         $cookie = $container->get("Phalcon\\Http\\Cookie", [$name]);
 
         /**
          * Pass the DI to created cookies
          */
-        $cookie->setDi($container);
+        $cookie->setDI($container);
 
         /**
          * Enable encryption in the cookie
@@ -172,7 +181,7 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
     /**
      * Gets all cookies from the bag
      *
-     * @return array
+     * @phpstan-return http_cookie_bag
      */
     public function getCookies(): array
     {
@@ -182,10 +191,6 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
     /**
      * Check if a cookie is defined in the bag or exists in the _COOKIE
      * super-global
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function has(string $name): bool
     {
@@ -194,8 +199,6 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
 
     /**
      * Returns if the headers have already been sent
-     *
-     * @return bool
      */
     public function isSent(): bool
     {
@@ -204,8 +207,6 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
 
     /**
      * Reset set cookies
-     *
-     * @return CookiesInterface
      */
     public function reset(): CookiesInterface
     {
@@ -254,6 +255,8 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
      *     (int) $tomorrow->format('U'),
      * );
      * ```
+     *
+     * @phpstan-param http_cookie_options $options
      */
     public function set(
         string $name,
@@ -271,8 +274,11 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
         $encryption = $this->useEncryption;
 
         if (!isset($this->cookies[$name])) {
-            /** @var CookieInterface $cookie */
-            $cookie = $this->container->get(
+            /** @var DiInterface $container */
+            $container = $this->container;
+
+            /** @var Cookie $cookie */
+            $cookie = $container->get(
                 "Phalcon\\Http\\Cookie",
                 [$name, $value, $expire, $path, $secure, $domain, $httpOnly, $options]
             );
@@ -280,7 +286,7 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
             /**
              * Pass the DI to created cookies
              */
-            $cookie->setDi($this->container);
+            $cookie->setDI($container);
 
             /**
              * Enable encryption in the cookie
@@ -292,7 +298,7 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
 
             $this->cookies[$name] = $cookie;
         } else {
-            /** @var CookieInterface $cookie */
+            /** @var Cookie $cookie */
             $cookie = $this->cookies[$name];
             /**
              * Override any settings in the cookie
@@ -312,7 +318,9 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
          */
         if (true !== $this->isRegistered) {
             $container = $this->checkGetContainer();
-            $response  = $container->getShared('response');
+
+            /** @var HttpResponse $response */
+            $response = $container->getShared('response');
 
             /**
              * Pass the cookies bag to the response so it can send the headers
@@ -329,14 +337,11 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
     /**
      * Sets the cookie's sign key.
      *
-     * The `$signKey' MUST be at least 32 characters long
+     * The `$signKey` MUST be at least 32 characters long
      * and generated using a cryptographically secure pseudo random generator.
      *
      * Use NULL to disable cookie signing.
      *
-     * @param string|null $signKey
-     *
-     * @return CookiesInterface
      * @see \Phalcon\Encryption\Security\Random
      */
     public function setSignKey(string | null $signKey = null): CookiesInterface
@@ -348,10 +353,6 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
 
     /**
      * Set if cookies in the bag must be automatically encrypted/decrypted
-     *
-     * @param bool $useEncryption
-     *
-     * @return CookiesInterface
      */
     public function useEncryption(bool $useEncryption): CookiesInterface
     {
@@ -360,12 +361,7 @@ class Cookies extends AbstractInjectionAware implements CookiesInterface
         return $this;
     }
 
-    /**
-     * @return DiInterface
-     *
-     * @throws ResponseServiceUnavailable
-     */
-    protected function checkGetContainer(): DiInterface
+    private function checkGetContainer(): DiInterface
     {
         $container = $this->container;
 

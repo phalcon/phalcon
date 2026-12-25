@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
@@ -18,51 +18,62 @@ declare(strict_types=1);
 
 namespace Phalcon\DataMapper\Pdo;
 
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
+use Phalcon\Contracts\Events\EventsAware;
 use Phalcon\DataMapper\Pdo\Connection\ConnectionInterface;
 use Phalcon\DataMapper\Pdo\Exception\ConnectionNotFound;
+use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_rand;
 use function call_user_func;
 
 /**
  * Manages Connection instances for default, read, and write connections.
+ *
+ * The locator gives its events manager to each connection that it returns,
+ * so connections that are built on demand also fire the DataMapper events.
+ *
+ * @phpstan-import-type datamapper_connection_factories from DataMapperTypes
+ * @phpstan-import-type datamapper_connection_factory from DataMapperTypes
+ * @phpstan-import-type datamapper_connection_instances from DataMapperTypes
  */
-class ConnectionLocator implements ConnectionLocatorInterface
+class ConnectionLocator implements ConnectionLocatorInterface, EventsAware
 {
+    use EventsAwareTrait;
+    use WeakTypesTrait;
+
     /**
      * A default Connection connection factory/instance.
-     *
-     * @var ConnectionInterface
      */
     protected ConnectionInterface $master;
 
     /**
      * A registry of Connection "read" factories/instances.
      *
-     * @var array
+     * @phpstan-var datamapper_connection_factories
      */
     protected array $read = [];
 
     /**
      * A registry of Connection "write" factories/instances.
      *
-     * @var array
+     * @phpstan-var datamapper_connection_factories
      */
     protected array $write = [];
 
     /**
      * A collection of resolved instances
      *
-     * @var array
+     * @phpstan-var datamapper_connection_instances
      */
     private array $instances = [];
 
     /**
      * Constructor.
      *
-     * @param ConnectionInterface $master
-     * @param array               $read
-     * @param array               $write
+     * @phpstan-param datamapper_connection_factories $read
+     * @phpstan-param datamapper_connection_factories $write
      */
     public function __construct(
         ConnectionInterface $master,
@@ -72,35 +83,29 @@ class ConnectionLocator implements ConnectionLocatorInterface
         $this->setMaster($master);
 
         foreach ($read as $name => $callableObject) {
-            $this->setRead($name, $callableObject);
+            self::weakCallMethod($this, 'setRead', [$name, $callableObject]);
         }
 
         foreach ($write as $name => $callableObject) {
-            $this->setWrite($name, $callableObject);
+            self::weakCallMethod($this, 'setWrite', [$name, $callableObject]);
         }
     }
 
     /**
      * Returns the default connection object.
-     *
-     * @return ConnectionInterface
      */
     public function getMaster(): ConnectionInterface
     {
-        return $this->master;
+        return $this->applyEventsManager($this->master);
     }
 
     /**
      * Returns a read connection by name; if no name is given, picks a
      * random connection; if no read connections are present, returns the
-     * default connection.
-     *
-     * @param string $name
-     *
-     * @return ConnectionInterface
-     * @throws ConnectionNotFound
+     * default connection. A factory that cannot be called gives a warning
+     * and null, the same as cphalcon.
      */
-    public function getRead(string $name = ""): ConnectionInterface
+    public function getRead(string $name = ""): ConnectionInterface | null
     {
         return $this->getConnection("read", $name);
     }
@@ -108,24 +113,16 @@ class ConnectionLocator implements ConnectionLocatorInterface
     /**
      * Returns a write connection by name; if no name is given, picks a
      * random connection; if no write connections are present, returns the
-     * default connection.
-     *
-     * @param string $name
-     *
-     * @return ConnectionInterface
-     * @throws ConnectionNotFound
+     * default connection. A factory that cannot be called gives a warning
+     * and null, the same as cphalcon.
      */
-    public function getWrite(string $name = ""): ConnectionInterface
+    public function getWrite(string $name = ""): ConnectionInterface | null
     {
         return $this->getConnection("write", $name);
     }
 
     /**
      * Sets the default connection factory.
-     *
-     * @param ConnectionInterface $callable
-     *
-     * @return static
      */
     public function setMaster(ConnectionInterface $callableObject): static
     {
@@ -137,14 +134,11 @@ class ConnectionLocator implements ConnectionLocatorInterface
     /**
      * Sets a read connection factory by name.
      *
-     * @param string   $name
-     * @param callable $callable
-     *
-     * @return static
+     * @phpstan-param datamapper_connection_factory $callableObject
      */
     public function setRead(
         string $name,
-        callable $callableObject
+        mixed $callableObject
     ): static {
         $this->read[$name] = $callableObject;
 
@@ -154,14 +148,11 @@ class ConnectionLocator implements ConnectionLocatorInterface
     /**
      * Sets a write connection factory by name.
      *
-     * @param string   $name
-     * @param callable $callable
-     *
-     * @return static
+     * @phpstan-param datamapper_connection_factory $callableObject
      */
     public function setWrite(
         string $name,
-        callable $callableObject
+        mixed $callableObject
     ): static {
         $this->write[$name] = $callableObject;
 
@@ -171,16 +162,12 @@ class ConnectionLocator implements ConnectionLocatorInterface
     /**
      * Returns a connection by name.
      *
-     * @param string $type
-     * @param string $name
-     *
-     * @return ConnectionInterface
-     * @throws ConnectionNotFound
+     * @phpstan-param 'read'|'write' $type
      */
     protected function getConnection(
         string $type,
         string $name = ""
-    ): ConnectionInterface {
+    ): ConnectionInterface | null {
         $collection = $this->{$type};
         $requested  = $name;
         $instances  = $this->instances;
@@ -220,6 +207,24 @@ class ConnectionLocator implements ConnectionLocatorInterface
             $this->instances          = $instances;
         }
 
-        return $instances[$instanceName];
+        return $this->applyEventsManager($instances[$instanceName]);
+    }
+
+    /**
+     * Gives the locator's events manager to a connection. Does nothing when
+     * the locator has no manager, or when the connection does not accept
+     * one. It is safe to call this more than once on the same connection.
+     */
+    private function applyEventsManager(
+        ConnectionInterface $connection
+    ): ConnectionInterface {
+        if (
+            null !== $this->eventsManager &&
+            $connection instanceof EventsAware
+        ) {
+            $connection->setEventsManager($this->eventsManager);
+        }
+
+        return $connection;
     }
 }

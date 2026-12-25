@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -28,10 +28,6 @@ class FakeCryptFunctionExistsTwice extends Crypt
 
     /**
      * Return true if the given function has been defined
-     *
-     * @param string $function
-     *
-     * @return bool
      *
      * @link https://php.net/manual/en/function.function-exists.php
      */

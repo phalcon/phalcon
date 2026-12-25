@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Unit\Filter\Validation\Validator\Identical;
 
 use Phalcon\Filter\Validation;
-use Phalcon\Filter\Validation\Exception;
 use Phalcon\Filter\Validation\Validator\Identical;
 use Phalcon\Messages\Message;
 use Phalcon\Messages\Messages;
@@ -65,6 +64,22 @@ final class ValidateTest extends AbstractUnitTestCase
             0,
             $messages->count()
         );
+    }
+
+    /**
+     * @issue  https://github.com/phalcon/cphalcon/issues/17849
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-22
+     */
+    public function testFilterValidationValidatorIdenticalEmptyAccepted(): void
+    {
+        foreach ([null, false, ''] as $accepted) {
+            $validation = new Validation();
+            $validation->add('name', new Identical(['accepted' => $accepted]));
+
+            $messages = $validation->validate(['name' => '']);
+            $this->assertCount(1, $messages);
+        }
     }
 
     /**
@@ -408,5 +423,29 @@ final class ValidateTest extends AbstractUnitTestCase
         // without an "accepted" or "value" option the field can never match
         $emptyOptions = new Identical();
         $this->assertFalse($emptyOptions->validate($validation, 'terms'));
+    }
+
+    /**
+     * @issue  https://github.com/phalcon/cphalcon/issues/17849
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-22
+     */
+    public function testFilterValidationValidatorIdenticalZeroAccepted(): void
+    {
+        foreach (['accepted', 'value'] as $option) {
+            foreach (['0', 0, ['name' => 0]] as $accepted) {
+                $validation = new Validation();
+                $validation->add('name', new Identical([$option => $accepted]));
+
+                $messages = $validation->validate(['name' => '0']);
+                $this->assertCount(0, $messages);
+
+                $messages = $validation->validate(['name' => 'Peter']);
+                $this->assertCount(1, $messages);
+
+                $messages = $validation->validate([]);
+                $this->assertCount(1, $messages);
+            }
+        }
     }
 }

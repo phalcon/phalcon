@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by phalcon-api and AuraPHP
@@ -34,36 +34,26 @@ interface Readable
 {
     /**
      * Gets the potential exception thrown in the domain layer
-     *
-     * @return Throwable|null
      */
     public function getException(): ?Throwable;
 
     /**
      * Gets arbitrary extra values produced by the domain layer.
-     *
-     * @return mixed
      */
     public function getExtras(): mixed;
 
     /**
      * Gets the input received by the domain layer.
-     *
-     * @return mixed
      */
     public function getInput(): mixed;
 
     /**
      * Gets the messages produced by the domain layer.
-     *
-     * @return mixed
      */
     public function getMessages(): mixed;
 
     /**
      * Gets the output produced from the domain layer.
-     *
-     * @return mixed
      */
     public function getOutput(): mixed;
 
@@ -71,8 +61,6 @@ interface Readable
      * Gets the status of this payload.
      *
      * Status values are drawn from the `Status` vocabulary.
-     *
-     * @return mixed
      *
      * @see \Phalcon\Domain\Payload\Status
      */

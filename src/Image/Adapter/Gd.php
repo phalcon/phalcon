@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Image\Adapter;
 
 use GdImage;
+use Phalcon\Contracts\Image\ImageTypes;
 use Phalcon\Image\Enum;
 use Phalcon\Image\Exception;
 use Phalcon\Image\Exceptions\ExtensionNotLoaded;
@@ -21,11 +22,11 @@ use Phalcon\Image\Exceptions\ImageLoadFailed;
 use Phalcon\Image\Exceptions\TextRenderingFailed;
 use Phalcon\Image\Exceptions\UnsupportedImageType;
 use Phalcon\Image\Exceptions\VersionMismatch;
+use Phalcon\Traits\Php\FileTrait;
+use Phalcon\Traits\Php\InfoTrait;
 
 use function abs;
 use function defined;
-use function file_exists;
-use function function_exists;
 use function gd_info;
 use function getimagesize;
 use function image_type_to_extension;
@@ -110,9 +111,17 @@ use const PATHINFO_EXTENSION;
  * the Imagick adapter: blur() applies repeated 3x3 Gaussian convolutions
  * (the radius is the number of passes), while sharpen and reflection use GD's
  * own scales. Switching the factory backend can change the rendered output.
+ *
+ * @extends AbstractAdapter<GdImage>
+ *
+ * @phpstan-import-type image_crop_rectangle from ImageTypes
+ * @phpstan-import-type image_text_bounds from ImageTypes
  */
 class Gd extends AbstractAdapter
 {
+    use FileTrait;
+    use InfoTrait;
+
     /**
      * Loads an image from a file, or creates a blank canvas.
      *
@@ -122,27 +131,31 @@ class Gd extends AbstractAdapter
      * than the named file. Prefer Gd::create() for the canvas case; this dual
      * mode is slated for removal in the next major version.
      *
-     * @param string   $file
-     * @param int|null $width
-     * @param int|null $height
-     *
      * @throws Exception
      */
     public function __construct(
         string $file,
         int | null $width = null,
-        int | null $height = null
+        int | null $height = null,
+        int $maxPixels = 0
     ) {
         $this->check();
 
-        $this->file = $file;
-        $this->type = 0;
+        $this->file      = $file;
+        $this->type      = 0;
+        $this->maxPixels = $maxPixels > 0 ? $maxPixels : self::DEFAULT_MAX_PIXELS;
 
-        if (true === file_exists($this->file)) {
-            $this->realpath = realpath($this->file);
+        if (true === $this->phpFileExists($this->file)) {
+            $this->realpath = (string)realpath($this->file);
             $imageInfo      = getimagesize($this->file);
 
             if (false !== $imageInfo) {
+                /**
+                 * Reject an oversized image from its header dimensions before
+                 * imagecreatefrom*() allocates the pixel buffer (CWE-409).
+                 */
+                $this->assertPixelLimit((int)$imageInfo[0], (int)$imageInfo[1]);
+
                 $this->width  = $imageInfo[0];
                 $this->height = $imageInfo[1];
                 $this->type   = $imageInfo[2];
@@ -153,33 +166,36 @@ class Gd extends AbstractAdapter
 
             switch ($this->type) {
                 case IMAGETYPE_GIF:
-                    $this->image = imagecreatefromgif($this->file);
+                    $image = imagecreatefromgif($this->file);
                     break;
 
                 case IMAGETYPE_JPEG:
                 case IMAGETYPE_JPEG2000:
-                    $this->image = imagecreatefromjpeg($this->file);
+                    $image = imagecreatefromjpeg($this->file);
                     break;
 
                 case IMAGETYPE_PNG:
-                    $this->image = imagecreatefrompng($this->file);
+                    $image = imagecreatefrompng($this->file);
                     break;
 
                 case IMAGETYPE_WEBP:
-                    $this->image = imagecreatefromwebp($this->file);
+                    $image = imagecreatefromwebp($this->file);
                     break;
 
                 case IMAGETYPE_WBMP:
-                    $this->image = imagecreatefromwbmp($this->file);
+                    $image = imagecreatefromwbmp($this->file);
                     break;
 
                 case IMAGETYPE_XBM:
-                    $this->image = imagecreatefromxbm($this->file);
+                    $image = imagecreatefromxbm($this->file);
                     break;
 
                 default:
                     throw new UnsupportedImageType($this->mime);
             }
+
+            /** @var GdImage $image */
+            $this->image = $image;
 
             imagesavealpha($this->image, true);
         } else {
@@ -187,7 +203,14 @@ class Gd extends AbstractAdapter
                 throw new ImageLoadFailed($this->file);
             }
 
-            $this->image = imagecreatetruecolor($width, $height);
+            /**
+             * @var positive-int $height
+             * @var positive-int $width
+             */
+            $image = imagecreatetruecolor($width, $height);
+
+            /** @var GdImage $image */
+            $this->image = $image;
 
             imagealphablending($this->image, true);
             imagesavealpha($this->image, true);
@@ -212,10 +235,7 @@ class Gd extends AbstractAdapter
      * Creates a blank true-color canvas of the given dimensions, without the
      * load-or-create ambiguity of the constructor.
      *
-     * @param int $width
-     * @param int $height
-     *
-     * @return AbstractAdapter
+     * @phpstan-return AbstractAdapter<GdImage>
      * @throws Exception
      */
     public static function create(int $width, int $height): AbstractAdapter
@@ -224,16 +244,15 @@ class Gd extends AbstractAdapter
     }
 
     /**
-     * @return string
      * @throws Exception
      */
     public function getVersion(): string
     {
-        if (true !== function_exists("gd_info")) {
+        if (true !== $this->phpFunctionExists("gd_info")) {
             throw new ExtensionNotLoaded("GD");
         }
 
-        $version = null;
+        $version = "";
 
         if (defined("GD_VERSION")) {
             $version = GD_VERSION;
@@ -241,10 +260,13 @@ class Gd extends AbstractAdapter
             $info    = gd_info();
             $matches = null;
 
+            /** @var string $reported */
+            $reported = $info["GD Version"];
+
             if (
                 preg_match(
                     "/\\d+\\.\\d+(?:\\.\\d+)?/",
-                    $info["GD Version"],
+                    $reported,
                     $matches
                 )
             ) {
@@ -255,21 +277,16 @@ class Gd extends AbstractAdapter
         return $version;
     }
 
-    /**
-     * @param int $red
-     * @param int $green
-     * @param int $blue
-     * @param int $opacity
-     *
-     * @return void
-     */
     protected function processBackground(
         int $red,
         int $green,
         int $blue,
         int $opacity
     ): void {
-        $opacity    = (int)round(abs(($opacity * 127 / 100) - 127));
+        /** @var int<0, 127> $opacity */
+        $opacity = (int)round(abs(($opacity * 127 / 100) - 127));
+
+        /** @var GdImage $image */
         $image      = $this->image;
         $background = $this->processCreate($this->width, $this->height);
 
@@ -298,51 +315,44 @@ class Gd extends AbstractAdapter
         }
     }
 
-    /**
-     * @param int $radius
-     *
-     * @return void
-     */
     protected function processBlur(int $radius): void
     {
+        /** @var GdImage $image */
+        $image = $this->image;
+
         $counter = 0;
         while ($counter < $radius) {
-            imagefilter($this->image, IMG_FILTER_GAUSSIAN_BLUR);
+            imagefilter($image, IMG_FILTER_GAUSSIAN_BLUR);
 
             $counter++;
         }
     }
 
     /**
-     * @param int $width
-     * @param int $height
-     *
-     * @return false|GdImage|resource
+     * @phpstan-return GdImage
      */
     protected function processCreate(int $width, int $height)
     {
+        /**
+         * @var positive-int $height
+         * @var positive-int $width
+         */
         $image = imagecreatetruecolor($width, $height);
 
+        /** @var GdImage $image */
         imagealphablending($image, false);
         imagesavealpha($image, true);
 
         return $image;
     }
 
-    /**
-     * @param int $width
-     * @param int $height
-     * @param int $offsetX
-     * @param int $offsetY
-     *
-     * @return void
-     */
     protected function processCrop(
         int $width,
         int $height,
         int $offsetX,
         int $offsetY
     ): void {
+        /** @var image_crop_rectangle $rect */
         $rect = [
             "x"      => $offsetX,
             "y"      => $offsetY,
@@ -350,38 +360,42 @@ class Gd extends AbstractAdapter
             "height" => $height,
         ];
 
-        $image = imagecrop($this->image, $rect);
+        /** @var GdImage $current */
+        $current = $this->image;
+
+        /** @var GdImage $image */
+        $image = imagecrop($current, $rect);
 
         $this->image  = $image;
         $this->width  = imagesx($image);
         $this->height = imagesy($image);
     }
 
-    /**
-     * @param int $direction
-     *
-     * @return void
-     */
     protected function processFlip(int $direction): void
     {
+        /** @var GdImage $image */
+        $image = $this->image;
+
         if ($direction === Enum::HORIZONTAL) {
-            imageflip($this->image, IMG_FLIP_HORIZONTAL);
+            imageflip($image, IMG_FLIP_HORIZONTAL);
         } else {
-            imageflip($this->image, IMG_FLIP_VERTICAL);
+            imageflip($image, IMG_FLIP_VERTICAL);
         }
     }
 
-    /**
-     * @param AdapterInterface $mask
-     *
-     * @return void
-     */
     protected function processMask(AdapterInterface $mask)
     {
-        $maskImage  = imagecreatefromstring($mask->render());
+        /** @var GdImage $maskImage */
+        $maskImage = imagecreatefromstring($mask->render());
+
+        /** @var GdImage $current */
+        $current = $this->image;
+
         $maskWidth  = (int)imagesx($maskImage);
         $maskHeight = (int)imagesy($maskImage);
-        $alpha      = 127;
+
+        /** @var int<0, 127> $alpha */
+        $alpha = 127;
 
         imagesavealpha($maskImage, true);
 
@@ -389,6 +403,7 @@ class Gd extends AbstractAdapter
 
         imagesavealpha($newImage, true);
 
+        /** @var int<0, max> $color */
         $color = imagecolorallocatealpha(
             $newImage,
             0,
@@ -400,7 +415,14 @@ class Gd extends AbstractAdapter
         imagefill($newImage, 0, 0, $color);
 
         if ($this->width !== $maskWidth || $this->height !== $maskHeight) {
-            $tempImage = imagecreatetruecolor($this->width, $this->height);
+            /** @var positive-int $width */
+            $width = $this->width;
+
+            /** @var positive-int $height */
+            $height = $this->height;
+
+            /** @var GdImage $tempImage */
+            $tempImage = imagecreatetruecolor($width, $height);
 
             imagecopyresampled(
                 $tempImage,
@@ -422,19 +444,22 @@ class Gd extends AbstractAdapter
         while ($x < $this->width) {
             $y = 0;
             while ($y < $this->height) {
+                /** @var int<0, max> $index */
                 $index = imagecolorat($maskImage, $x, $y);
                 $color = imagecolorsforindex($maskImage, $index);
 
-                if (isset($color["red"])) {
-                    $alpha = 127 - intval($color["red"] / 2);
-                }
+                /** @var int<0, 127> $alpha */
+                $alpha = 127 - intval($color["red"] / 2);
 
-                $index = imagecolorat($this->image, $x, $y);
-                $color = imagecolorsforindex($this->image, $index);
+                /** @var int<0, max> $index */
+                $index = imagecolorat($current, $x, $y);
+                $color = imagecolorsforindex($current, $index);
                 $red   = $color["red"];
                 $green = $color["green"];
                 $blue  = $color["blue"];
-                $color = imagecolorallocatealpha(
+
+                /** @var int<0, max> $pixel */
+                $pixel = imagecolorallocatealpha(
                     $newImage,
                     $red,
                     $green,
@@ -442,7 +467,7 @@ class Gd extends AbstractAdapter
                     $alpha
                 );
 
-                imagesetpixel($newImage, $x, $y, $color);
+                imagesetpixel($newImage, $x, $y, $pixel);
 
                 $y++;
             }
@@ -453,13 +478,11 @@ class Gd extends AbstractAdapter
         $this->image = $newImage;
     }
 
-    /**
-     * @param int $amount
-     *
-     * @return void
-     */
     protected function processPixelate(int $amount): void
     {
+        /** @var GdImage $image */
+        $image = $this->image;
+
         $x = 0;
 
         while ($x < $this->width) {
@@ -473,12 +496,13 @@ class Gd extends AbstractAdapter
                     break;
                 }
 
-                $color = imagecolorat($this->image, $x1, $y1);
+                /** @var int<0, max> $color */
+                $color = imagecolorat($image, $x1, $y1);
                 $x2    = $x + $amount;
                 $y2    = $y + $amount;
 
                 imagefilledrectangle(
-                    $this->image,
+                    $image,
                     $x,
                     $y,
                     $x2,
@@ -493,19 +517,16 @@ class Gd extends AbstractAdapter
         }
     }
 
-    /**
-     * @param int  $height
-     * @param int  $opacity
-     * @param bool $fadeIn
-     *
-     * @return void
-     */
     protected function processReflection(
         int $height,
         int $opacity,
         bool $fadeIn
     ): void {
+        /** @var int<0, 127> $opacity */
         $opacity = (int)round(abs(($opacity * 127 / 100) - 127));
+
+        /** @var GdImage $image */
+        $image = $this->image;
 
         if ($opacity < 127) {
             $stepping = (127 - $opacity) / $height;
@@ -520,7 +541,7 @@ class Gd extends AbstractAdapter
 
         imagecopy(
             $reflection,
-            $this->image,
+            $image,
             0,
             0,
             0,
@@ -548,7 +569,7 @@ class Gd extends AbstractAdapter
 
             imagecopy(
                 $line,
-                $this->image,
+                $image,
                 0,
                 0,
                 0,
@@ -585,37 +606,33 @@ class Gd extends AbstractAdapter
         $this->height = imagesy($reflection);
     }
 
-    /**
-     * @param string $extension
-     * @param int    $quality
-     *
-     * @return false|string
-     * @throws Exception
-     */
-    protected function processRender(string $extension, int $quality)
+    protected function processRender(string $extension, int $quality): false | string
     {
+        /** @var GdImage $image */
+        $image = $this->image;
+
         $extension = strtolower($extension);
 
         ob_start();
         switch ($extension) {
             case "gif":
-                imagegif($this->image);
+                imagegif($image);
                 break;
             case "jpg":
             case "jpeg":
-                imagejpeg($this->image, null, $quality);
+                imagejpeg($image, null, $quality);
                 break;
             case "png":
-                imagepng($this->image);
+                imagepng($image);
                 break;
             case "wbmp":
-                imagewbmp($this->image);
+                imagewbmp($image);
                 break;
             case "webp":
-                imagewebp($this->image);
+                imagewebp($image);
                 break;
             case "xbm":
-                imagexbm($this->image, null);
+                imagexbm($image, null);
                 break;
             default:
                 throw new UnsupportedImageType($extension);
@@ -624,42 +641,44 @@ class Gd extends AbstractAdapter
         return ob_get_clean();
     }
 
-    /**
-     * @param int $width
-     * @param int $height
-     *
-     * @return void
-     */
     protected function processResize(int $width, int $height): void
     {
+        /** @var GdImage $current */
+        $current = $this->image;
+
+        /**
+         * @var positive-int $height
+         * @var positive-int $width
+         */
         $image = imagecreatetruecolor($width, $height);
 
+        /** @var GdImage $image */
         imagealphablending($image, false);
         imagesavealpha($image, true);
-        imagecopyresampled($image, $this->image, 0, 0, 0, 0, $width, $height, $this->width, $this->height);
+        imagecopyresampled($image, $current, 0, 0, 0, 0, $width, $height, $this->width, $this->height);
 
         $this->image  = $image;
         $this->width  = imagesx($image);
         $this->height = imagesy($image);
     }
 
-    /**
-     * @param int $degrees
-     *
-     * @return void
-     */
     protected function processRotate(int $degrees): void
     {
+        /** @var GdImage $current */
+        $current = $this->image;
+
+        /** @var int<0, max> $transparent */
         $transparent = imagecolorallocatealpha(
-            $this->image,
+            $current,
             0,
             0,
             0,
             127
         );
 
+        /** @var GdImage $image */
         $image = imagerotate(
-            $this->image,
+            $current,
             360 - $degrees,
             $transparent
         );
@@ -670,7 +689,7 @@ class Gd extends AbstractAdapter
         $height = imagesy($image);
 
         $copy = imagecopymerge(
-            $this->image,
+            $current,
             $image,
             0,
             0,
@@ -688,27 +707,26 @@ class Gd extends AbstractAdapter
     }
 
     /**
-     * @param string $file
-     * @param int    $quality
-     *
-     * @return bool
      * @throws Exception
      */
     protected function processSave(string $file, int $quality): bool
     {
+        /** @var GdImage $image */
+        $image = $this->image;
+
         /** @var string $extension */
         $extension = pathinfo($file, PATHINFO_EXTENSION);
 
         // If no extension is given, revert to the original type.
         if (empty($extension)) {
-            $extension = image_type_to_extension($this->type, false);
+            $extension = (string)image_type_to_extension($this->type, false);
         }
 
         $extension = strtolower($extension);
         switch ($extension) {
             case "gif":
                 $this->type = IMAGETYPE_GIF;
-                imagegif($this->image, $file);
+                imagegif($image, $file);
                 break;
             case "jpg":
             case "jpeg":
@@ -716,26 +734,26 @@ class Gd extends AbstractAdapter
 
                 if ($quality >= 0) {
                     $quality = $this->checkHighLow($quality, 1);
-                    imagejpeg($this->image, $file, $quality);
+                    imagejpeg($image, $file, $quality);
                 } else {
-                    imagejpeg($this->image, $file);
+                    imagejpeg($image, $file);
                 }
                 break;
             case "png":
                 $this->type = IMAGETYPE_PNG;
-                imagepng($this->image, $file);
+                imagepng($image, $file);
                 break;
             case "wbmp":
                 $this->type = IMAGETYPE_WBMP;
-                imagewbmp($this->image, $file);
+                imagewbmp($image, $file);
                 break;
             case "webp":
                 $this->type = IMAGETYPE_WEBP;
-                imagewebp($this->image, $file);
+                imagewebp($image, $file);
                 break;
             case "xbm":
                 $this->type = IMAGETYPE_XBM;
-                imagexbm($this->image, $file);
+                imagexbm($image, $file);
                 break;
             default:
                 throw new UnsupportedImageType($extension);
@@ -746,11 +764,6 @@ class Gd extends AbstractAdapter
         return true;
     }
 
-    /**
-     * @param int $amount
-     *
-     * @return void
-     */
     protected function processSharpen(int $amount): void
     {
         $amount = (int)round(abs(-18 + ($amount * 0.08)), 2);
@@ -761,30 +774,22 @@ class Gd extends AbstractAdapter
             [-1, -1, -1],
         ];
 
+        /** @var GdImage $image */
+        $image = $this->image;
+
         $result = imageconvolution(
-            $this->image,
+            $image,
             $matrix,
             $amount - 8,
             0
         );
         if (true === $result) {
-            $this->width  = imagesx($this->image);
-            $this->height = imagesy($this->image);
+            $this->width  = imagesx($image);
+            $this->height = imagesy($image);
         }
     }
 
     /**
-     * @param string      $text
-     * @param mixed       $offsetX
-     * @param mixed       $offsetY
-     * @param int         $opacity
-     * @param int         $red
-     * @param int         $green
-     * @param int         $blue
-     * @param int         $size
-     * @param string|null $fontFile
-     *
-     * @return void
      * @throws Exception
      */
     protected function processText(
@@ -798,6 +803,9 @@ class Gd extends AbstractAdapter
         int $size,
         string | null $fontFile = null
     ): void {
+        /** @var GdImage $image */
+        $image = $this->image;
+
         $bottomLeftX = 0;
         $bottomLeftY = 0;
         $topRightX   = 0;
@@ -805,9 +813,11 @@ class Gd extends AbstractAdapter
         $offsetX     = (int)$offsetX;
         $offsetY     = (int)$offsetY;
 
+        /** @var int<0, 127> $opacity */
         $opacity = (int)round(abs(($opacity * 127 / 100) - 127));
 
         if (!empty($fontFile)) {
+            /** @var false|image_text_bounds $space */
             $space = imagettfbbox($size, 0, $fontFile, $text);
 
             if (false === $space) {
@@ -832,8 +842,9 @@ class Gd extends AbstractAdapter
                 $offsetY = $this->height - $height + $offsetY;
             }
 
+            /** @var int<0, max> $color */
             $color = imagecolorallocatealpha(
-                $this->image,
+                $image,
                 $red,
                 $green,
                 $blue,
@@ -842,7 +853,7 @@ class Gd extends AbstractAdapter
 
             $angle = 0;
             imagettftext(
-                $this->image,
+                $image,
                 $size,
                 $angle,
                 $offsetX,
@@ -863,8 +874,9 @@ class Gd extends AbstractAdapter
                 $offsetY = $this->height - $height + $offsetY;
             }
 
+            /** @var int<0, max> $color */
             $color = imagecolorallocatealpha(
-                $this->image,
+                $image,
                 $red,
                 $green,
                 $blue,
@@ -872,7 +884,7 @@ class Gd extends AbstractAdapter
             );
 
             imagestring(
-                $this->image,
+                $image,
                 $size,
                 $offsetX,
                 $offsetY,
@@ -888,7 +900,11 @@ class Gd extends AbstractAdapter
         int $offsetY,
         int $opacity
     ): void {
+        /** @var GdImage $overlay */
         $overlay = imagecreatefromstring($watermark->render());
+
+        /** @var GdImage $image */
+        $image = $this->image;
 
         imagesavealpha($overlay, true);
 
@@ -896,12 +912,14 @@ class Gd extends AbstractAdapter
         $height = (int)imagesy($overlay);
 
         if ($opacity < 100) {
+            /** @var int<0, 127> $opacity */
             $opacity = (int)round(
                 abs(
                     ($opacity * 127 / 100) - 127
                 )
             );
 
+            /** @var int<0, max> $color */
             $color = imagecolorallocatealpha(
                 $overlay,
                 127,
@@ -915,10 +933,10 @@ class Gd extends AbstractAdapter
             imagefilledrectangle($overlay, 0, 0, $width, $height, $color);
         }
 
-        imagealphablending($this->image, true);
+        imagealphablending($image, true);
 
         $copy = imagecopy(
-            $this->image,
+            $image,
             $overlay,
             $offsetX,
             $offsetY,
@@ -932,7 +950,6 @@ class Gd extends AbstractAdapter
     /**
      * Checks the installed version of GD
      *
-     * @return void
      * @throws Exception
      */
     private function check(): void

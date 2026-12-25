@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -118,6 +120,16 @@ final class RadioGroupTest extends AbstractUnitTestCase
         $this->assertSame($element, $result);
     }
 
+    public function testSetUserOptionDoesNotChangeOptions(): void
+    {
+        $element = new RadioGroup('gender', ['m' => 'Male']);
+        $element->setUserOption('foo', 'bar');
+        $element->setOptions(['f' => 'Female']);
+
+        $this->assertSame(['f' => 'Female'], $element->getOptions());
+        $this->assertSame(['foo' => 'bar'], $element->getUserOptions());
+    }
+
     public function testToStringEqualsRender(): void
     {
         $element = new RadioGroup('gender', ['m' => 'Male']);
@@ -125,6 +137,7 @@ final class RadioGroupTest extends AbstractUnitTestCase
 
         $this->assertSame($element->render(), (string) $element);
     }
+
     private function factory(): TagFactory
     {
         return new TagFactory(new Escaper());

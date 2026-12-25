@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,21 +14,22 @@ declare(strict_types=1);
 namespace Phalcon\Dispatcher;
 
 use Exception;
+use Phalcon\Cache\Adapter\AdapterInterface;
+use Phalcon\Contracts\Dispatcher\DispatcherTypes;
 use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Di\DiInterface;
 use Phalcon\Dispatcher\Exception as PhalconException;
 use Phalcon\Dispatcher\Exceptions\ForwardInInitializeForbidden;
 use Phalcon\Events\EventsAwareInterface;
-use Phalcon\Events\ManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
 use Phalcon\Filter\FilterInterface;
 use Phalcon\Mvc\Model\Binder;
 use Phalcon\Mvc\Model\BinderInterface;
 use Phalcon\Support\Collection;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_map;
 use function array_values;
-use function call_user_func_array;
 use function class_exists;
 use function implode;
 use function is_callable;
@@ -36,10 +37,9 @@ use function is_object;
 use function lcfirst;
 use function method_exists;
 use function preg_split;
-use function spl_object_hash;
+use function spl_object_id;
 use function str_contains;
 use function str_ends_with;
-use function ucfirst;
 
 /**
  * This is the base class for Phalcon\Mvc\Dispatcher and Phalcon\Cli\Dispatcher.
@@ -49,7 +49,7 @@ use function ucfirst;
  * ## Error protocol
  *
  * Subclasses (including third-party ones) MUST implement the two abstract
- * error hooks {@see throwDispatchException()} and {@see handleException()}.
+ * error hooks throwDispatchException() and handleException().
  * The dispatch loop calls them on every error/exception path; a subclass that
  * omits them cannot be loaded.
  *
@@ -60,29 +60,33 @@ use function ucfirst;
  *
  * 1. **Events-manager listener** - e.g. `dispatch:beforeExecuteRoute`. A
  *    listener returning `false` cancels; calling `forward()` re-enters the
- *    loop; throwing routes through {@see handleException()}.
+ *    loop; throwing routes through handleException().
  * 2. **Duck-typed handler method** - e.g. a `beforeExecuteRoute()` method on
  *    the controller/task itself (presence is cached per class). Same
  *    `false` / `forward()` cancellation semantics as the event.
  * 3. **`dispatch:beforeCallAction` observer** - fired by
- *    {@see callActionMethod()} with a `Phalcon\Support\Collection` carrying
+ *    callActionMethod() with a `Phalcon\Support\Collection` carrying
  *    the mutable keys `handler`, `action` and `params`. Listeners may rewrite
  *    those keys to change *what* gets invoked; the substituted callable is
  *    re-validated before the call. `dispatch:afterCallAction` receives the
  *    same Collection plus a `result` key.
+ *
+ * @todo fix the returnValue type in v7
+ *
+ * @phpstan-import-type dispatcher_bound_models from DispatcherTypes
+ * @phpstan-import-type dispatcher_forward from DispatcherTypes
+ * @phpstan-import-type dispatcher_handler_hashes from DispatcherTypes
+ * @phpstan-import-type dispatcher_hook_cache from DispatcherTypes
+ * @phpstan-import-type dispatcher_method_map from DispatcherTypes
+ * @phpstan-import-type dispatcher_params from DispatcherTypes
  */
 abstract class AbstractDispatcher extends AbstractInjectionAware implements DispatcherInterface, EventsAwareInterface
 {
     use EventsAwareTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var string
-     */
-    protected string $actionName = "";
+    protected string $actionName   = "";
 
-    /**
-     * @var string
-     */
     protected string $actionSuffix = "Action";
 
     /**
@@ -91,121 +95,69 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     protected $activeHandler = null;
 
     /**
-     * @var array
+     * @phpstan-var dispatcher_method_map
      */
     protected array $activeMethodMap = [];
 
     /**
-     * @var array
+     * @phpstan-var dispatcher_method_map
      */
-    protected array $camelCaseMap = [];
+    protected array $camelCaseMap      = [];
 
-    /**
-     * @var string
-     */
-    protected string $defaultAction = "";
+    protected string $defaultAction    = "";
 
-    /**
-     * @var string
-     */
-    protected string $defaultHandler = "";
+    protected string $defaultHandler   = "";
 
-    /**
-     * @var string
-     */
     protected string $defaultNamespace = "";
 
-    /**
-     * @var bool
-     */
-    protected bool $finished = false;
+    protected bool $finished           = false;
+
+    protected bool $forwarded          = false;
 
     /**
-     * @var bool
-     */
-    protected bool $forwarded = false;
-
-    /**
-     * @var array
+     * @phpstan-var dispatcher_handler_hashes
      */
     protected array $handlerHashes = [];
 
     /**
-     * @var array
+     * @phpstan-var dispatcher_hook_cache
      */
-    protected array $handlerHookCache = [];
+    protected array $handlerHookCache       = [];
 
-    /**
-     * @var string
-     */
-    protected string $handlerName = "";
+    protected string $handlerName           = "";
 
-    /**
-     * @var string
-     */
-    protected string $handlerSuffix = "";
+    protected string $handlerSuffix         = "";
 
-    /**
-     * @var bool
-     */
-    protected bool $isControllerInitialize = false;
+    protected bool $isControllerInitialize  = false;
 
-    /**
-     * @var mixed|null
-     */
-    protected mixed $lastHandler = null;
+    protected mixed $lastHandler            = null;
 
-    /**
-     * @var BinderInterface|null
-     */
     protected ?BinderInterface $modelBinder = null;
 
-    /**
-     * @var bool
-     */
-    protected bool $modelBinding = false;
+    protected bool $modelBinding            = false;
+
+    protected string $moduleName            = "";
+
+    protected string $namespaceName         = "";
 
     /**
-     * @var string
+     * @phpstan-var dispatcher_params
      */
-    protected string $moduleName = "";
+    protected array $params                 = [];
 
-    /**
-     * @var string
-     */
-    protected string $namespaceName = "";
+    protected string $previousActionName    = "";
 
-    /**
-     * @var array
-     */
-    protected array $params = [];
+    protected string $previousHandlerName   = "";
 
-    /**
-     * @var string
-     */
-    protected string $previousActionName = "";
-
-    /**
-     * @var string
-     */
-    protected string $previousHandlerName = "";
-
-    /**
-     * @var string
-     */
     protected string $previousNamespaceName = "";
 
     /**
-     * @var mixed|null
+     * @todo fix the type in v7
      */
     protected mixed $returnedValue = null;
 
     /**
-     * @param mixed  $handler
-     * @param string $actionMethod
-     * @param array  $params
-     *
-     * @return mixed
+     * @phpstan-param dispatcher_params $params
      */
     public function callActionMethod(
         mixed $handler,
@@ -216,10 +168,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
         $altAction  = $actionMethod;
         $altParams  = $params;
 
-        if (
-            null !== $this->eventsManager &&
-            $this->eventsManager instanceof ManagerInterface
-        ) {
+        if (null !== $this->eventsManager) {
             $observer = new Collection([
                 "handler" => $handler,
                 "action"  => $actionMethod,
@@ -239,8 +188,8 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             /**
              * The `dispatch:beforeCallAction` observer may replace the handler
              * and/or the action (see the hook-channel notes on this class). The
-             * loop's own `is_callable()` check ran against the original pair, so
-             * re-validate the (possibly mutated) callable here. A substituted,
+             * loop's own `is_callable()` check ran against the *original* pair,
+             * so re-validate the (possibly mutated) callable here. A substituted,
              * non-existent target then fails through the dispatcher's own
              * EXCEPTION_ACTION_NOT_FOUND channel instead of producing a raw
              * call_user_func_array() fatal.
@@ -255,15 +204,15 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             }
         }
 
-        $result = call_user_func_array(
-            [$altHandler, $altAction],
+        $callable = [$altHandler, $altAction];
+
+        /** @phpstan-var dispatcher_params $altParams */
+        $result = self::weakCallArray(
+            $callable,
             array_values($altParams)
         );
 
-        if (
-            null !== $this->eventsManager &&
-            $this->eventsManager instanceof ManagerInterface
-        ) {
+        if (null !== $this->eventsManager) {
             $observer["result"] = $result;
 
             $this->eventsManager->fire(
@@ -280,10 +229,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
      * Process the results of the router by calling into the appropriate
      * controller action(s) including any routing data or injected parameters.
      *
-     * @return mixed
-     * @throws Exception
+     * @return mixed Returns the dispatched handler class (the Controller for Mvc dispatching or a Task
+     *               for CLI dispatching) or <tt>false</tt> if an exception occurred and the operation was
+     *               stopped by returning <tt>false</tt> in the exception handler.
+     *
+     * @throws \Exception if any uncaught or unhandled exception occurs during the dispatcher process.
      */
-    public function dispatch()
+    public function dispatch(): mixed
     {
         $container = $this->container;
 
@@ -296,12 +248,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             return false;
         }
 
-        $eventsManager    = $this->eventsManager;
-        $hasEventsManager = is_object($eventsManager);
-        $this->finished   = true;
+        $eventsManager  = $this->eventsManager;
+        $this->finished = true;
 
-        if ($hasEventsManager) {
+        if (null !== $eventsManager) {
             try {
+                // Calling beforeDispatchLoop event
+                // Note: Allow user to forward in the beforeDispatchLoop.
                 if (
                     $eventsManager->fire("dispatch:beforeDispatchLoop", $this) === false &&
                     $this->finished !== false
@@ -309,15 +262,35 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                     return false;
                 }
             } catch (Exception $e) {
+                // Exception occurred in beforeDispatchLoop.
+
+                /**
+                 * The user can optionally forward now in the
+                 * `dispatch:beforeException` event or return <tt>false</tt> to
+                 * handle the exception and prevent it from bubbling. In the
+                 * event the user does forward but does or does not return
+                 * false, we assume the forward takes precedence. The returning
+                 * false intuitively makes more sense when inside the dispatch
+                 * loop and technically we are not here. Therefore, returning
+                 * false only impacts whether non-forwarded exceptions are
+                 * silently handled or bubbled up the stack. Note that this
+                 * behavior is slightly different than other subsequent events
+                 * handled inside the dispatch loop.
+                 */
+
                 $status = $this->handleException($e);
 
                 if ($this->finished !== false) {
+                    // No forwarding
                     if ($status === false) {
                         return false;
                     }
 
+                    // Otherwise, bubble Exception
                     throw $e;
                 }
+
+                // Otherwise, user forwarded, continue
             }
         }
 
@@ -329,6 +302,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
         while (!$this->finished) {
             $numberDispatches++;
 
+            // Throw an exception after 256 consecutive forwards
             if ($numberDispatches === 256) {
                 $this->throwDispatchException(
                     "Dispatcher has detected a cyclic routing causing stability problems",
@@ -342,10 +316,11 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
             $this->resolveEmptyProperties();
 
-            if ($hasEventsManager) {
+            if (null !== $eventsManager) {
                 try {
+                    // Calling "dispatch:beforeDispatch" event
                     if (
-                        $eventsManager->fire("dispatch:beforeDispatch", $this) === false ||
+                        $this->fireManagerEvent("dispatch:beforeDispatch", null, true, true) === false ||
                         $this->finished === false
                     ) {
                         continue;
@@ -364,11 +339,20 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
             $handlerClass = $this->getHandlerClass();
 
+            /**
+             * Handlers are retrieved as shared instances from the Service
+             * Container
+             */
             $hasService = (bool) $container->has($handlerClass);
             if (!$hasService) {
+                /**
+                 * DI does not have a service with that name, try to load it
+                 * using an autoloader
+                 */
                 $hasService = class_exists($handlerClass);
             }
 
+            // If the service can be loaded we throw an exception
             if (!$hasService) {
                 $status = $this->throwDispatchException(
                     $handlerClass . " handler class cannot be loaded",
@@ -384,6 +368,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
             $handler = $container->getShared($handlerClass);
 
+            // Handlers must be only objects
             if (!is_object($handler)) {
                 $status = $this->throwDispatchException(
                     "Invalid handler returned from the services container",
@@ -397,7 +382,8 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 break;
             }
 
-            $handlerHash  = spl_object_hash($handler);
+            // Check if the handler is new (hasn't been initialized).
+            $handlerHash  = spl_object_id($handler);
             $isNewHandler = !isset($this->handlerHashes[$handlerHash]);
 
             if ($isNewHandler) {
@@ -421,7 +407,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             $handlerName   = $this->handlerName;
             $actionName    = $this->actionName;
 
+            /**
+             * Check if the params is an array
+             */
             if (!is_array($this->params)) {
+                /**
+                 * An invalid parameter variable was passed throw an exception
+                 */
                 $status = $this->throwDispatchException(
                     "Action parameters must be an Array",
                     PhalconException::EXCEPTION_INVALID_PARAMS
@@ -434,10 +426,11 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 break;
             }
 
+            // Check if the method exists in the handler
             $actionMethod = $this->getActiveMethod();
 
             if (!is_callable([$handler, $actionMethod])) {
-                if ($hasEventsManager) {
+                if (null !== $eventsManager) {
                     if ($eventsManager->fire("dispatch:beforeNotFoundAction", $this) === false) {
                         continue;
                     }
@@ -447,6 +440,10 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                     }
                 }
 
+                /**
+                 * Try to throw an exception when an action isn't defined on the
+                 * object
+                 */
                 $status = $this->throwDispatchException(
                     "Action '" . $actionName . "' was not found on handler '" . $handlerName . "'",
                     PhalconException::EXCEPTION_ACTION_NOT_FOUND
@@ -459,10 +456,23 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 break;
             }
 
-            if ($hasEventsManager) {
+            /**
+             * In order to ensure that the `initialize()` gets called we'll
+             * destroy the current handlerClass from the DI container in the
+             * event that an error occurs and we continue out of this block.
+             * This is necessary because there is a disjoin between retrieval of
+             * the instance and the execution of the `initialize()` event. From
+             * a coding perspective, it would have made more sense to probably
+             * put the `initialize()` prior to the beforeExecuteRoute which
+             * would have solved this. However, for posterity, and to remain
+             * consistency, we'll ensure the default and documented behavior
+             * works correctly.
+             */
+            if (null !== $eventsManager) {
                 try {
+                    // Calling "dispatch:beforeExecuteRoute" event
                     if (
-                        $eventsManager->fire("dispatch:beforeExecuteRoute", $this) === false ||
+                        $this->fireManagerEvent("dispatch:beforeExecuteRoute", null, true, true) === false ||
                         $this->finished === false
                     ) {
                         $container->remove($handlerClass);
@@ -483,6 +493,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
             if ($hookCache[0]) {
                 try {
+                    // Calling "beforeExecuteRoute" as direct method
                     if (
                         $handler->beforeExecuteRoute($this) === false ||
                         $this->finished === false
@@ -503,6 +514,25 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 }
             }
 
+            /**
+             * Call the "initialize" method just once per request
+             *
+             * Note: The `dispatch:afterInitialize` event is called regardless
+             *       of the presence of an `initialize()` method. The naming is
+             *       poor; however, the intent is for a more global "constructor
+             *       is ready to go" or similarly "__onConstruct()" methodology.
+             *
+             * Note (historical): the `initialize()` call and the
+             * `dispatch:afterInitialize` event ideally would run *before* the
+             * `beforeExecuteRoute` event/method blocks. This was a bug in the
+             * original design that could not be changed due to widespread
+             * implementation. The reordering was once slated for 4.0 but never
+             * shipped; it remains deferred to a future major version, where the
+             * BC break is acceptable and the container-eviction workaround below
+             * can be removed along with it.
+             *
+             * @see https://github.com/phalcon/cphalcon/pull/13112
+             */
             if ($isNewHandler) {
                 if ($hookCache[1]) {
                     try {
@@ -512,6 +542,14 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                     } catch (Exception $e) {
                         $this->isControllerInitialize = false;
 
+                        /**
+                         * If this is a dispatch exception (e.g. From
+                         * forwarding) ensure we don't handle this twice. In
+                         * order to ensure this does not happen all other
+                         * exceptions thrown outside this method in this class
+                         * should not call "throwDispatchException" but instead
+                         * throw a normal Exception.
+                         */
                         if (
                             $this->handleException($e) === false ||
                             $this->finished === false
@@ -525,15 +563,20 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
                 $this->isControllerInitialize = false;
 
+                /**
+                 * Refresh in case initialize() attached an events manager to
+                 * the dispatcher when none existed at dispatch() entry.
+                 */
                 if (
-                    !$hasEventsManager &&
-                    null !== $this->eventsManager &&
-                    $this->eventsManager instanceof ManagerInterface
+                    null === $eventsManager &&
+                    null !== $this->eventsManager
                 ) {
-                    $eventsManager    = $this->eventsManager;
-                    $hasEventsManager = true;
+                    $eventsManager = $this->eventsManager;
                 }
 
+                /**
+                 * Calling "dispatch:afterInitialize" event
+                 */
                 if ($eventsManager) {
                     try {
                         if (
@@ -555,7 +598,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 }
             }
 
-            if ($this->modelBinding) {
+            if ($this->modelBinding && null !== $this->modelBinder) {
                 $modelBinder  = $this->modelBinder;
                 $bindCacheKey = "_PHMB_" . $handlerClass . "_" . $actionMethod;
 
@@ -580,29 +623,44 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
              * are returning `false` (cancel) and `forward()` (`finished` flips
              * to `false`). This asymmetry is by design, not an oversight.
              */
-            if ($hasEventsManager) {
+            if (null !== $eventsManager) {
                 if ($eventsManager->fire("dispatch:afterBinding", $this) === false) {
                     continue;
                 }
 
+                /**
+                 * Check if the user made a forward in the listener
+                 */
                 if ($this->finished === false) {
                     continue;
                 }
             }
 
+            /**
+             * Calling afterBinding as callback and event
+             */
             if ($hookCache[2]) {
                 if ($handler->afterBinding($this) === false) {
                     continue;
                 }
 
+                /**
+                 * Check if the user made a forward in the listener
+                 */
                 if ($this->finished === false) {
                     continue;
                 }
             }
 
+            /**
+             * Save the current handler
+             */
             $this->lastHandler = $handler;
 
             try {
+                /**
+                 * We update the latest value produced by the latest handler
+                 */
                 $this->returnedValue = $this->callActionMethod(
                     $handler,
                     $actionMethod,
@@ -623,7 +681,10 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 throw $e;
             }
 
-            if ($hasEventsManager) {
+            /**
+             * Calling "dispatch:afterExecuteRoute" event
+             */
+            if (null !== $eventsManager) {
                 try {
                     if (
                         $eventsManager->fire("dispatch:afterExecuteRoute", $this, $value) === false ||
@@ -643,6 +704,9 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 }
             }
 
+            /**
+             * Calling "afterExecuteRoute" as direct method
+             */
             if ($hookCache[3]) {
                 try {
                     if (
@@ -663,10 +727,15 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 }
             }
 
-            if ($hasEventsManager) {
+            // Calling "dispatch:afterDispatch" event
+            if (null !== $eventsManager) {
                 try {
                     $eventsManager->fire("dispatch:afterDispatch", $this, $value);
                 } catch (Exception $e) {
+                    /**
+                     * Still check for finished here as we want to prioritize
+                     * `forwarding()` calls
+                     */
                     if (
                         $this->handleException($e) === false ||
                         $this->finished === false
@@ -679,14 +748,18 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             }
         }
 
-        if ($hasEventsManager) {
+        if (null !== $eventsManager) {
             try {
+                // Calling "dispatch:afterDispatchLoop" event
+                // Note: We don't worry about forwarding in after dispatch loop.
                 $eventsManager->fire("dispatch:afterDispatchLoop", $this);
             } catch (Exception $e) {
+                // Exception occurred in afterDispatchLoop.
                 if ($this->handleException($e) === false) {
                     return false;
                 }
 
+                // Otherwise, bubble Exception
                 throw $e;
             }
         }
@@ -706,35 +779,46 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
      * );
      * ```
      *
-     * @param array $forward
-     *
-     * @return void
-     * @throws PhalconException
+     * @phpstan-param dispatcher_forward $forward
      */
     public function forward(array $forward): void
     {
         if ($this->isControllerInitialize === true) {
+            /**
+             * Note: Important that we do not throw a "throwDispatchException"
+             * call here. This is important because it would allow the
+             * application to break out of the defined logic inside the
+             * dispatcher which handles all dispatch exceptions.
+             */
             throw new ForwardInInitializeForbidden();
         }
 
+        /**
+         * Save current values as previous to ensure calls to getPrevious
+         * methods don't return null.
+         */
         $this->previousNamespaceName = $this->namespaceName;
         $this->previousHandlerName   = $this->handlerName;
         $this->previousActionName    = $this->actionName;
 
+        // Check if we need to forward to another namespace
         if (isset($forward["namespace"])) {
-            $this->namespaceName = $forward["namespace"];
+            self::weakWrite($this, 'namespaceName', $forward["namespace"]);
         }
 
+        // Check if we need to forward to another controller.
         if (isset($forward["controller"])) {
-            $this->handlerName = $forward["controller"];
+            self::weakWrite($this, 'handlerName', $forward["controller"]);
         } elseif (isset($forward["task"])) {
-            $this->handlerName = $forward["task"];
+            self::weakWrite($this, 'handlerName', $forward["task"]);
         }
 
+        // Check if we need to forward to another action
         if (isset($forward["action"])) {
-            $this->actionName = $forward["action"];
+            self::weakWrite($this, 'actionName', $forward["action"]);
         }
 
+        // Check if we need to forward changing the current parameters
         if (isset($forward["params"])) {
             $this->params = $forward["params"];
         }
@@ -745,8 +829,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets the latest dispatched action name
-     *
-     * @return string
      */
     public function getActionName(): string
     {
@@ -755,8 +837,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets the default action suffix
-     *
-     * @return string
      */
     public function getActionSuffix(): string
     {
@@ -765,8 +845,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Returns the current method to be/executed in the dispatcher
-     *
-     * @return string
      */
     public function getActiveMethod(): string
     {
@@ -786,7 +864,18 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Returns bound models from binder instance
      *
-     * @return array
+     * ```php
+     * class UserController extends Controller
+     * {
+     *     public function showAction(User $user)
+     *     {
+     *         // return array with $user
+     *         $boundModels = $this->dispatcher->getBoundModels();
+     *     }
+     * }
+     * ```
+     *
+     * @phpstan-return dispatcher_bound_models
      */
     public function getBoundModels(): array
     {
@@ -799,19 +888,14 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Returns the default namespace
-     *
-     * @return string
      */
     public function getDefaultNamespace(): string
     {
         return $this->defaultNamespace;
     }
 
-
     /**
      * Possible class name that will be located to dispatch the request
-     *
-     * @return string
      */
     public function getHandlerClass(): string
     {
@@ -821,12 +905,14 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
         $handlerName   = $this->handlerName;
         $namespaceName = $this->namespaceName;
 
+        // We don't camelize the classes if they are in namespaces
         if (!str_contains($handlerName, "\\")) {
             $camelizedClass = $this->toCamelCase($handlerName);
         } else {
             $camelizedClass = $handlerName;
         }
 
+        // Create the complete controller class name prepending the namespace
         if ($namespaceName) {
             if (!str_ends_with($namespaceName, "\\")) {
                 $namespaceName .= "\\";
@@ -842,8 +928,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets the default handler suffix
-     *
-     * @return string
      */
     public function getHandlerSuffix(): string
     {
@@ -852,8 +936,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets model binder
-     *
-     * @return BinderInterface|null
      */
     public function getModelBinder(): ?BinderInterface
     {
@@ -862,8 +944,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets the module where the controller class is
-     *
-     * @return string|null
      */
     public function getModuleName(): ?string
     {
@@ -872,8 +952,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets a namespace to be prepended to the current handler name
-     *
-     * @return string
      */
     public function getNamespaceName(): string
     {
@@ -883,22 +961,21 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Gets a param by its name or numeric index
      *
-     * @param string|int        $param
-     * @param string|array|null $filters
-     * @param mixed             $defaultValue
+     * @phpstan-param array-key $param
+     * @phpstan-param mixed $filters
+     * @phpstan-param mixed $defaultValue
      *
-     * @return mixed
      * @deprecated Use getParameter() instead
      *
-     * Note: The interface declares `getParam($param, $filters = null)` without
-     * the `$defaultValue` argument, so code typed against `DispatcherInterface`
+     * Note: The interface declares `getParam(param, filters = null)` without the
+     * `defaultValue` argument, so code typed against `DispatcherInterface`
      * cannot use the default-value feature. This signature drift is intentional
      * for now; the interface and implementation will be aligned in the next
      * major version.
      */
     public function getParam(
-        string | int $param,
-        string | array | null $filters = null,
+        mixed $param,
+        mixed $filters = null,
         mixed $defaultValue = null
     ): mixed {
         return $this->getParameter($param, $filters, $defaultValue);
@@ -907,15 +984,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Gets a param by its name or numeric index
      *
-     * @param string|int        $param
-     * @param string|array|null $filters
-     * @param mixed             $defaultValue
-     *
-     * @return mixed
+     * @phpstan-param array-key $param
+     * @phpstan-param mixed $filters
+     * @phpstan-param mixed $defaultValue
      */
     public function getParameter(
-        string | int $param,
-        string | array | null $filters = null,
+        mixed $param,
+        mixed $filters = null,
         mixed $defaultValue = null
     ): mixed {
         if (!isset($this->params[$param])) {
@@ -935,15 +1010,17 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             );
         }
 
-        $filter = $this->container->getShared("filter");
+        /** @var DiInterface $container */
+        $container = $this->container;
+        /** @var FilterInterface $filter */
+        $filter = $container->getShared("filter");
+        /** @var array<array-key, array<array-key, mixed>|string>|string $filters */
 
         return $filter->sanitize($paramValue, $filters);
     }
 
     /**
      * Gets action params
-     *
-     * @return array
      */
     public function getParameters(): array
     {
@@ -953,8 +1030,9 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Gets action params
      *
-     * @return array
      * @deprecated Use getParameters() instead
+     *
+     * @phpstan-return dispatcher_params
      */
     public function getParams(): array
     {
@@ -963,8 +1041,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets previous dispatched action name
-     *
-     * @return string
      */
     public function getPreviousActionName(): string
     {
@@ -973,8 +1049,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets previous dispatched handler name
-     *
-     * @return string
      */
     public function getPreviousHandlerName(): string
     {
@@ -983,8 +1057,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Gets previous dispatched namespace name
-     *
-     * @return string
      */
     public function getPreviousNamespaceName(): string
     {
@@ -993,8 +1065,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Returns value returned by the latest dispatched action
-     *
-     * @return mixed
      */
     public function getReturnedValue(): mixed
     {
@@ -1004,12 +1074,11 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Check if a param exists
      *
-     * @param string|int $param
+     * @phpstan-param array-key $param
      *
-     * @return bool
      * @deprecated Use hasParameter() instead
      */
-    public function hasParam(string | int $param): bool
+    public function hasParam(mixed $param): bool
     {
         return $this->hasParameter($param);
     }
@@ -1017,11 +1086,9 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Check if a param exists
      *
-     * @param string|int $param
-     *
-     * @return bool
+     * @phpstan-param array-key $param
      */
-    public function hasParameter(string | int $param): bool
+    public function hasParameter(mixed $param): bool
     {
         return isset($this->params[$param]);
     }
@@ -1029,8 +1096,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Checks if the dispatch loop is finished or has more pendent
      * controllers/tasks to dispatch
-     *
-     * @return bool
      */
     public function isFinished(): bool
     {
@@ -1039,10 +1104,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the action name to be dispatched
-     *
-     * @param string $actionName
-     *
-     * @return void
      */
     public function setActionName(string $actionName): void
     {
@@ -1051,10 +1112,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the default action suffix
-     *
-     * @param string $actionSuffix
-     *
-     * @return void
      */
     public function setActionSuffix(string $actionSuffix): void
     {
@@ -1063,10 +1120,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the default action name
-     *
-     * @param string $actionName
-     *
-     * @return void
      */
     public function setDefaultAction(string $actionName): void
     {
@@ -1075,23 +1128,14 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the default namespace
-     *
-     * @param string $defaultNamespace
-     *
-     * @return void
      */
     public function setDefaultNamespace(string $defaultNamespace): void
     {
         $this->defaultNamespace = $defaultNamespace;
     }
 
-
     /**
      * Sets the default suffix for the handler
-     *
-     * @param string $handlerSuffix
-     *
-     * @return void
      */
     public function setHandlerSuffix(string $handlerSuffix): void
     {
@@ -1101,20 +1145,34 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Enable model binding during dispatch
      *
-     * @param BinderInterface $modelBinder
-     * @param mixed           $cache
+     * ```php
+     * $di->set(
+     *     'dispatcher',
+     *     function() {
+     *         $dispatcher = new Dispatcher();
      *
-     * @return DispatcherInterface
+     *         $dispatcher->setModelBinder(
+     *             new Binder(),
+     *             'cache'
+     *         );
+     *
+     *         return $dispatcher;
+     *     }
+     * );
+     * ```
      */
     public function setModelBinder(
         BinderInterface $modelBinder,
         mixed $cache = null
     ): DispatcherInterface {
         if (is_string($cache)) {
-            $cache = $this->container->get($cache);
+            /** @var DiInterface $container */
+            $container = $this->container;
+            $cache     = $container->get($cache);
         }
 
         if (null !== $cache) {
+            /** @var AdapterInterface $cache */
             $modelBinder->setCache($cache);
         }
 
@@ -1126,10 +1184,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the module where the controller is (only informative)
-     *
-     * @param string|null $moduleName
-     *
-     * @return void
      */
     public function setModuleName(string | null $moduleName = null): void
     {
@@ -1138,10 +1192,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the namespace where the controller class is
-     *
-     * @param string $namespaceName
-     *
-     * @return void
      */
     public function setNamespaceName(string $namespaceName): void
     {
@@ -1151,13 +1201,9 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Set a param by its name or numeric index
      *
-     * @param string|int $param
-     * @param mixed      $value
-     *
-     * @return void
      * @deprecated Use setParameter() instead
      */
-    public function setParam(string | int $param, mixed $value): void
+    public function setParam(mixed $param, mixed $value): void
     {
         $this->setParameter($param, $value);
     }
@@ -1165,12 +1211,9 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Set a param by its name or numeric index
      *
-     * @param string|int $param
-     * @param mixed      $value
-     *
-     * @return void
+     * @phpstan-param array-key $param
      */
-    public function setParameter(string | int $param, mixed $value): void
+    public function setParameter(mixed $param, mixed $value): void
     {
         $this->params[$param] = $value;
     }
@@ -1178,9 +1221,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Sets action params to be dispatched
      *
-     * @param array $params
-     *
-     * @return void
+     * @phpstan-param dispatcher_params $params
      */
     public function setParameters(array $params): void
     {
@@ -1190,10 +1231,9 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     /**
      * Sets action params to be dispatched
      *
-     * @param array $params
-     *
-     * @return void
      * @deprecated Use setParameters() instead
+     *
+     * @phpstan-param dispatcher_params $params
      */
     public function setParams(array $params): void
     {
@@ -1202,10 +1242,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Sets the latest returned value by an action manually
-     *
-     * @param mixed $value
-     *
-     * @return void
      */
     public function setReturnedValue(mixed $value): void
     {
@@ -1214,8 +1250,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
 
     /**
      * Check if the current executed action was forwarded by another one
-     *
-     * @return bool
      */
     public function wasForwarded(): bool
     {
@@ -1223,52 +1257,55 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     }
 
     /**
-     * Handles a user exception
+     * Handles a user exception triggered inside the dispatch loop.
      *
-     * @param Exception $exception
+     * Subclasses implement the namespace-specific behavior (typically firing
+     * the `dispatch:beforeException` event so listeners may forward or swallow
+     * the exception).
      *
-     * @return mixed
+     * @return mixed Return `false` to signal that the exception was handled
+     *               (swallowed) and the current loop iteration should stop.
+     *               Any other return value (including null) lets the caller
+     *               bubble the exception, unless a forward was requested
+     *               (`finished === false`).
      */
     abstract protected function handleException(Exception $exception);
 
     /**
      * Set empty properties to their defaults (where defaults are available)
-     *
-     * @return void
      */
     protected function resolveEmptyProperties(): void
     {
+        // If the current namespace is null we use the default namespace
         if (!$this->namespaceName) {
             $this->namespaceName = $this->defaultNamespace;
         }
 
+        // If the handler is null we use the default handler
         if (!$this->handlerName) {
             $this->handlerName = $this->defaultHandler;
         }
 
+        // If the action is null we use the default action
         if (!$this->actionName) {
             $this->actionName = $this->defaultAction;
         }
     }
 
     /**
-     * Throws an internal exception
+     * Throws an internal dispatch exception.
      *
-     * @param string $message
-     * @param int    $exceptionCode
+     * Subclasses build the namespace-specific exception and route it through
+     * handleException() before throwing it when it was not handled.
      *
-     * @return mixed
+     * @return mixed Returns `false` when handleException() swallowed the
+     *               exception; otherwise the method throws and does not return.
      */
     abstract protected function throwDispatchException(
         string $message,
         int $exceptionCode = 0
     );
 
-    /**
-     * @param string $input
-     *
-     * @return string
-     */
     protected function toCamelCase(string $input): string
     {
         $camelCaseInput = $this->camelCaseMap[$input] ?? null;
@@ -1278,7 +1315,7 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 "",
                 array_map(
                     "ucfirst",
-                    preg_split("/[_-]+/", $input)
+                    preg_split("/[_-]+/", $input) ?: []
                 )
             );
 

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -20,6 +20,7 @@ use Phalcon\Auth\Adapter\Config\ModelAdapterConfig;
 use Phalcon\Auth\Adapter\Model;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Exceptions\DoesNotImplement;
+use Phalcon\Auth\Exceptions\InvalidCredentialKey;
 use Phalcon\Encryption\Security;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Tests\Unit\Auth\Fake\FakeAuthUserModel;
@@ -31,6 +32,7 @@ use function strlen;
 final class ModelTest extends AbstractUnitTestCase
 {
     private Model $adapter;
+
     private Security $security;
 
     protected function setUp(): void
@@ -103,6 +105,33 @@ final class ModelTest extends AbstractUnitTestCase
 
         $this->assertInstanceOf(FakeAuthUserModel::class, $user);
         $this->assertSame(1, $user->getAuthIdentifier());
+    }
+
+    /**
+     * A key with a newline at the end is not a plain identifier.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17804
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-26
+     */
+    public function testRetrieveByCredentialsRejectsKeyWithTrailingNewline(): void
+    {
+        $this->expectException(InvalidCredentialKey::class);
+        $this->expectExceptionMessage("Credential key 'email\n' is not a valid identifier");
+
+        $this->adapter->retrieveByCredentials([
+            "email\n" => 'alice@example.com',
+        ]);
+    }
+
+    public function testRetrieveByCredentialsRejectsUnsafeKey(): void
+    {
+        $this->expectException(InvalidCredentialKey::class);
+        $this->expectExceptionMessage("Credential key 'email] = :email: OR [id' is not a valid identifier");
+
+        $this->adapter->retrieveByCredentials([
+            'email] = :email: OR [id' => 'alice@example.com',
+        ]);
     }
 
     public function testRetrieveByCredentialsReturnsNullForOnlyPassword(): void

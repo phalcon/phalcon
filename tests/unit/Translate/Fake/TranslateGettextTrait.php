@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -29,15 +29,12 @@ trait TranslateGettextTrait
         }
     }
 
-    /**
-     * @return array
-     */
     protected function getGettextConfig(): array
     {
 
-        return ['locale' => ['en_US.utf8'],
+        return ['locale'    => ['en_US.utf8'],
             'defaultDomain' => 'messages',
-            'directory' => Talon::settings()->supportPath('assets/translation/gettext'),
-            'category' => LC_MESSAGES,];
+            'directory'     => Talon::settings()->supportPath('assets/translation/gettext'),
+            'category'      => LC_MESSAGES,];
     }
 }

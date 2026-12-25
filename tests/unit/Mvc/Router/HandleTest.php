@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,8 +14,10 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Unit\Mvc\Router;
 
 use Phalcon\Di\FactoryDefault;
+use Phalcon\Events\Manager;
 use Phalcon\Http\Request;
 use Phalcon\Mvc\Router;
+use Phalcon\Mvc\Router\Exceptions\WrongPathsKey;
 use Phalcon\Mvc\Router\Group;
 use Phalcon\Mvc\Router\Route;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
@@ -40,6 +42,17 @@ final class HandleTest extends AbstractUnitTestCase
             ['/a:1/test'],
             ['/1:a/test'],
             ['/a:a/test'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{0: bool}>
+     */
+    public static function getWrongPathsKeyExamples(): array
+    {
+        return [
+            'combined regex' => [false],
+            'per-route loop' => [true],
         ];
     }
 
@@ -388,6 +401,32 @@ final class HandleTest extends AbstractUnitTestCase
     }
 
     /**
+     * A static route registered AFTER a regex that shadows the same URI must
+     * still win (last-registered wins), not be masked by the stale shadow
+     * flag on the fast path (CWE-863).
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     */
+    public function testMvcRouterHandleStaticOverridesEarlierRegexShadow(): void
+    {
+        Route::reset();
+
+        $router = $this->getRouter(false);
+        $router->add('/admin', ['controller' => 'public', 'action' => 'index'])
+               ->via('GET');
+        $router->add('#^/adm[a-z]+$#u', ['controller' => 'generic', 'action' => 'catchAll'])
+               ->via('GET');
+        $router->add('/admin', ['controller' => 'admin', 'action' => 'secureOverride'])
+               ->via('GET');
+
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $router->handle('/admin');
+
+        $this->assertSame('admin', $router->getControllerName());
+        $this->assertSame('secureOverride', $router->getActionName());
+    }
+
+    /**
      * @issue        https://github.com/phalcon/cphalcon/issues/16741
      * @author       Phalcon Team <team@phalcon.io>
      * @since        2025-04-04
@@ -543,5 +582,30 @@ final class HandleTest extends AbstractUnitTestCase
         ];
         $actual   = $router->getParams();
         $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * A paths key that is not a string throws WrongPathsKey. An events
+     * manager disables the combined regex, thus the per-route loop runs.
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/881
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-20
+     */
+    #[DataProvider('getWrongPathsKeyExamples')]
+    public function testMvcRouterHandleWrongPathsKeyInt(bool $events): void
+    {
+        $router = $this->getRouter(false);
+
+        if ($events) {
+            $router->setEventsManager(new Manager());
+        }
+
+        $router->add('/a/([0-9]+)', ['controller' => 'a', 1]);
+
+        $this->expectException(WrongPathsKey::class);
+        $this->expectExceptionMessage('Wrong key in paths: 0');
+
+        $router->handle('/a/5');
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,18 +13,20 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter;
 
+use Phalcon\Contracts\Filter\FilterTypes;
+
 /**
  * Class FilterFactory
  *
  * @package Phalcon\Filter
+ *
+ * @phpstan-import-type filter_mapper from FilterTypes
  */
 class FilterFactory
 {
     /**
      * Returns a Locator object with all the helpers defined in anonymous
      * functions
-     *
-     * @return FilterInterface
      */
     public function newInstance(): FilterInterface
     {
@@ -35,6 +37,8 @@ class FilterFactory
      * Returns the available adapters
      *
      * @return string[]
+     *
+     * @phpstan-return filter_mapper
      */
     protected function getServices(): array
     {

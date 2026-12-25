@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -22,11 +22,6 @@ trait RouterTrait
 {
     /**
      * Add method and return route
-     *
-     * @param Router $router
-     * @param array  $data
-     *
-     * @return Route
      */
     protected function getRouteAndSetRouteMethod(Router $router, array $data): Route
     {
@@ -115,6 +110,7 @@ trait RouterTrait
 
         return $router;
     }
+
     /**
      * get router and set methods
      */

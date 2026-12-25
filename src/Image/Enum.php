@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,14 +17,21 @@ class Enum
 {
     // Resizing constraints
     public const AUTO    = 4;
+
     public const HEIGHT  = 3;
 
     // Flipping directions
     public const HORIZONTAL = 11;
-    public const INVERSE = 5;
-    public const NONE    = 1;
-    public const PRECISE = 6;
-    public const TENSILE = 7;
+
+    public const INVERSE    = 5;
+
+    public const NONE       = 1;
+
+    public const PRECISE    = 6;
+
+    public const TENSILE    = 7;
+
     public const VERTICAL   = 12;
-    public const WIDTH   = 2;
+
+    public const WIDTH      = 2;
 }

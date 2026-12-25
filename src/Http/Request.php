@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,14 +13,15 @@ declare(strict_types=1);
 
 namespace Phalcon\Http;
 
+use Phalcon\Contracts\Http\AttributeRequest;
+use Phalcon\Contracts\Http\HttpTypes;
 use Phalcon\Di\AbstractInjectionAware;
-use Phalcon\Di\DiInterface;
-use Phalcon\Events\EventsAwareInterface;
-use Phalcon\Events\Exception as EventsException;
+use Phalcon\Events\ManagerInterface as EventsManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Filter\Filter;
 use Phalcon\Filter\FilterInterface;
-use Phalcon\Http\Message\Interfaces\RequestMethodInterface;
-use Phalcon\Http\Request\Exception;
+use Phalcon\Http\Message\RequestMethodInterface;
+use Phalcon\Http\Request\Bag\AttributeBag;
 use Phalcon\Http\Request\Exceptions\FilterServiceUnavailable;
 use Phalcon\Http\Request\Exceptions\InvalidHost;
 use Phalcon\Http\Request\Exceptions\InvalidHttpMethod;
@@ -29,8 +30,8 @@ use Phalcon\Http\Request\Exceptions\SanitizerNotFound;
 use Phalcon\Http\Request\File;
 use Phalcon\Http\Request\FileInterface;
 use Phalcon\Support\Helper\Json\Decode;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
-use stdClass;
 
 use function array_key_exists;
 use function array_merge;
@@ -82,47 +83,49 @@ use const UPLOAD_ERR_OK;
  * // An array of languages the client accepts
  * $request->getLanguages();
  *```
+ *
+ * @phpstan-import-type http_basic_auth from HttpTypes
+ * @phpstan-import-type http_digest_auth from HttpTypes
+ * @phpstan-import-type http_form_data from HttpTypes
+ * @phpstan-import-type http_parameter_filters from HttpTypes
+ * @phpstan-import-type http_php_files from HttpTypes
+ * @phpstan-import-type http_quality_part from HttpTypes
+ * @phpstan-import-type http_request_headers from HttpTypes
+ * @phpstan-import-type http_smooth_file from HttpTypes
+ * @phpstan-import-type http_uploaded_file from HttpTypes
+ * @phpstan-import-type http_uploaded_files from HttpTypes
  */
-class Request extends AbstractInjectionAware implements
-    EventsAwareInterface,
-    RequestInterface,
-    RequestMethodInterface
+class Request extends AbstractInjectionAware implements RequestInterface, RequestMethodInterface, AttributeRequest
 {
     use EventsAwareTrait;
     use FileTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var FilterInterface|null
-     */
+    protected AttributeBag | null $attributes       = null;
+
     protected FilterInterface | null $filterService = null;
 
+    protected bool $methodOverride                  = false;
+
     /**
-     * @var bool
-     */
-    protected bool $methodOverride = false;
-    /**
-     * @var array|null
+     * @phpstan-var http_form_data|null
      */
     protected array | null $postCache = null;
+
     /**
-     * @var array
+     * @phpstan-var http_parameter_filters
      */
-    protected array $queryFilters = [];
-    /**
-     * @var string
-     */
-    protected string $rawBody = '';
-    /**
-     * @var bool
-     */
+    protected array $queryFilters   = [];
+
+    protected string $rawBody       = '';
+
     protected bool $strictHostCheck = false;
+
     /**
-     * @var array
+     * @phpstan-var list<string>
      */
-    protected array $trustedProxies = [];
-    /**
-     * @var string
-     */
+    protected array $trustedProxies      = [];
+
     protected string $trustedProxyHeader = '';
 
     /**
@@ -137,13 +140,6 @@ class Request extends AbstractInjectionAware implements
      * $userEmail = $request->get("user_email", "email");
      *```
      *
-     * @param string|null $name
-     * @param mixed|null  $filters
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      * @todo check the filters
      */
     public function get(
@@ -167,7 +163,7 @@ class Request extends AbstractInjectionAware implements
      * Gets an array with mime/types and their quality accepted by the
      * browser/client from _SERVER["HTTP_ACCEPT"]
      *
-     * @return array
+     * @phpstan-return list<http_quality_part>
      */
     public function getAcceptableContent(): array
     {
@@ -175,10 +171,32 @@ class Request extends AbstractInjectionAware implements
     }
 
     /**
+     * Returns the request attributes bag. Attributes are arbitrary,
+     * application-defined values attached to the request during its
+     * lifecycle (router, dispatcher, security components etc.). The bag
+     * is created empty on first access and the same instance is returned
+     * on every subsequent call.
+     *
+     *```php
+     * $request->getAttributes()->set("user", $user);
+     *
+     * $user = $request->getAttributes()->get("user");
+     *```
+     */
+    public function getAttributes(): AttributeBag
+    {
+        if (null === $this->attributes) {
+            $this->attributes = new AttributeBag();
+        }
+
+        return $this->attributes;
+    }
+
+    /**
      * Gets auth info accepted by the browser/client from
      * $_SERVER["PHP_AUTH_USER"]
      *
-     * @return string[]|null
+     * @phpstan-return http_basic_auth|null
      */
     public function getBasicAuth(): array | null
     {
@@ -195,8 +213,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Gets best mime/type accepted by the browser/client from
      * _SERVER["HTTP_ACCEPT"]
-     *
-     * @return string
      */
     public function getBestAccept(): string
     {
@@ -206,8 +222,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Gets best charset accepted by the browser/client from
      * _SERVER["HTTP_ACCEPT_CHARSET"]
-     *
-     * @return string
      */
     public function getBestCharset(): string
     {
@@ -217,8 +231,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Gets the best language accepted by the browser/client from
      * _SERVER["HTTP_ACCEPT_LANGUAGE"]
-     *
-     * @return string
      */
     public function getBestLanguage(): string
     {
@@ -245,13 +257,8 @@ class Request extends AbstractInjectionAware implements
      *     ->setTrustedProxies($trustedProxies)
      *     ->getClientAddress(true);
      * ```
-     *
-     * @param bool $trustForwardedHeader
-     *
-     * @return string|false
-     * @throws \Exception
      */
-    public function getClientAddress(bool $trustForwardedHeader = false): string | bool
+    public function getClientAddress(bool $trustForwardedHeader = false): bool | string
     {
         $address = $_SERVER["REMOTE_ADDR"] ?? null;
 
@@ -263,6 +270,7 @@ class Request extends AbstractInjectionAware implements
         if ($trustForwardedHeader) {
             // If trustedProxyHeader is not empty, it takes priority before we check for X-Forwarded-For
             if ($this->trustedProxyHeader !== "") {
+                /** @var string|null $trustedProxyHeaderIp */
                 $trustedProxyHeaderIp = $_SERVER[$this->trustedProxyHeader] ?? null;
                 if ($trustedProxyHeaderIp) {
                     return $trustedProxyHeaderIp;
@@ -274,6 +282,7 @@ class Request extends AbstractInjectionAware implements
                 return $address;
             }
             // if either trustedProxies are empty or we trust the proxy, parse the header HTTP_X_FORWARDED_FOR
+            /** @var string|null $forwarded */
             $forwarded = $_SERVER["HTTP_X_FORWARDED_FOR"] ?? null;
             if (!empty($forwarded)) {
                 // X-Forwarded-For contains ips, we continue parsing the header
@@ -301,7 +310,7 @@ class Request extends AbstractInjectionAware implements
      * Gets a charsets array and their quality accepted by the browser/client
      * from _SERVER["HTTP_ACCEPT_CHARSET"]
      *
-     * @return array
+     * @phpstan-return list<http_quality_part>
      */
     public function getClientCharsets(): array
     {
@@ -310,26 +319,28 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets content type which request has been made
-     *
-     * @return string|null
      */
     public function getContentType(): string | null
     {
-        return $_SERVER['CONTENT_TYPE'] ?? null;
+        /** @var string|null $contentType */
+        $contentType = $_SERVER['CONTENT_TYPE'] ?? null;
+
+        return $contentType;
     }
 
     /**
      * Gets auth info accepted by the browser/client from
      * $_SERVER["PHP_AUTH_DIGEST"]
      *
-     * @return array
+     * @phpstan-return http_digest_auth
      */
     public function getDigestAuth(): array
     {
         $auth = [];
         if (isset($_SERVER['PHP_AUTH_DIGEST'])) {
             $matches = [];
-            $digest  = $_SERVER['PHP_AUTH_DIGEST'];
+            /** @var string $digest */
+            $digest = $_SERVER['PHP_AUTH_DIGEST'];
 
             if (
                 !preg_match_all(
@@ -352,15 +363,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets filtered data
-     *
-     * @param string      $methodKey
-     * @param string      $method
-     * @param string|null $name
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getFilteredData(
         string $methodKey,
@@ -370,7 +372,7 @@ class Request extends AbstractInjectionAware implements
         bool $notAllowEmpty = false,
         bool $noRecursive = false
     ): mixed {
-        $filters = $this->queryFilters[$methodKey][$name] ?? [];
+        $filters = $this->queryFilters[$methodKey][(string)$name] ?? [];
 
         return $this->{$method}(
             $name,
@@ -383,13 +385,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Retrieves a patch value always sanitized with the preset filters
-     *
-     * @param string|null $name
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getFilteredPatch(
         string | null $name = null,
@@ -409,13 +404,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Retrieves a post value always sanitized with the preset filters
-     *
-     * @param string|null $name
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getFilteredPost(
         string | null $name = null,
@@ -435,13 +423,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Retrieves a put value always sanitized with the preset filters
-     *
-     * @param string|null $name
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getFilteredPut(
         string | null $name = null,
@@ -461,13 +442,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Retrieves a query/get value always sanitized with the preset filters
-     *
-     * @param string|null $name
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getFilteredQuery(
         string | null $name = null,
@@ -487,21 +461,23 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets HTTP header from request data
-     *
-     * @param string $header
-     *
-     * @return string
      */
     public function getHeader(string $header): string
     {
         $name = strtoupper(strtr($header, '-', '_'));
 
         if (isset($_SERVER[$name])) {
-            return $_SERVER[$name];
+            /**
+             * cphalcon returns the value with no change
+             */
+            return self::weakReturnString($_SERVER[$name]);
         }
 
         if (isset($_SERVER['HTTP_' . $name])) {
-            return $_SERVER['HTTP_' . $name];
+            /** @var string $prefixed */
+            $prefixed = $_SERVER['HTTP_' . $name];
+
+            return $prefixed;
         }
 
         return '';
@@ -510,7 +486,7 @@ class Request extends AbstractInjectionAware implements
     /**
      * Returns the available headers in the request
      *
-     * <code>
+     * ```php
      * $_SERVER = [
      *     "PHP_AUTH_USER" => "phalcon",
      *     "PHP_AUTH_PW"   => "secret",
@@ -519,10 +495,9 @@ class Request extends AbstractInjectionAware implements
      * $headers = $request->getHeaders();
      *
      * echo $headers["Authorization"]; // Basic cGhhbGNvbjpzZWNyZXQ=
-     * </code>
+     * ```
      *
-     * @return array
-     * @throws EventsException
+     * @phpstan-return http_request_headers
      */
     public function getHeaders(): array
     {
@@ -534,8 +509,11 @@ class Request extends AbstractInjectionAware implements
         ];
 
         foreach ($_SERVER as $name => $value) {
+            /** @var string $upperName */
+            $upperName = self::weakCallArray('strtoupper', [$name]);
+
             // Note: The starts_with uses case-insensitive search here
-            if (str_starts_with(strtoupper($name), 'HTTP_')) {
+            if (str_starts_with($upperName, 'HTTP_')) {
                 $name = ucwords(
                     strtolower(
                         str_replace(
@@ -554,7 +532,7 @@ class Request extends AbstractInjectionAware implements
             }
 
             // The "CONTENT_" headers are not prefixed with "HTTP_".
-            $name = strtoupper($name);
+            $name = $upperName;
 
             if (isset($contentHeaders[$name])) {
                 $name = ucwords(
@@ -637,6 +615,7 @@ class Request extends AbstractInjectionAware implements
             $cleanHost = strtolower(trim($host));
 
             if (str_contains($cleanHost, ':')) {
+                /** @var string $cleanHost */
                 $cleanHost = preg_replace(
                     "/:[[:digit:]]+$/",
                     '',
@@ -661,8 +640,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Return the HTTP method parameter override flag
-     *
-     * @return bool
      */
     public function getHttpMethodParameterOverride(): bool
     {
@@ -670,23 +647,20 @@ class Request extends AbstractInjectionAware implements
     }
 
     /**
-     * Gets web page that refers active request. ie: https://www.google.com
-     *
-     * @return string
+     * Gets web page that refers active request. ie: http://www.google.com
      */
     public function getHTTPReferer(): string
     {
-        return $_SERVER['HTTP_REFERER'] ?? '';
+        /** @var string $referer */
+        $referer = $_SERVER['HTTP_REFERER'] ?? '';
+
+        return $referer;
     }
 
     /**
      * Gets decoded JSON HTTP raw request body
-     *
-     * @param bool $associative
-     *
-     * @return array|bool|stdClass
      */
-    public function getJsonRawBody(bool $associative = false): array | bool | stdClass
+    public function getJsonRawBody(bool $associative = false): mixed
     {
         $rawBody = $this->getRawBody();
 
@@ -701,7 +675,7 @@ class Request extends AbstractInjectionAware implements
      * Gets languages array and their quality accepted by the browser/client
      * from _SERVER["HTTP_ACCEPT_LANGUAGE"]
      *
-     * @return array
+     * @phpstan-return list<http_quality_part>
      */
     public function getLanguages(): array
     {
@@ -718,8 +692,6 @@ class Request extends AbstractInjectionAware implements
      * method, but only if setHttpMethodParameterOverride(true) has been called.
      *
      * The method is always an uppercased string.
-     *
-     * @return string
      */
     public function getMethod(): string
     {
@@ -727,7 +699,9 @@ class Request extends AbstractInjectionAware implements
             return self::METHOD_GET;
         }
 
-        $returnMethod = strtoupper($_SERVER['REQUEST_METHOD']);
+        /** @var string $requestMethod */
+        $requestMethod = $_SERVER['REQUEST_METHOD'];
+        $returnMethod  = strtoupper($requestMethod);
 
         if (self::METHOD_POST === $returnMethod) {
             $overriddenMethod = $this->getHeader('X-HTTP-METHOD-OVERRIDE');
@@ -738,7 +712,9 @@ class Request extends AbstractInjectionAware implements
                 true === $this->methodOverride &&
                 isset($_REQUEST['_method'])
             ) {
-                $returnMethod = strtoupper($_REQUEST['_method']);
+                /** @var string $overrideParameter */
+                $overrideParameter = $_REQUEST['_method'];
+                $returnMethod      = strtoupper($overrideParameter);
             }
         }
 
@@ -759,14 +735,6 @@ class Request extends AbstractInjectionAware implements
      * // Returns value from $_PATCH["user_email"] with sanitizing
      * $userEmail = $request->getPatch("user_email", "email");
      *```
-     *
-     * @param string|null $name
-     * @param mixed|null  $filters
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getPatch(
         string | null $name = null,
@@ -789,8 +757,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets information about the port on which the request is made.
-     *
-     * @return int
      */
     public function getPort(): int
     {
@@ -824,14 +790,6 @@ class Request extends AbstractInjectionAware implements
      * // Returns value from $_POST["user_email"] with sanitizing
      * $userEmail = $request->getPost("user_email", "email");
      *```
-     *
-     * @param string|null $name
-     * @param mixed|null  $filters
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getPost(
         string | null $name = null,
@@ -863,8 +821,6 @@ class Request extends AbstractInjectionAware implements
      * header.
      *
      * @link https://www.iso.org/standard/50707.html
-     *
-     * @return string
      */
     public function getPreferredIsoLocaleVariant(): string
     {
@@ -884,14 +840,6 @@ class Request extends AbstractInjectionAware implements
      * // Returns value from $_PUT["user_email"] with sanitizing
      * $userEmail = $request->getPut("user_email", "email");
      *```
-     *
-     * @param string|null $name
-     * @param mixed|null  $filters
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getPut(
         string | null $name = null,
@@ -926,14 +874,6 @@ class Request extends AbstractInjectionAware implements
      * // Returns value from $_GET["id"] with a default value
      * $id = $request->getQuery("id", null, 150);
      *```
-     *
-     * @param string|null $name
-     * @param mixed|null  $filters
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
      */
     public function getQuery(
         string | null $name = null,
@@ -954,8 +894,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets HTTP raw request body
-     *
-     * @return string
      */
     public function getRawBody(): string
     {
@@ -963,7 +901,10 @@ class Request extends AbstractInjectionAware implements
             /**
              * We need store the read raw body because it can't be read again
              */
-            $this->rawBody = $this->phpFileGetContents('php://input');
+            /** @var string $rawBody */
+            $rawBody = $this->phpFileGetContents('php://input');
+
+            $this->rawBody = $rawBody;
         }
 
         return $this->rawBody;
@@ -971,8 +912,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets HTTP schema (http/https)
-     *
-     * @return string
      */
     public function getScheme(): string
     {
@@ -983,20 +922,19 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets variable from $_SERVER superglobal
-     *
-     * @param string $name
-     *
-     * @return string|null
      */
     public function getServer(string $name): string | null
     {
-        return $_SERVER[$name] ?? null;
+        $value = $_SERVER[$name] ?? null;
+
+        /**
+         * cphalcon returns the value with no change
+         */
+        return null === $value ? null : self::weakReturnString($value);
     }
 
     /**
      * Gets active server address IP
-     *
-     * @return string
      */
     public function getServerAddress(): string
     {
@@ -1007,8 +945,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets active server name
-     *
-     * @return string
      */
     public function getServerName(): string
     {
@@ -1020,29 +956,37 @@ class Request extends AbstractInjectionAware implements
     /**
      * Gets attached files as Phalcon\Http\Request\File instances
      *
-     * @param bool $onlySuccessful
-     * @param bool $namedKeys
-     *
      * @return FileInterface[]
      */
     public function getUploadedFiles(
         bool $onlySuccessful = false,
         bool $namedKeys = false
     ): array {
-        $files      = [];
+        $files = [];
+        /** @var http_php_files $superFiles */
         $superFiles = $_FILES;
 
         if (!empty($superFiles)) {
             foreach ($superFiles as $prefix => $input) {
                 if (is_array($input['name'])) {
-                    $smoothInput = $this->smoothFiles(
+                    /** @var array<array-key, mixed> $types */
+                    $types = $input["type"];
+                    /** @var array<array-key, mixed> $tmpNames */
+                    $tmpNames = $input["tmp_name"];
+                    /** @var array<array-key, mixed> $sizes */
+                    $sizes = $input["size"];
+                    /** @var array<array-key, mixed> $errors */
+                    $errors = $input["error"];
+
+                    /** @var list<http_smooth_file> $smoothInput */
+                    $smoothInput = self::weakCallMethod($this, 'smoothFiles', [
                         $input["name"],
-                        $input["type"],
-                        $input["tmp_name"],
-                        $input["size"],
-                        $input["error"],
-                        $prefix
-                    );
+                        $types,
+                        $tmpNames,
+                        $sizes,
+                        $errors,
+                        $prefix,
+                    ]);
 
                     foreach ($smoothInput as $file) {
                         if (
@@ -1070,12 +1014,13 @@ class Request extends AbstractInjectionAware implements
                         false === $onlySuccessful ||
                         UPLOAD_ERR_OK === $input['error']
                     ) {
-                        $files = $this->processFiles(
+                        /** @var http_uploaded_files $files */
+                        $files = self::weakCallMethod($this, 'processFiles', [
                             $files,
                             $namedKeys,
                             $input,
-                            $prefix
-                        );
+                            $prefix,
+                        ]);
                     }
                 }
             }
@@ -1094,10 +1039,6 @@ class Request extends AbstractInjectionAware implements
      * // Returns /some/path
      * $uri = $request->getURI(true);
      *```
-     *
-     * @param bool $onlyPath If true, query part will be omitted
-     *
-     * @return string
      */
     public function getURI(bool $onlyPath = false): string
     {
@@ -1115,8 +1056,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Gets HTTP user agent used to make the request
-     *
-     * @return string
      */
     public function getUserAgent(): string
     {
@@ -1125,10 +1064,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether $_REQUEST superglobal has certain index
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function has(string $name): bool
     {
@@ -1137,8 +1072,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Returns if the request has files or not
-     *
-     * @return bool
      */
     public function hasFiles(): bool
     {
@@ -1147,10 +1080,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether headers has certain index
-     *
-     * @param string $header
-     *
-     * @return bool
      */
     final public function hasHeader(string $header): bool
     {
@@ -1161,46 +1090,39 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether the PATCH data has certain index
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasPatch(string $name): bool
     {
-        return array_key_exists($name, $this->getPatch());
+        /** @var http_form_data $data */
+        $data = $this->getPatch();
+
+        return array_key_exists($name, $data);
     }
 
     /**
      * Checks whether $_POST superglobal has certain index
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasPost(string $name): bool
     {
-        return array_key_exists($name, $this->getPost());
+        /** @var http_form_data $data */
+        $data = $this->getPost();
+
+        return array_key_exists($name, $data);
     }
 
     /**
      * Checks whether the PUT data has certain index
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasPut(string $name): bool
     {
-        return array_key_exists($name, $this->getPut());
+        /** @var http_form_data $data */
+        $data = $this->getPut();
+
+        return array_key_exists($name, $data);
     }
 
     /**
      * Checks whether $_GET superglobal has certain index
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasQuery(string $name): bool
     {
@@ -1209,10 +1131,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether $_SERVER superglobal has certain index
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     final public function hasServer(string $name): bool
     {
@@ -1221,8 +1139,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether request has been made using ajax
-     *
-     * @return bool
      */
     public function isAjax(): bool
     {
@@ -1233,8 +1149,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is CONNECT.
      * if _SERVER["REQUEST_METHOD"]==="CONNECT"
-     *
-     * @return bool
      */
     public function isConnect(): bool
     {
@@ -1244,8 +1158,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is DELETE.
      * if _SERVER["REQUEST_METHOD"]==="DELETE"
-     *
-     * @return bool
      */
     public function isDelete(): bool
     {
@@ -1255,8 +1167,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is GET.
      * if _SERVER["REQUEST_METHOD"]==="GET"
-     *
-     * @return bool
      */
     public function isGet(): bool
     {
@@ -1266,8 +1176,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is HEAD.
      * if _SERVER["REQUEST_METHOD"]==="HEAD"
-     *
-     * @return bool
      */
     public function isHead(): bool
     {
@@ -1276,24 +1184,17 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether request content type contains json data
-     *
-     * @return bool
      */
     public function isJson(): bool
     {
         return $this->hasServer("CONTENT_TYPE") &&
-            stripos($this->getServer("CONTENT_TYPE"), "json") !== false;
+            stripos((string)$this->getServer("CONTENT_TYPE"), "json") !== false;
     }
 
     /**
      * Check if HTTP method match any of the passed methods
      * When strict is true it checks if validated methods are real HTTP methods
      *
-     * @param array|string $methods
-     * @param bool         $strict
-     *
-     * @return bool
-     * @throws Exception
      * @todo check the $methods type - refactor this !!
      */
     public function isMethod(mixed $methods, bool $strict = false): bool
@@ -1331,8 +1232,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is OPTIONS.
      * if _SERVER["REQUEST_METHOD"]==="OPTIONS"
-     *
-     * @return bool
      */
     public function isOptions(): bool
     {
@@ -1342,8 +1241,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is PATCH.
      * if _SERVER["REQUEST_METHOD"]==="PATCH"
-     *
-     * @return bool
      */
     public function isPatch(): bool
     {
@@ -1353,8 +1250,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is POST.
      * if _SERVER["REQUEST_METHOD"]==="POST"
-     *
-     * @return bool
      */
     public function isPost(): bool
     {
@@ -1364,8 +1259,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is PURGE (Squid and Varnish support).
      * if _SERVER["REQUEST_METHOD"]==="PURGE"
-     *
-     * @return bool
      */
     public function isPurge(): bool
     {
@@ -1375,8 +1268,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is PUT.
      * if _SERVER["REQUEST_METHOD"]==="PUT"
-     *
-     * @return bool
      */
     public function isPut(): bool
     {
@@ -1385,8 +1276,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether request has been made using any secure layer
-     *
-     * @return bool
      */
     public function isSecure(): bool
     {
@@ -1395,8 +1284,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks whether request has been made using SOAP
-     *
-     * @return bool
      */
     public function isSoap(): bool
     {
@@ -1416,8 +1303,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks if the `Request::getHttpHost` method will be use strict validation
      * of host name or not
-     *
-     * @return bool
      */
     public function isStrictHostCheck(): bool
     {
@@ -1427,8 +1312,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Checks whether HTTP method is TRACE.
      * if _SERVER["REQUEST_METHOD"]==="TRACE"
-     *
-     * @return bool
      */
     public function isTrace(): bool
     {
@@ -1437,10 +1320,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks if a method is a valid HTTP method
-     *
-     * @param string $method
-     *
-     * @return bool
      */
     public function isValidHttpMethod(string $method): bool
     {
@@ -1461,15 +1340,12 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Returns the number of files available
-     *
-     * @param bool $onlySuccessful
-     *
-     * @return int
      */
     public function numFiles(bool $onlySuccessful = false): int
     {
         $numberFiles = 0;
-        $files       = $_FILES;
+        /** @var http_php_files $files */
+        $files = $_FILES;
 
         if (empty($files)) {
             return 0;
@@ -1477,6 +1353,7 @@ class Request extends AbstractInjectionAware implements
 
         foreach ($files as $file) {
             if (isset($file['error'])) {
+                /** @var array<array-key, mixed>|int $error */
                 $error = $file['error'];
 
                 if (
@@ -1500,10 +1377,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Set the HTTP method parameter override flag
-     *
-     * @param bool $override
-     *
-     * @return Request
      */
     public function setHttpMethodParameterOverride(bool $override): static
     {
@@ -1516,12 +1389,8 @@ class Request extends AbstractInjectionAware implements
      * Sets automatic sanitizers/filters for a particular field and for
      * particular methods
      *
-     * @param string $name
-     * @param array  $filters
-     * @param array  $scope
-     *
-     * @return RequestInterface
-     * @throws Exception
+     * @phpstan-param list<string> $filters
+     * @phpstan-param list<string> $scope
      */
     public function setParameterFilters(
         string $name,
@@ -1532,10 +1401,13 @@ class Request extends AbstractInjectionAware implements
             throw new MissingFilters($name);
         }
 
+        /** @var Filter $filterService */
         $filterService = $this->getFilterService();
         foreach ($filters as $sanitizer) {
-            if (true !== $filterService->has($sanitizer)) {
-                throw new SanitizerNotFound($sanitizer);
+            if (true !== self::weakCallMethod($filterService, 'has', [$sanitizer])) {
+                /** @var SanitizerNotFound $exception */
+                $exception = self::weakNew(SanitizerNotFound::class, [$sanitizer]);
+                throw $exception;
             }
         }
 
@@ -1550,7 +1422,9 @@ class Request extends AbstractInjectionAware implements
         }
 
         foreach ($localScope as $scopeMethod) {
-            $this->queryFilters[strtoupper($scopeMethod)][$name] = $filters;
+            /** @var string $upperScope */
+            $upperScope                                 = self::weakCallArray('strtoupper', [$scopeMethod]);
+            $this->queryFilters[$upperScope][$name]     = $filters;
         }
 
         return $this;
@@ -1559,10 +1433,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * Sets if the `Request::getHttpHost` method must be use strict validation
      * of host name or not
-     *
-     * @param bool $flag
-     *
-     * @return RequestInterface
      */
     public function setStrictHostCheck(bool $flag = true): static
     {
@@ -1574,9 +1444,7 @@ class Request extends AbstractInjectionAware implements
     /**
      * Set a trusted proxy list for X-Forwarded-For header
      *
-     * @param array $trustedProxies
-     * @return RequestInterface
-     * @throws Exception
+     * @phpstan-param list<string> $trustedProxies
      */
     public function setTrustedProxies(array $trustedProxies): static
     {
@@ -1584,6 +1452,7 @@ class Request extends AbstractInjectionAware implements
 
         // sanitize IPs
         foreach ($trustedProxies as $trustedProxy) {
+            /** @var false|string $filtered */
             $filtered = $filterService->sanitize($trustedProxy, "ip");
             if ($filtered !== false) {
                 $this->trustedProxies[] = $filtered;
@@ -1596,9 +1465,6 @@ class Request extends AbstractInjectionAware implements
     /**
      * This header takes priority when parsing HTTP headers
      * The header return only 1 single IP address, prefixed with HTTP_ eg. HTTP_CLIENT_IP.
-     *
-     * @param  string $trustedProxyHeader
-     * @return RequestInterface
      */
     public function setTrustedProxyHeader(string $trustedProxyHeader): static
     {
@@ -1615,10 +1481,7 @@ class Request extends AbstractInjectionAware implements
     /**
      * Process a request header and return the one with best quality
      *
-     * @param array  $qualityParts
-     * @param string $name
-     *
-     * @return string
+     * @phpstan-param list<http_quality_part> $qualityParts
      */
     protected function getBestQuality(
         array $qualityParts,
@@ -1629,15 +1492,18 @@ class Request extends AbstractInjectionAware implements
         $selectedName = '';
 
         foreach ($qualityParts as $accept) {
+            /** @var string $acceptName */
+            $acceptName = $accept[$name];
+
             if (0 === $counter) {
                 $quality      = (float)$accept['quality'];
-                $selectedName = $accept[$name];
+                $selectedName = $acceptName;
             } else {
                 $acceptQuality = (float)$accept['quality'];
 
                 if ($acceptQuality > $quality) {
                     $quality      = $acceptQuality;
-                    $selectedName = $accept[$name];
+                    $selectedName = $acceptName;
                 }
             }
 
@@ -1651,15 +1517,7 @@ class Request extends AbstractInjectionAware implements
      * Helper to get data from superglobals, applying filters if needed.
      * If no parameters are given the superglobal is returned.
      *
-     * @param array       $source
-     * @param string|null $name
-     * @param mixed|null  $filters
-     * @param mixed|null  $defaultValue
-     * @param bool        $notAllowEmpty
-     * @param bool        $noRecursive
-     *
-     * @return mixed
-     * @throws Exception
+     * @phpstan-param http_form_data $source
      */
     protected function getHelper(
         array $source,
@@ -1687,10 +1545,13 @@ class Request extends AbstractInjectionAware implements
         }
 
         if (null !== $filters) {
+            /** @var array<array-key, array<array-key, mixed>|string>|string $sanitizers */
+            $sanitizers = $filters;
+
             $filterService = $this->getFilterService();
             $value         = $filterService->sanitize(
                 $value,
-                $filters,
+                $sanitizers,
                 $noRecursive
             );
 
@@ -1710,10 +1571,7 @@ class Request extends AbstractInjectionAware implements
      * Process a request header and return an array of values with their
      * qualities
      *
-     * @param string $serverIndex
-     * @param string $name
-     *
-     * @return array
+     * @phpstan-return list<http_quality_part>
      */
     protected function getQualityHeader(
         string $serverIndex,
@@ -1723,6 +1581,7 @@ class Request extends AbstractInjectionAware implements
         $serverValue   = $this->getServer($serverIndex);
         $serverValue   = (null === $serverValue) ? '' : $serverValue;
 
+        /** @var list<string> $parts */
         $parts = preg_split(
             "/,\\s*/",
             $serverValue,
@@ -1732,6 +1591,7 @@ class Request extends AbstractInjectionAware implements
 
         foreach ($parts as $part) {
             $headerParts = [];
+            /** @var list<string> $headerSplit */
             $headerSplit = preg_split(
                 "/\s*;\s*/",
                 trim($part),
@@ -1762,11 +1622,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Recursively counts file in an array of files
-     *
-     * @param mixed $data
-     * @param bool  $onlySuccessful
-     *
-     * @return int
      */
     protected function hasFileHelper(
         mixed $data,
@@ -1799,16 +1654,12 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Check if an IP address exists in CIDR range
-     *
-     * @param string $ip The IP address to check.
-     * @param string $cidr The CIDR range to compare against.
-     * @return bool True if the IP is in range, false otherwise.
      */
     protected function isIpAddressInCIDR(string $ip, string $cidr): bool
     {
         $parts       = explode('/', $cidr);
         $subnet      = $parts[0];
-        $maskLength  = $parts[1];
+        $maskLength  = (int)$parts[1];
 
         $ipBin     = inet_pton($ip);
         $subnetBin = inet_pton($subnet);
@@ -1817,14 +1668,18 @@ class Request extends AbstractInjectionAware implements
             return false; // Invalid IP
         }
 
-        $ipBits        = unpack("H*", $ipBin);
-        $subnetBits    = unpack("H*", $subnetBin);
+        /** @var array<int, string> $ipBits */
+        $ipBits = unpack("H*", $ipBin);
+        /** @var array<int, string> $subnetBits */
+        $subnetBits = unpack("H*", $subnetBin);
 
         $ipBits     = $ipBits[1];
         $subnetBits = $subnetBits[1];
 
         // Convert hex string to binary string
-        $ipBits     = hex2bin(str_pad($ipBits, strlen($ipBits), "0"));
+        /** @var string $ipBits */
+        $ipBits = hex2bin(str_pad($ipBits, strlen($ipBits), "0"));
+        /** @var string $subnetBits */
         $subnetBits = hex2bin(str_pad($subnetBits, strlen($subnetBits), "0"));
 
         $maskBytes     = (int)floor($maskLength / 8);
@@ -1843,7 +1698,7 @@ class Request extends AbstractInjectionAware implements
         $subnetByte = ord($subnetBits[$maskBytes]);
 
         $tempMask = (1 << (8 - $remainingBits)) - 1;
-        $mask = 0xFF ^ $tempMask;
+        $mask     = 0xFF ^ $tempMask;
 
         return ($ipByte & $mask) === ($subnetByte & $mask);
     }
@@ -1851,8 +1706,7 @@ class Request extends AbstractInjectionAware implements
     /**
      * Resolve authorization headers.
      *
-     * @return array
-     * @throws EventsException
+     * @phpstan-return http_request_headers
      */
     protected function resolveAuthorizationHeaders(): array
     {
@@ -1863,11 +1717,10 @@ class Request extends AbstractInjectionAware implements
             null !== $this->container &&
             null === $this->eventsManager
         ) {
-            if ($this->container instanceof DiInterface) {
-                $this->eventsManager = $this->container->getShared('eventsManager');
-            } else {
-                $this->eventsManager = $this->container->get('eventsManager');
-            }
+            /** @var EventsManagerInterface $eventsManager */
+            $eventsManager = $this->container->getShared('eventsManager');
+
+            $this->eventsManager = $eventsManager;
         }
 
         if (null !== $this->eventsManager) {
@@ -1879,7 +1732,10 @@ class Request extends AbstractInjectionAware implements
             );
 
             if (is_array($resolved)) {
-                $headers = array_merge($headers, $resolved);
+                /** @var http_request_headers $resolvedHeaders */
+                $resolvedHeaders = $resolved;
+
+                $headers = array_merge($headers, $resolvedHeaders);
             }
         }
 
@@ -1925,10 +1781,13 @@ class Request extends AbstractInjectionAware implements
 
         if (!isset($headers['Authorization'])) {
             if (isset($headers['Php-Auth-User'])) {
+                /** @var string $authUser */
+                $authUser = $headers['Php-Auth-User'];
+                /** @var string $authPassword */
+                $authPassword = $headers['Php-Auth-Pw'];
+
                 $headers['Authorization'] = 'Basic '
-                    . base64_encode(
-                        $headers['Php-Auth-User'] . ':' . $headers['Php-Auth-Pw']
-                    );
+                    . base64_encode($authUser . ':' . $authPassword);
             } elseif (isset($headers['Php-Auth-Digest'])) {
                 $headers['Authorization'] = $headers['Php-Auth-Digest'];
             }
@@ -1944,7 +1803,10 @@ class Request extends AbstractInjectionAware implements
             );
 
             if (is_array($resolved)) {
-                $headers = array_merge($headers, $resolved);
+                /** @var http_request_headers $resolvedHeaders */
+                $resolvedHeaders = $resolved;
+
+                $headers = array_merge($headers, $resolvedHeaders);
             }
         }
 
@@ -1952,21 +1814,19 @@ class Request extends AbstractInjectionAware implements
     }
 
     /**
-     * Smooth out $_FILES as a one dimension array with all files uploaded
+     * Smooth out $_FILES to have plain array with all files uploaded
      *
-     * @param array  $names
-     * @param array  $types
-     * @param array  $tmpNames
-     * @param array  $sizes
-     * @param array  $errors
-     * @param string $prefix
-     *
-     * @return array
+     * @phpstan-param  array<array-key, mixed> $names
+     * @phpstan-param  array<array-key, mixed> $types
+     * @phpstan-param  array<array-key, mixed> $tmp_names
+     * @phpstan-param  array<array-key, mixed> $sizes
+     * @phpstan-param  array<array-key, mixed> $errors
+     * @phpstan-return list<http_smooth_file>
      */
     protected function smoothFiles(
         array $names,
         array $types,
-        array $tmpNames,
+        array $tmp_names,
         array $sizes,
         array $errors,
         string $prefix
@@ -1979,7 +1839,7 @@ class Request extends AbstractInjectionAware implements
                 $files[] = [
                     'name'     => $name,
                     'type'     => $types[$index],
-                    'tmp_name' => $tmpNames[$index],
+                    'tmp_name' => $tmp_names[$index],
                     'size'     => $sizes[$index],
                     'error'    => $errors[$index],
                     'key'      => $key,
@@ -1987,12 +1847,21 @@ class Request extends AbstractInjectionAware implements
             }
 
             if (is_array($name)) {
+                /** @var array<array-key, mixed> $childTypes */
+                $childTypes = $types[$index];
+                /** @var array<array-key, mixed> $childTmpNames */
+                $childTmpNames = $tmp_names[$index];
+                /** @var array<array-key, mixed> $childSizes */
+                $childSizes = $sizes[$index];
+                /** @var array<array-key, mixed> $childErrors */
+                $childErrors = $errors[$index];
+
                 $parentFiles = $this->smoothFiles(
                     $name,
-                    $types[$index],
-                    $tmpNames[$index],
-                    $sizes[$index],
-                    $errors[$index],
+                    $childTypes,
+                    $childTmpNames,
+                    $childSizes,
+                    $childErrors,
                     $key
                 );
 
@@ -2007,9 +1876,6 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Checks the filter service and assigns it to the class parameter
-     *
-     * @return FilterInterface
-     * @throws Exception
      */
     private function getFilterService(): FilterInterface
     {
@@ -2018,11 +1884,10 @@ class Request extends AbstractInjectionAware implements
                 throw new FilterServiceUnavailable();
             }
 
-            if ($this->container instanceof DiInterface) {
-                $this->filterService = $this->container->getShared("filter");
-            } else {
-                $this->filterService = $this->container->get("filter");
-            }
+            /** @var FilterInterface $filterService */
+            $filterService = $this->container->getShared("filter");
+
+            $this->filterService = $filterService;
         }
 
         return $this->filterService;
@@ -2031,13 +1896,14 @@ class Request extends AbstractInjectionAware implements
     /**
      * Parses multipart/form-data from the raw body.
      *
-     * @return array
+     * @phpstan-return http_form_data
      */
     private function getFormData(): array
     {
         preg_match('/boundary=(.*)$/is', (string) $this->getContentType(), $matches);
 
-        $boundary = $matches[1];
+        $boundary = $matches[1] ?? '';
+        /** @var list<string> $bodyParts */
         $bodyParts = preg_split('/\R?-+' . preg_quote($boundary, '/') . '/s', $this->getRawBody());
 
         array_pop($bodyParts);
@@ -2049,8 +1915,11 @@ class Request extends AbstractInjectionAware implements
                 continue;
             }
 
-            $splited     = preg_split('/\R\R/', $bodyPart, 2);
-            $headers     = [];
+            /** @var list<string> $splited */
+            $splited = preg_split('/\R\R/', $bodyPart, 2);
+            /** @var array<string, array<int|string, string>|string> $headers */
+            $headers = [];
+            /** @var list<string> $headerParts */
             $headerParts = preg_split('/\R/s', $splited[0], -1, PREG_SPLIT_NO_EMPTY);
 
             foreach ($headerParts as $headerPart) {
@@ -2064,38 +1933,46 @@ class Request extends AbstractInjectionAware implements
 
                 if (strpos($headerValue, ';') !== false) {
                     $explodedHeader = explode(';', $headerValue);
+                    /** @var array<int|string, string> $headerValues */
+                    $headerValues = $headers[$headerName] ?? [];
 
                     foreach ($explodedHeader as $part) {
-                        $part = preg_replace('/"/', '', trim($part));
+                        /** @var string $cleanPart */
+                        $cleanPart = preg_replace('/"/', '', trim($part));
 
-                        if (strpos($part, '=') !== false) {
-                            $explodedPart = explode('=', $part, 2);
+                        if (strpos($cleanPart, '=') !== false) {
+                            $explodedPart = explode('=', $cleanPart, 2);
                             $namePart     = strtolower(trim($explodedPart[0]));
                             $valuePart    = trim(trim($explodedPart[1]), '"');
 
-                            $headers[$headerName][$namePart] = $valuePart;
+                            $headerValues[$namePart] = $valuePart;
                         } else {
-                            $headers[$headerName][] = $part;
+                            $headerValues[] = $cleanPart;
                         }
                     }
+
+                    $headers[$headerName] = $headerValues;
                 } else {
                     $headers[$headerName] = $headerValue;
                 }
             }
 
-            $dataset[$headers['content-disposition']['name']] = $splited[1];
+            /** @var array<int|string, string> $disposition */
+            $disposition = $headers['content-disposition'] ?? [];
+
+            $dataset[$disposition['name'] ?? ''] = $splited[1];
         }
 
         return $dataset;
     }
 
     /**
-     * Return post data from rawBody or urlencoded form data
+     * Return post data from rawBody, form data, or urlencoded form data
      *
-     * @param array|null $data
-     * @return array
+     * @phpstan-param  http_form_data|null $data
+     * @phpstan-return http_form_data
      */
-    private function getPostData(array|null $data): array
+    private function getPostData(array | null $data): array
     {
         if (empty($data)) {
             if ($this->isJson()) {
@@ -2106,7 +1983,8 @@ class Request extends AbstractInjectionAware implements
             ) {
                 $result = $this->getFormData();
             } else {
-                // fallback to application/x-www-form-urlencoded parsing raw body
+                // this is more like a fallback to application/x-www-form-urlencoded parsing raw body
+                // the web server should technically take care of adding these to $_POST, but who knows...
                 $result = [];
                 parse_str($this->getRawBody(), $result);
             }
@@ -2123,17 +2001,18 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Verify if given IP address is trusted
-     *
-     * @param string $ip
-     * @return bool
      */
     private function isProxyTrusted(string $ip): bool
     {
         foreach ($this->trustedProxies as $trusted) {
             if (strpos($trusted, '/') !== false) {
-                return $this->isIpAddressInCIDR($ip, $trusted);
+                if ($this->isIpAddressInCIDR($ip, $trusted)) {
+                    return true;
+                }
             } else {
-                return $ip === $trusted;
+                if ($ip === $trusted) {
+                    return true;
+                }
             }
         }
 
@@ -2142,14 +2021,11 @@ class Request extends AbstractInjectionAware implements
 
     /**
      * Verify if given IP address is public, eg. not private or reserved IP
-     *
-     * @param string $forwardedIp
-     * @return string|false
-     * @throws \Phalcon\Filter\Exception
      */
-    private function isValidPublicIp(string $forwardedIp): string | false
+    private function isValidPublicIp(string $forwardedIp): false | string
     {
         $filterService = $this->getFilterService();
+        /** @var false|string $filtered */
         $filtered = $filterService->sanitize($forwardedIp, [
             "ip" => [
                 "filter" => FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
@@ -2160,12 +2036,11 @@ class Request extends AbstractInjectionAware implements
     }
 
     /**
-     * @param array  $files
-     * @param bool   $namedKeys
-     * @param array  $input
-     * @param string $key
+     * Helper to build the uploaded files array
      *
-     * @return array
+     * @phpstan-param  http_uploaded_files $files
+     * @phpstan-param  http_uploaded_file  $input
+     * @phpstan-return http_uploaded_files
      */
     private function processFiles(
         array $files,

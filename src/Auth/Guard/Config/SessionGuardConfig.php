@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -38,6 +38,8 @@ class SessionGuardConfig extends AbstractGuardConfig
 
     private readonly string $rememberName;
 
+    private readonly bool $rememberSecure;
+
     private readonly int $rememberTtl;
 
     /**
@@ -48,14 +50,16 @@ class SessionGuardConfig extends AbstractGuardConfig
         ?string $name = null,
         ?string $rememberName = null,
         ?int $rememberTtl = null,
+        bool $rememberSecure = true,
     ) {
         $this->validateNonEmpty('suffix', $suffix);
         $this->validateNonEmpty('name', $name);
         $this->validateNonEmpty('rememberName', $rememberName);
 
-        $this->name         = $name ?? $this->derive('auth', $suffix);
-        $this->rememberName = $rememberName ?? $this->derive('remember', $suffix);
-        $this->rememberTtl  = $rememberTtl ?? self::DEFAULT_REMEMBER_TTL;
+        $this->name           = $name ?? $this->derive('auth', $suffix);
+        $this->rememberName   = $rememberName ?? $this->derive('remember', $suffix);
+        $this->rememberTtl    = $rememberTtl ?? self::DEFAULT_REMEMBER_TTL;
+        $this->rememberSecure = $rememberSecure;
 
         if ($this->name === $this->rememberName) {
             throw new SessionNamesMustDiffer();
@@ -70,6 +74,16 @@ class SessionGuardConfig extends AbstractGuardConfig
     public function getRememberName(): string
     {
         return $this->rememberName;
+    }
+
+    /**
+     * Whether the remember-me cookie carries the Secure flag. Defaults to
+     * true: the cookie is a bearer credential. Set it to false only for a
+     * deployment that serves plain HTTP on purpose.
+     */
+    public function getRememberSecure(): bool
+    {
+        return $this->rememberSecure;
     }
 
     public function getRememberTtl(): int

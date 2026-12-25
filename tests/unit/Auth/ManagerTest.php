@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -40,6 +40,7 @@ use Phalcon\Tests\Unit\Auth\Fake\FakeSessionManager;
 final class ManagerTest extends AbstractUnitTestCase
 {
     private Memory $adapter;
+
     private Security $security;
 
     protected function setUp(): void
@@ -109,6 +110,21 @@ final class ManagerTest extends AbstractUnitTestCase
         $manager->access('auth');
 
         $this->assertInstanceOf(Auth::class, $manager->getAccess());
+    }
+
+    public function testAccessResolvesFreshGateFromSharedDiService(): void
+    {
+        $di = new Di();
+        $di->setShared(Auth::class, Auth::class);
+
+        $manager = new Manager(new AccessLocator($di));
+        $manager->access('auth');
+        $manager->except('admin');
+
+        $manager->access('auth');
+
+        $this->assertSame([], $manager->getAccess()->getExceptActions());
+        $this->assertSame([], $di->getShared(Auth::class)->getExceptActions());
     }
 
     public function testAccessResolvesUnregisteredBinaryGateOnLegacyDi(): void

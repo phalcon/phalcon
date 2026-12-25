@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,7 +16,6 @@ namespace Phalcon\Tests\Database\Db\Dialect;
 use Phalcon\Db\Column;
 use Phalcon\Db\Dialect\Mysql;
 use Phalcon\Db\Dialect\Postgresql;
-use Phalcon\Db\Dialect\Sqlite;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -141,6 +140,33 @@ final class ModifyColumnTest extends AbstractDatabaseTestCase
             $columnNew,
             $columnOld
         );
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * A column comment is a string literal: quotes and backslashes are
+     * escaped like the DEFAULT clause, so a comment cannot end the literal.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-26
+     */
+    #[Group('mysql')]
+    public function testDbDialectModifyColumnEscapesComment(): void
+    {
+        $dialect = new Mysql();
+        $column  = new Column(
+            'note',
+            [
+                'type'    => Column::TYPE_VARCHAR,
+                'size'    => 10,
+                'comment' => "O'Brien\\ \"x\"); DROP TABLE secrets;--",
+            ]
+        );
+
+        $actual = $dialect->modifyColumn('table', 'schema', $column);
+
+        $expected = 'ALTER TABLE `schema`.`table` MODIFY `note` VARCHAR(10) NOT NULL '
+            . "COMMENT 'O''Brien\\\\ \"x\"); DROP TABLE secrets;--'";
         $this->assertSame($expected, $actual);
     }
 

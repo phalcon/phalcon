@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -81,6 +81,7 @@ final class CookiesTest extends AbstractHttpBase
         $actual   = $cookieArray['x-user-id']->getValue();
         $this->assertSame($expected, $actual);
     }
+
     /**
      * @issue  https://github.com/phalcon/cphalcon/issues/12978
      * @author Phalcon Team <team@phalcon.io>

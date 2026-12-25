@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,11 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidator;
-use Phalcon\Filter\Validation\Exception;
 use Phalcon\Filter\Validation\Exceptions\MissingMbstring;
-use Phalcon\Messages\Message;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\InfoTrait;
 
 use function is_array;
@@ -62,20 +62,20 @@ use function strcmp;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class Confirmation extends AbstractValidator
 {
     use InfoTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field must be the same as :with";
+    protected $template = "Field :field must be the same as :with";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -84,22 +84,37 @@ class Confirmation extends AbstractValidator
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
+        /**
+         * Validation iterates its validators by field name, so the field is
+         * a string here. The parameter is mixed to match the untyped Zephir
+         * signature.
+         *
+         * @var string $field
+         */
         $fieldWith = $this->getOption("with");
 
         if (is_array($fieldWith)) {
             $fieldWith = $fieldWith[$field];
         }
 
-        $value     = $validation->getValue($field);
-        $valueWith = $validation->getValue($fieldWith);
+        /**
+         * The "with" option names the field to compare against.
+         *
+         * @var string $fieldWith
+         */
+
+        $value     = self::weakCallMethod($validation, 'getValue', [$field]);
+        $valueWith = self::weakCallMethod($validation, 'getValue', [$fieldWith]);
+
+        if (
+            $this->rejectNonStringable($validation, $field, $value)
+            || $this->rejectNonStringable($validation, $field, $valueWith)
+        ) {
+            return false;
+        }
 
         if (!$this->compare((string)$value, (string)$valueWith)) {
             $labelWith = $this->getOption("labelWith");
@@ -128,11 +143,6 @@ class Confirmation extends AbstractValidator
 
     /**
      * Compare strings
-     *
-     * @param string $a
-     * @param string $b
-     *
-     * @return bool
      */
     final protected function compare(string $a, string $b): bool
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,6 +16,7 @@ namespace Phalcon\Db\Adapter\Pdo;
 use PDO;
 use PDOException;
 use PDOStatement;
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Adapter\AbstractAdapter;
 use Phalcon\Db\Column;
 use Phalcon\Db\Exception;
@@ -23,10 +24,13 @@ use Phalcon\Db\Exceptions\CannotPrepareStatement;
 use Phalcon\Db\Exceptions\InvalidBindParameter;
 use Phalcon\Db\Exceptions\MatchedParameterNotFound;
 use Phalcon\Db\Exceptions\NoActiveTransaction;
+use Phalcon\Db\Reference;
+use Phalcon\Db\ReferenceInterface;
 use Phalcon\Db\Result\PdoResult;
 use Phalcon\Db\ResultInterface;
 use Phalcon\Events\Exception as EventsException;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Throwable;
 
 use function array_merge;
@@ -56,28 +60,35 @@ use function preg_replace;
  *
  * $connection = new Mysql($config);
  *```
+ *
+ * @phpstan-import-type db_bind_params from DbTypes
+ * @phpstan-import-type db_bind_types from DbTypes
+ * @phpstan-import-type db_describe_row from DbTypes
+ * @phpstan-import-type db_descriptor from DbTypes
+ * @phpstan-import-type db_dsn_defaults from DbTypes
+ * @phpstan-import-type db_error_info from DbTypes
+ * @phpstan-import-type db_pdo_options from DbTypes
+ * @phpstan-import-type db_reference_build from DbTypes
  */
 abstract class AbstractPdo extends AbstractAdapter
 {
+    use WeakTypesTrait;
+
+    public const BIND_PATTERN = "/\\?([0-9]+)|:([a-zA-Z0-9_]+):/";
+
     /**
      * Last affected rows
-     *
-     * @var int
      */
     protected int $affectedRows = 0;
 
     /**
      * Whether to transparently reconnect and retry once when a query fails
      * because the connection was lost. Opt-in; off by default.
-     *
-     * @var bool
      */
     protected bool $autoReconnect = false;
 
     /**
      * PDO Handler
-     *
-     * @var PDO|null
      */
     protected PDO | null $pdo = null;
 
@@ -95,6 +106,8 @@ abstract class AbstractPdo extends AbstractAdapter
      *                          'dsn'          => null,
      *                          'charset'      => 'utf8mb4',
      *                          ]
+     *
+     * @phpstan-param db_descriptor $descriptor
      */
     public function __construct(array $descriptor)
     {
@@ -123,14 +136,13 @@ abstract class AbstractPdo extends AbstractAdapter
     /**
      * Starts a transaction in the connection
      *
-     * @param bool $nesting
-     *
-     * @return bool
      * @throws EventsException
      * @throws Exception
      */
     public function begin(bool $nesting = true): bool
     {
+        $this->resetStaleTransactionLevel();
+
         /**
          * Increase the transaction nesting level
          */
@@ -145,7 +157,17 @@ abstract class AbstractPdo extends AbstractAdapter
              */
             $this->fireManagerEvent("db:beginTransaction");
 
-            return $this->pdo->beginTransaction();
+            /**
+             * Decrease the transaction nesting level if the transaction
+             * does not start
+             */
+            try {
+                return $this->pdo->beginTransaction();
+            } catch (Throwable $exception) {
+                $this->transactionLevel--;
+
+                throw $exception;
+            }
         }
 
         /**
@@ -166,14 +188,22 @@ abstract class AbstractPdo extends AbstractAdapter
          */
         $this->fireManagerEvent("db:createSavepoint", $savepointName);
 
-        return $this->createSavepoint($savepointName);
+        /**
+         * Decrease the transaction nesting level if the savepoint is not
+         * created
+         */
+        try {
+            return $this->createSavepoint($savepointName);
+        } catch (Throwable $exception) {
+            $this->transactionLevel--;
+
+            throw $exception;
+        }
     }
 
     /**
      * Closes the active connection returning success. Phalcon automatically
      * closes and destroys active connections when the request ends
-     *
-     * @return void
      */
     public function close(): void
     {
@@ -183,14 +213,13 @@ abstract class AbstractPdo extends AbstractAdapter
     /**
      * Commits the active transaction in the connection
      *
-     * @param bool $nesting
-     *
-     * @return bool
      * @throws EventsException
      * @throws Exception
      */
     public function commit(bool $nesting = true): bool
     {
+        $this->resetStaleTransactionLevel();
+
         /**
          * Check the transaction nesting level
          */
@@ -209,22 +238,17 @@ abstract class AbstractPdo extends AbstractAdapter
              */
             $this->transactionLevel--;
 
-            $result = $this->pdo->commit();
-
             /**
-             * When error mode is set to silent or warning, we need to check result and trigger event only when
-             * $result is not false.
+             * Increase the transaction nesting level if the transaction
+             * does not commit
              */
-            if ($result === false) {
-                return false;
+            try {
+                return $this->pdo->commit();
+            } catch (Throwable $exception) {
+                $this->transactionLevel++;
+
+                throw $exception;
             }
-
-            /**
-             * Notify the events manager about the committed transaction
-             */
-            $this->fireManagerEvent('db:transactionCommitted');
-
-            return true;
         }
 
         /**
@@ -255,22 +279,18 @@ abstract class AbstractPdo extends AbstractAdapter
          * Reduce the transaction nesting level
          */
         $this->transactionLevel--;
-        $result = $this->releaseSavepoint($savepointName);
 
         /**
-         * When error mode is set to silent or warning, we need to check result and trigger event only when
-         * $result is not false.
+         * Increase the transaction nesting level if the savepoint is not
+         * released
          */
-        if ($result === false) {
-            return false;
+        try {
+            return $this->releaseSavepoint($savepointName);
+        } catch (Throwable $exception) {
+            $this->transactionLevel++;
+
+            throw $exception;
         }
-
-        /**
-         * Notify the events manager about the released savepoint
-         */
-        $this->fireManagerEvent('db:savepointReleased', $savepointName);
-
-        return true;
     }
 
     /**
@@ -296,16 +316,22 @@ abstract class AbstractPdo extends AbstractAdapter
      * // Reconnect
      * $connection->connect();
      * ```
+     *
+     * @phpstan-param db_descriptor $descriptor
      */
     public function connect(array $descriptor = []): void
     {
+        /** @var list<string> $dsnParts */
         $dsnParts   = [];
         $descriptor = !empty($descriptor) ? $descriptor : $this->descriptor;
 
         // Check for a username or use null as default
+        /** @var string|null $userName */
         $userName = $descriptor["username"] ?? null;
+        /** @var string|null $password */
         $password = $descriptor["password"] ?? null;
-        $options  = [];
+        /** @var db_pdo_options $options */
+        $options = [];
 
         /**
          * Check if the developer has defined custom options or create one from
@@ -329,7 +355,9 @@ abstract class AbstractPdo extends AbstractAdapter
         // Check if the user has defined a custom dsn string. It should be in
         // the form of key=value with semicolons delineating sections.
         if (isset($descriptor["dsn"])) {
-            $dsnParts[] = $descriptor["dsn"];
+            /** @var string $dsn */
+            $dsn        = $descriptor["dsn"];
+            $dsnParts[] = $dsn;
         }
 
         /**
@@ -349,6 +377,7 @@ abstract class AbstractPdo extends AbstractAdapter
          * descriptor. At this point the descriptor should be a valid DSN
          * key-value map due to all other values having been removed.
          */
+        /** @var db_dsn_defaults $dsnAttributesMap */
         $dsnAttributesMap = array_merge($this->getDsnDefaults(), $descriptor);
 
         foreach ($dsnAttributesMap as $key => $value) {
@@ -359,12 +388,12 @@ abstract class AbstractPdo extends AbstractAdapter
         $dsnAttributes = implode(";", $dsnParts);
 
         // Create the connection using PDO
-        $this->pdo = new PDO(
-            $this->type . ":" . $dsnAttributes,
-            $userName,
-            $password,
-            $options
+        /** @var PDO $pdo */
+        $pdo       = self::weakNew(
+            PDO::class,
+            [$this->type . ":" . $dsnAttributes, $userName, $password, $options]
         );
+        $this->pdo = $pdo;
     }
 
     /**
@@ -381,18 +410,18 @@ abstract class AbstractPdo extends AbstractAdapter
      * );
      *```
      *
-     * @param string $sql
-     * @param array  $parameters
+     * @phpstan-param db_bind_params $params
      *
-     * @return array<string, list|string|null>
+     * @phpstan-return array{sql: string, params: list<mixed>}
+     *
      * @throws Exception
      */
     public function convertBoundParams(
         string $sql,
-        array $parameters = []
+        array $params = []
     ): array {
         $placeHolders = [];
-        $bindPattern  = "/\\?(\d+)|:(\w+):/";
+        $bindPattern  = self::BIND_PATTERN;
         $matches      = null;
         $setOrder     = 2;
 
@@ -401,23 +430,25 @@ abstract class AbstractPdo extends AbstractAdapter
             preg_match_all($bindPattern, $sql, $matches, $setOrder)
         ) {
             foreach ($matches as $placeMatch) {
-                if (isset($parameters[$placeMatch[1]])) {
-                    $value = $parameters[$placeMatch[1]];
+                /** @var array<int, string> $placeMatch */
+                if (isset($params[$placeMatch[1]])) {
+                    $value = $params[$placeMatch[1]];
                 } else {
                     if (!isset($placeMatch[2])) {
                         throw new MatchedParameterNotFound();
                     }
 
-                    if (!isset($parameters[$placeMatch[2]])) {
+                    if (!isset($params[$placeMatch[2]])) {
                         throw new MatchedParameterNotFound();
                     }
 
-                    $value = $parameters[$placeMatch[2]];
+                    $value = $params[$placeMatch[2]];
                 }
 
                 $placeHolders[] = $value;
             }
 
+            /** @var string $boundSql */
             $boundSql = preg_replace($bindPattern, "?", $sql);
         }
 
@@ -429,8 +460,6 @@ abstract class AbstractPdo extends AbstractAdapter
 
     /**
      * Ensures the connection is alive, reconnecting in place if it is not.
-     *
-     * @return void
      */
     public function ensureConnection(): void
     {
@@ -446,14 +475,10 @@ abstract class AbstractPdo extends AbstractAdapter
      *```php
      * $escapedStr = $connection->escapeString("some dangerous value");
      *```
-     *
-     * @param string $input
-     *
-     * @return string
      */
-    public function escapeString(string $input): string
+    public function escapeString(string $str): string
     {
-        return $this->pdo->quote($input);
+        return self::weakReturnString($this->pdo->quote($str));
     }
 
     /**
@@ -476,11 +501,6 @@ abstract class AbstractPdo extends AbstractAdapter
      * );
      *```
      *
-     * @param string $sqlStatement
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return bool
      * @throws Exception
      * @throws EventsException
      */
@@ -562,6 +582,9 @@ abstract class AbstractPdo extends AbstractAdapter
      *     ]
      * );
      *```
+     *
+     * @phpstan-param db_bind_params $placeholders
+     * @phpstan-param db_bind_types  $dataTypes
      */
     public function executePrepared(
         PDOStatement $statement,
@@ -590,7 +613,7 @@ abstract class AbstractPdo extends AbstractAdapter
                     $type      = Column::BIND_SKIP;
                 } else {
                     $castValue = $value;
-                    if (true === $forceCasting && !is_array($value)) {
+                    if ($forceCasting && !is_array($value)) {
                         $castValue = match ($type) {
                             Column::BIND_PARAM_INT  => intval($value),
                             Column::BIND_PARAM_STR  => (string)$value,
@@ -642,8 +665,6 @@ abstract class AbstractPdo extends AbstractAdapter
 
     /**
      * Returns whether transparent auto-reconnect is enabled.
-     *
-     * @return bool
      */
     public function getAutoReconnect(): bool
     {
@@ -653,27 +674,26 @@ abstract class AbstractPdo extends AbstractAdapter
     /**
      * Return the error info, if any
      *
-     * @return array
+     * @phpstan-return db_error_info
      */
     public function getErrorInfo(): array
     {
-        return $this->pdo->errorInfo();
+        /** @var db_error_info $errorInfo */
+        $errorInfo = $this->pdo->errorInfo();
+
+        return $errorInfo;
     }
 
     /**
      * Return internal PDO handler
-     *
-     * @return PDO|null
      */
-    public function getInternalHandler(): PDO | null
+    public function getInternalHandler(): mixed
     {
         return $this->pdo;
     }
 
     /**
      * Returns the current transaction nesting level
-     *
-     * @return int
      */
     public function getTransactionLevel(): int
     {
@@ -691,8 +711,6 @@ abstract class AbstractPdo extends AbstractAdapter
      *     $connection->isUnderTransaction()
      * );
      *```
-     *
-     * @return bool
      */
     public function isUnderTransaction(): bool
     {
@@ -720,12 +738,8 @@ abstract class AbstractPdo extends AbstractAdapter
      * // Getting the generated id
      * $id = $connection->lastInsertId();
      *```
-     *
-     * @param string|null $name
-     *
-     * @return string|bool
      */
-    public function lastInsertId(string | null $name = null): string | bool
+    public function lastInsertId(string | null $name = null): bool | string
     {
         return $this->pdo->lastInsertId($name);
     }
@@ -733,8 +747,6 @@ abstract class AbstractPdo extends AbstractAdapter
     /**
      * Checks whether the underlying connection is still alive by issuing a
      * trivial query. Returns false if there is no handle or the probe fails.
-     *
-     * @return bool
      */
     public function ping(): bool
     {
@@ -771,10 +783,6 @@ abstract class AbstractPdo extends AbstractAdapter
      *     ]
      * );
      *```
-     *
-     * @param string $sqlStatement
-     *
-     * @return PDOStatement
      */
     public function prepare(string $sqlStatement): PDOStatement
     {
@@ -800,11 +808,6 @@ abstract class AbstractPdo extends AbstractAdapter
      * );
      *```
      *
-     * @param string $sqlStatement
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return ResultInterface|bool
      * @throws EventsException
      * @throws Exception
      */
@@ -812,7 +815,7 @@ abstract class AbstractPdo extends AbstractAdapter
         string $sqlStatement,
         array $bindParams = [],
         array $bindTypes = []
-    ): ResultInterface | bool {
+    ): bool | ResultInterface {
         /**
          * Execute the beforeQuery event if an EventsManager is available
          */
@@ -866,14 +869,13 @@ abstract class AbstractPdo extends AbstractAdapter
     /**
      * Rollbacks the active transaction in the connection
      *
-     * @param bool $nesting
-     *
-     * @return bool
      * @throws EventsException
      * @throws Exception
      */
     public function rollback(bool $nesting = true): bool
     {
+        $this->resetStaleTransactionLevel();
+
         /**
          * Check the transaction nesting level
          */
@@ -888,15 +890,12 @@ abstract class AbstractPdo extends AbstractAdapter
             $this->fireManagerEvent("db:rollbackTransaction");
 
             /**
-             * Reduce the transaction nesting level
+             * Reduce the transaction nesting level. The level stays reduced
+             * if the rollback fails
              */
             $this->transactionLevel--;
 
-            $result = $this->pdo->rollback();
-
-            $this->fireManagerEvent('db:transactionRolledBack');
-
-            return $result;
+            return $this->pdo->rollback();
         }
 
         /**
@@ -924,7 +923,8 @@ abstract class AbstractPdo extends AbstractAdapter
         $this->fireManagerEvent("db:rollbackSavepoint", $savepointName);
 
         /**
-         * Reduce the transaction nesting level
+         * Reduce the transaction nesting level. The level stays reduced if
+         * the rollback fails
          */
         $this->transactionLevel--;
 
@@ -933,10 +933,6 @@ abstract class AbstractPdo extends AbstractAdapter
 
     /**
      * Enables or disables transparent auto-reconnect on a lost connection.
-     *
-     * @param bool $autoReconnect
-     *
-     * @return static
      */
     public function setAutoReconnect(bool $autoReconnect): static
     {
@@ -946,7 +942,70 @@ abstract class AbstractPdo extends AbstractAdapter
     }
 
     /**
+     * Builds the Phalcon\Db\Reference objects from the rows of the
+     * describeReferences() SQL statement (MySQL and PostgreSQL)
+     *
+     * @param array<array-key, mixed> $records
+     *
+     * @return array<array-key, ReferenceInterface>
+     */
+    protected function buildReferences(array $records): array
+    {
+        /** @var array<array-key, db_reference_build> $references */
+        $references = [];
+
+        foreach ($records as $reference) {
+            /**
+             * The constraint name is never null.
+             *
+             * @var db_describe_row $reference
+             * @var string          $constraintName
+             */
+            $constraintName    = $reference[2];
+            $columns           = $references[$constraintName]["columns"] ?? [];
+            $referenceDelete   = $references[$constraintName]["onDelete"] ?? $reference[7];
+            $referenceUpdate   = $references[$constraintName]["onUpdate"] ?? $reference[6];
+            $referencedColumns = $references[$constraintName]["referencedColumns"] ?? [];
+            $referencedSchema  = $references[$constraintName]["referencedSchema"] ?? $reference[3];
+            $referencedTable   = $references[$constraintName]["referencedTable"] ?? $reference[4];
+
+            $columns[]           = $reference[1];
+            $referencedColumns[] = $reference[5];
+
+            $references[$constraintName] = [
+                "referencedSchema"  => $referencedSchema,
+                "referencedTable"   => $referencedTable,
+                "columns"           => $columns,
+                "referencedColumns" => $referencedColumns,
+                "onUpdate"          => $referenceUpdate,
+                "onDelete"          => $referenceDelete,
+            ];
+        }
+
+        $referenceObjects = [];
+        foreach ($references as $name => $arrayReference) {
+            /** @var Reference $referenceObject */
+            $referenceObject         = self::weakNew(Reference::class, [
+                $name,
+                [
+                    "referencedSchema"  => $arrayReference["referencedSchema"],
+                    "referencedTable"   => $arrayReference["referencedTable"],
+                    "columns"           => $arrayReference["columns"],
+                    "referencedColumns" => $arrayReference["referencedColumns"],
+                    "onUpdate"          => $arrayReference["onUpdate"],
+                    "onDelete"          => $arrayReference["onDelete"],
+                ],
+            ]);
+            $referenceObjects[$name] = $referenceObject;
+        }
+
+        return $referenceObjects;
+    }
+
+    /**
      * Returns PDO adapter DSN defaults as a key-value map.
+     *
+     * @phpstan-return db_dsn_defaults
      */
     abstract protected function getDsnDefaults(): array;
 
@@ -954,10 +1013,6 @@ abstract class AbstractPdo extends AbstractAdapter
      * Recognizes whether an exception represents a lost ("gone away")
      * connection. The base adapter cannot know driver specifics, so it
      * returns false; concrete adapters override this.
-     *
-     * @param Throwable $exception
-     *
-     * @return bool
      */
     protected function isConnectionError(Throwable $exception): bool
     {
@@ -968,6 +1023,8 @@ abstract class AbstractPdo extends AbstractAdapter
      * Constructs the SQL statement (with parameters)
      *
      * @see https://stackoverflow.com/a/8403150
+     *
+     * @phpstan-param db_bind_params $parameters
      */
     protected function prepareRealSql(string $statement, array $parameters): void
     {
@@ -986,15 +1043,18 @@ abstract class AbstractPdo extends AbstractAdapter
                 if (is_string($value)) {
                     $values[$key] = "'" . $value . "'";
                 } elseif (is_array($value)) {
+                    /** @var array<array-key, string> $value */
                     $values[$key] = "'" . implode("','", $value) . "'";
                 } elseif (null === $value) {
                     $values[$key] = "NULL";
                 }
             }
 
+            /** @var array<array-key, string> $values */
             $result = preg_replace($keys, $values, $statement, 1);
         }
 
+        /** @var string $result */
         $this->realSqlStatement = $result;
     }
 
@@ -1002,10 +1062,6 @@ abstract class AbstractPdo extends AbstractAdapter
      * Whether a failed query may be transparently retried after reconnecting.
      * Only when auto-reconnect is on, we are not in a transaction, and the
      * failure is a recognized connection loss.
-     *
-     * @param Throwable $exception
-     *
-     * @return bool
      */
     private function canReconnect(Throwable $exception): bool
     {
@@ -1024,17 +1080,14 @@ abstract class AbstractPdo extends AbstractAdapter
      * Runs the actual write against PDO and returns the affected-rows count
      * (or the raw exec() return for unprepared statements).
      *
-     * @param string $sqlStatement
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return int|false
+     * @phpstan-param db_bind_params $bindParams
+     * @phpstan-param db_bind_types  $bindTypes
      */
     private function executeStatement(
         string $sqlStatement,
         array $bindParams,
         array $bindTypes
-    ): int | false {
+    ): false | int {
         $affectedRows = 0;
 
         if (!empty($bindParams)) {
@@ -1058,8 +1111,6 @@ abstract class AbstractPdo extends AbstractAdapter
 
     /**
      * Notifies listeners that the connection was lost and re-establishes it.
-     *
-     * @return void
      */
     private function handleConnectionLost(): void
     {
@@ -1071,11 +1122,9 @@ abstract class AbstractPdo extends AbstractAdapter
     /**
      * Prepares and executes a read statement, returning the live PDOStatement.
      *
-     * @param string $sqlStatement
-     * @param array  $params
-     * @param array  $types
+     * @phpstan-param db_bind_params $params
+     * @phpstan-param db_bind_types  $types
      *
-     * @return PDOStatement
      * @throws CannotPrepareStatement
      */
     private function queryStatement(
@@ -1089,5 +1138,21 @@ abstract class AbstractPdo extends AbstractAdapter
         }
 
         return $this->executePrepared($statement, $params, $types);
+    }
+
+    /**
+     * Resets the transaction nesting level when the connection has no active
+     * transaction. This occurs after an implicit commit, a reconnect or when
+     * the transaction ends outside of the adapter.
+     */
+    private function resetStaleTransactionLevel(): void
+    {
+        if (
+            $this->transactionLevel > 0 &&
+            null !== $this->pdo &&
+            false === $this->pdo->inTransaction()
+        ) {
+            $this->transactionLevel = 0;
+        }
     }
 }

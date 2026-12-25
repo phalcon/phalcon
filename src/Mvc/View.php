@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,31 +17,21 @@ use Closure;
 use Phalcon\Di\Injectable;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
+use Phalcon\Events\ManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Mvc\View\Engine\AbstractEngine;
+use Phalcon\Mvc\View\Engine\EngineInterface;
 use Phalcon\Mvc\View\Engine\Php as PhpEngine;
 use Phalcon\Mvc\View\Exception;
 use Phalcon\Mvc\View\Exceptions\InvalidEngineRegistration;
+use Phalcon\Mvc\View\Exceptions\InvalidViewsDirType;
 use Phalcon\Mvc\View\Exceptions\ViewNotFound;
 use Phalcon\Mvc\View\Exceptions\ViewsDirItemMustBeString;
 use Phalcon\Mvc\View\Exceptions\ViewServicesUnavailable;
 use Phalcon\Mvc\View\Traits\ViewParamsTrait;
-use Phalcon\Mvc\ViewInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Phalcon\Traits\Php\FileTrait;
 use Phalcon\Traits\Support\Helper\Str\DirSeparatorTrait;
-
-use function array_keys;
-use function array_merge;
-use function call_user_func;
-use function call_user_func_array;
-use function explode;
-use function file_exists;
-use function is_array;
-use function is_object;
-use function is_string;
-use function ob_end_clean;
-use function ob_get_clean;
-use function ob_get_contents;
-use function ob_start;
-use function strlen;
 
 use const PHP_OS;
 
@@ -73,124 +63,104 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 {
     use DirSeparatorTrait;
     use EventsAwareTrait;
+    use FileTrait;
     use ViewParamsTrait;
+    use WeakTypesTrait;
 
     /**
      * Render Level: To the action view
      */
     public const LEVEL_ACTION_VIEW = 1;
+
     /**
      * Render Level: Render to the templates "after"
      */
     public const LEVEL_AFTER_TEMPLATE = 4;
+
     /**
      * Render Level: To the templates "before"
      */
     public const LEVEL_BEFORE_TEMPLATE = 2;
+
     /**
      * Render Level: To the controller layout
      */
     public const LEVEL_LAYOUT = 3;
+
     /**
      * Render Level: To the main layout
      */
     public const LEVEL_MAIN_LAYOUT = 5;
+
     /**
      * Render Level: No render any view
      */
     public const LEVEL_NO_RENDER = 0;
-    /**
-     * @var string
-     */
+
     protected string $actionName;
 
     /**
-     * @var array
+     * @phpstan-var list<string>
      */
     protected array $activeRenderPaths = [];
 
-    /**
-     * @var string
-     */
     protected string $basePath = "";
 
-    /**
-     * @var string
-     */
     protected string $controllerName;
 
-    /**
-     * @var int
-     */
     protected int $currentRenderLevel = 0;
 
-    /**
-     * @var bool
-     */
     protected bool $disabled = false;
 
     /**
-     * @var array
+     * @phpstan-var array<int, bool|int>
      */
     protected array $disabledLevels = [];
 
     /**
-     * @var array|false
+     * @phpstan-var array<string, EngineInterface>|false
      */
     protected array | false $engines = false; // TODO: Make always array
 
-    /**
-     * @var string|null
-     */
     protected string | null $layout = null;
 
-    /**
-     * @var string
-     */
     protected string $layoutsDir = "";
 
-    /**
-     * @var string
-     */
     protected string $mainView = "index";
 
     /**
-     * @var array
+     * @phpstan-var array<string, mixed>
      */
     protected array $params = [];
 
-    /**
-     * @var string
-     */
     protected string $partialsDir = "";
 
     /**
-     * @var array|null
+     * @phpstan-var array{0: string, 1?: string|null}|null
      */
     protected array | null $pickView = null;
 
-    /**
-     * @var int
-     */
     protected int $renderLevel = 5;
 
     /**
-     * @var array
+     * @phpstan-var list<string>
      */
     protected array $templatesAfter = [];
 
     /**
-     * @var array
+     * @phpstan-var list<string>
      */
     protected array $templatesBefore = [];
 
     /**
-     * @var array|string
+     * @phpstan-var list<string>|string
      */
     protected array | string $viewsDirs = [];
 
     /**
      * Phalcon\Mvc\View constructor
+     *
+     * @phpstan-param array<string, mixed> $options
      */
     public function __construct(
         protected array $options = []
@@ -204,13 +174,11 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * echo $this->view->products;
      *```
      *
-     * @param string $propertyName
-     *
      * @return mixed
      */
-    public function __get(string $propertyName): mixed
+    public function __get(string $key)
     {
-        return $this->getVar($propertyName);
+        return $this->getVar($key);
     }
 
     /**
@@ -219,14 +187,10 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      *```php
      * echo isset($this->view->products);
      *```
-     *
-     * @param string $name
-     *
-     * @return bool
      */
-    public function __isset(string $name): bool
+    public function __isset(string $key): bool
     {
-        return isset($this->viewParams[$name]);
+        return isset($this->viewParams[$key]);
     }
 
     /**
@@ -235,9 +199,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      *```php
      * $this->view->products = $products;
      *```
-     *
-     * @param string $key
-     * @param mixed  $value
      *
      * @return void
      */
@@ -292,15 +253,17 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param mixed $level
-     *
      * @return ViewInterface
+     *
+     * @phpstan-return static
      */
     public function disableLevel(mixed $level): static
     {
         if (is_array($level)) {
+            /** @var array<int, bool|int> $level */
             $this->disabledLevels = $level;
         } else {
+            /** @var int $level */
             $this->disabledLevels[$level] = true;
         }
 
@@ -322,9 +285,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Checks whether view exists
      *
-     * @param string $view
-     *
-     * @return bool
      * @deprecated
      */
     public function exists(string $view): bool
@@ -346,8 +306,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Gets the name of the action rendered
-     *
-     * @return string
      */
     public function getActionName(): string
     {
@@ -357,7 +315,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Returns the path (or paths) of the views that are currently rendered
      *
-     * @return array|string
+     * @phpstan-return list<string>|string
      */
     public function getActiveRenderPath(): array | string
     {
@@ -366,7 +324,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
         if (is_array($activeRenderPath)) {
             if (count($activeRenderPath) === 1) {
                 $activeRenderPath = $activeRenderPath[0];
-            } elseif (count($activeRenderPath) === 0) {
+            } elseif (empty($activeRenderPath)) {
                 $activeRenderPath = "";
             }
         }
@@ -376,8 +334,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Gets base path
-     *
-     * @return string
      */
     public function getBasePath(): string
     {
@@ -386,17 +342,12 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Gets the name of the controller rendered
-     *
-     * @return string
      */
     public function getControllerName(): string
     {
         return $this->controllerName;
     }
 
-    /**
-     * @return int
-     */
     public function getCurrentRenderLevel(): int
     {
         return $this->currentRenderLevel;
@@ -404,8 +355,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Returns the name of the main view
-     *
-     * @return string | null
      */
     public function getLayout(): string | null
     {
@@ -414,8 +363,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Gets the current layouts sub-directory
-     *
-     * @return string
      */
     public function getLayoutsDir(): string
     {
@@ -424,8 +371,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Returns the name of the main view
-     *
-     * @return string
      */
     public function getMainView(): string
     {
@@ -450,10 +395,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * );
      * ```
      *
-     * @param string     $partialPath
-     * @param mixed|null $params
-     *
-     * @return string
      * @throws EventsException
      * @throws Exception
      */
@@ -467,13 +408,17 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
         $this->partial($partialPath, $params);
 
-        return ob_get_clean();
+        /**
+         * The buffer is open, so the call always gives back a string.
+         */
+        /** @var string $partialContent */
+        $partialContent = ob_get_clean();
+
+        return $partialContent;
     }
 
     /**
      * Gets the current partials sub-directory
-     *
-     * @return string
      */
     public function getPartialsDir(): string
     {
@@ -493,12 +438,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * );
      * ```
      *
-     * @param string     $controllerName
-     * @param string     $actionName
-     * @param array      $params
-     * @param mixed|null $configCallback
-     *
-     * @return string
+     * @phpstan-param array<string, mixed> $params
      */
     public function getRender(
         string $controllerName,
@@ -525,7 +465,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
          * Perform extra configurations over the cloned object
          */
         if (is_object($configCallback)) {
-            call_user_func_array($configCallback, [$view]);
+            self::weakCallArray($configCallback, [$view]);
         }
 
         /**
@@ -549,9 +489,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
         return $view->getContent();
     }
 
-    /**
-     * @return int
-     */
     public function getRenderLevel(): int
     {
         return $this->renderLevel;
@@ -560,19 +497,15 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Gets views directory
      *
-     * @return string|array
+     * @phpstan-return list<string>|string
      */
-    public function getViewsDir(): string | array
+    public function getViewsDir(): array | string
     {
         return $this->viewsDirs;
     }
 
     /**
      * Checks whether view exists
-     *
-     * @param string $view
-     *
-     * @return bool
      */
     public function has(string $view): bool
     {
@@ -590,7 +523,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
         $extKeys = array_keys($engines);
         foreach ($this->getViewsDirs() as $viewsDir) {
             foreach ($extKeys as $extension) {
-                if (file_exists($basePath . $viewsDir . $view . $extension)) {
+                if ($this->phpFileExists($basePath . $viewsDir . $view . $extension)) {
                     return true;
                 }
             }
@@ -601,8 +534,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
 
     /**
      * Whether automatic rendering is enabled
-     *
-     * @return bool
      */
     public function isDisabled(): bool
     {
@@ -627,9 +558,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * );
      * ```
      *
-     * @param string     $partialPath
-     * @param mixed|null $params
-     *
      * @return void
      * @throws EventsException
      * @throws Exception
@@ -644,8 +572,15 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
             /**
              * Merge the new params as parameters
              */
-            $viewParams       = $this->viewParams;
-            $this->viewParams = array_merge($viewParams, $params);
+            $viewParams = $this->viewParams;
+            /** @var array<string, mixed> $mergedParams */
+            $mergedParams     = array_merge($viewParams, $params);
+            $this->viewParams = $mergedParams;
+
+            /**
+             * Start a new scope for the partial
+             */
+            $scopes = $this->newScope($this->loadTemplateEngines());
         }
 
         /**
@@ -655,6 +590,36 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
          * Call engine render, this checks in every registered engine for the
          * partial
          */
+        /**
+         * Resolve "." and ".." path segments so a crafted partial path cannot
+         * climb out of the partials directory, while still allowing
+         * sub-directories and absolute paths (CWE-22). A ".." removes the
+         * previous segment. At the top level, or at the root of an absolute
+         * path, the ".." is dropped. Backslashes are separators on Windows,
+         * so they are normalized first. A path with no "." and no backslash
+         * has no segment to resolve, and it does not change.
+         */
+        if (str_contains($partialPath, '.') || str_contains($partialPath, '\\')) {
+            $segments = [];
+            foreach (explode('/', str_replace('\\', '/', $partialPath)) as $segment) {
+                if ($segment === '.') {
+                    continue;
+                }
+
+                if ($segment === '..') {
+                    if (count($segments) > 0 && $segments[count($segments) - 1] !== '') {
+                        array_pop($segments);
+                    }
+
+                    continue;
+                }
+
+                $segments[] = $segment;
+            }
+
+            $partialPath = implode('/', $segments);
+        }
+
         $this->engineRender(
             $this->loadTemplateEngines(),
             $this->partialsDir . $partialPath,
@@ -667,9 +632,10 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
          */
         if (is_array($params)) {
             /**
-             * Restore the original view params
+             * Restore the original view params and scope
              */
             $this->viewParams = $viewParams;
+            $this->restoreScope($scopes);
         }
     }
 
@@ -691,18 +657,18 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * }
      * ```
      *
-     * @param mixed $renderView
-     *
      * @return $this
      */
     public function pick(mixed $renderView): static
     {
         if (is_array($renderView)) {
+            /** @var array{0: string, 1?: string|null} $pickView */
             $pickView = $renderView;
         } else {
+            /** @var string $renderView */
             $layout = null;
 
-            if (str_contains($renderView, "/")) {
+            if (self::weakCallArray('str_contains', [$renderView, "/"])) {
                 $parts  = explode("/", $renderView);
                 $layout = $parts[0];
             }
@@ -722,14 +688,10 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Processes the view and templates; Fires events if needed
      *
-     * @param string $controllerName
-     * @param string $actionName
-     * @param array  $params
-     * @param bool   $fireEvents
-     *
-     * @return bool
      * @throws EventsException
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $params
      */
     public function processRender(
         string $controllerName,
@@ -744,7 +706,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
          * produced in the controller
          */
         if ($this->disabled !== false) {
-            $this->content = ob_get_contents();
+            self::weakWrite($this, 'content', ob_get_contents());
 
             return false;
         }
@@ -802,12 +764,20 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
         }
 
         /**
+         * Start a new scope for the templates, the same as the new symbol
+         * table in cphalcon
+         */
+        $scopes = $this->newScope($engines);
+
+        /**
          * Call beforeRender if there is an events manager
          */
         if (
             $fireEvents &&
             false === $this->fireManagerEvent("view:beforeRender")
         ) {
+            $this->restoreScope($scopes);
+
             return false;
         }
 
@@ -815,8 +785,8 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
          * Get the current content in the buffer maybe some output from the
          * controller?
          */
-        $this->content = ob_get_contents();
-        $silence       = true;
+        self::weakWrite($this, 'content', ob_get_contents());
+        $silence = true;
 
         /**
          * Disabled levels allow to avoid an specific level of rendering
@@ -838,10 +808,10 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
             ) {
                 $this->currentRenderLevel = self::LEVEL_ACTION_VIEW;
 
-                $this->engineRender(
-                    $engines,
-                    $renderView,
-                    $silence
+                self::weakCallMethod(
+                    $this,
+                    'engineRender',
+                    [$engines, $renderView, $silence]
                 );
             }
 
@@ -931,6 +901,8 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
             $this->fireManagerEvent("view:afterRender");
         }
 
+        $this->restoreScope($scopes);
+
         return true;
     }
 
@@ -947,9 +919,9 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * );
      * ```
      *
-     * @param array $engines
-     *
      * @return $this
+     *
+     * @phpstan-param array<string, mixed> $engines
      */
     public function registerEngines(array $engines): static
     {
@@ -966,19 +938,16 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * $view->start()->render("posts", "recent")->finish();
      *```
      *
-     * @param string $controllerName
-     * @param string $actionName
-     * @param array  $params
-     *
-     * @return View|bool|$this
      * @throws EventsException
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $params
      */
     public function render(
         string $controllerName,
         string $actionName,
         array $params = []
-    ): static | bool {
+    ): false | static {
         $result = $this->processRender($controllerName, $actionName, $params);
 
         if (!$result) {
@@ -1011,8 +980,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * $view->setBasePath(__DIR__ . "/");
      * ```
      *
-     * @param string $basePath
-     *
      * @return $this
      */
     public function setBasePath(string $basePath): static
@@ -1023,14 +990,20 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     }
 
     /**
+     * Sets the events manager
+     */
+    public function setEventsManager(ManagerInterface $eventsManager): void
+    {
+        $this->eventsManager = $eventsManager;
+    }
+
+    /**
      * Change the layout to be used instead of using the name of the latest
      * controller name
      *
      * ```php
      * $this->view->setLayout("main");
      * ```
-     *
-     * @param string $layout
      *
      * @return $this
      */
@@ -1050,8 +1023,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * $view->setLayoutsDir("../common/layouts/");
      *```
      *
-     * @param string $layoutsDir
-     *
      * @return $this
      */
     public function setLayoutsDir(string $layoutsDir): static
@@ -1070,8 +1041,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * $this->view->setMainView("base");
      * ```
      *
-     * @param string $viewPath
-     *
      * @return $this
      */
     public function setMainView(string $viewPath): static
@@ -1088,10 +1057,9 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * $this->view->setParamToView("products", $products);
      *```
      *
-     * @param string $key
-     * @param mixed  $value
-     *
      * @return $this
+     *
+     * @phpstan-return static
      */
     public function setParamToView(string $key, mixed $value): static
     {
@@ -1106,8 +1074,6 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      *```php
      * $view->setPartialsDir("../common/partials/");
      *```
-     *
-     * @param string $partialsDir
      *
      * @return $this
      */
@@ -1138,16 +1104,20 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Sets a "template after" controller layout
      *
-     * @param array|string $templateAfter
-     *
      * @return $this
      */
-    public function setTemplateAfter(array | string $templateAfter): static
+    public function setTemplateAfter(mixed $templateAfter): static
     {
         if (!is_array($templateAfter)) {
-            $this->templatesAfter = [$templateAfter];
+            /** @var string $template */
+            $template = $templateAfter;
+
+            $this->templatesAfter = [$template];
         } else {
-            $this->templatesAfter = $templateAfter;
+            /** @var list<string> $templates */
+            $templates = $templateAfter;
+
+            $this->templatesAfter = $templates;
         }
 
         return $this;
@@ -1156,16 +1126,20 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Sets a template before the controller layout
      *
-     * @param array|string $templateBefore
-     *
      * @return $this
      */
-    public function setTemplateBefore(array | string $templateBefore): static
+    public function setTemplateBefore(mixed $templateBefore): static
     {
         if (!is_array($templateBefore)) {
-            $this->templatesBefore = [$templateBefore];
+            /** @var string $template */
+            $template = $templateBefore;
+
+            $this->templatesBefore = [$template];
         } else {
-            $this->templatesBefore = $templateBefore;
+            /** @var list<string> $templates */
+            $templates = $templateBefore;
+
+            $this->templatesBefore = $templates;
         }
 
         return $this;
@@ -1182,10 +1156,9 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param array $params
-     * @param bool  $merge
-     *
      * @return $this
+     *
+     * @phpstan-param array<string, mixed> $params
      */
     public function setVars(array $params, bool $merge = true): static
     {
@@ -1202,19 +1175,27 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
      * Sets the views directory. Depending of your platform,
      * always add a trailing slash or backslash
      *
-     * @param array|string $viewsDir
-     *
      * @return $this
      * @throws Exception
      */
-    public function setViewsDir(array | string $viewsDir): static
+    public function setViewsDir(mixed $viewsDir): static
     {
+        if (!is_string($viewsDir) && !is_array($viewsDir)) {
+            throw new InvalidViewsDirType();
+        }
+
         if (is_string($viewsDir)) {
             $this->viewsDirs = $this->toDirSeparator($viewsDir);
         } else {
             $newViewsDir = [];
 
-            foreach ($viewsDir as $position => $directory) {
+            /**
+             * The value is not a string. It is a list of directories.
+             */
+            /** @var array<array-key, mixed> $directories */
+            $directories = $viewsDir;
+
+            foreach ($directories as $position => $directory) {
                 if (!is_string($directory)) {
                     throw new ViewsDirItemMustBeString();
                 }
@@ -1222,6 +1203,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
                 $newViewsDir[$position] = $this->toDirSeparator($directory);
             }
 
+            /** @var list<string> $newViewsDir */
             $this->viewsDirs = $newViewsDir;
         }
 
@@ -1245,13 +1227,10 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Renders the view and returns it as a string
      *
-     * @param string $controllerName
-     * @param string $actionName
-     * @param array  $params
-     *
-     * @return string
      * @throws EventsException
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $params
      */
     public function toString(
         string $controllerName,
@@ -1279,14 +1258,11 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Checks whether view exists on registered extensions and render it
      *
-     * @param array  $engines
-     * @param string $viewPath
-     * @param bool   $silence
-     * @param bool   $mustClean
-     *
      * @return void
      * @throws Exception
      * @throws EventsException
+     *
+     * @phpstan-param array<string, EngineInterface> $engines
      */
     protected function engineRender(
         array $engines,
@@ -1311,7 +1287,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
             foreach ($engines as $extension => $engine) {
                 $viewEnginePath = $viewsDirPath . $extension;
 
-                if (file_exists($viewEnginePath)) {
+                if ($this->phpFileExists($viewEnginePath)) {
                     /**
                      * Call beforeRenderView if there is an events manager
                      * available
@@ -1351,7 +1327,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Gets views directories
      *
-     * @return array
+     * @phpstan-return list<string>
      */
     protected function getViewsDirs(): array
     {
@@ -1365,25 +1341,25 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     /**
      * Checks if a path is absolute or not
      *
-     * @param string $path
-     *
      * @return bool
      */
-    final protected function isAbsolutePath(string $path): bool
+    final protected function isAbsolutePath(string $path)
     {
         if (PHP_OS === "WINNT") {
-            return strlen($path) >= 3 && $path[1] == ':' && $path[2] == '\\';
+            return strlen($path) >= 3
+                && (substr($path, 1, 2) === ":\\" || substr($path, 1, 2) === ":/");
         }
 
-        return strlen($path) >= 1 && $path[0] == '/';
+        return str_starts_with($path, "/");
     }
 
     /**
      * Loads registered template engines, if none is registered it will use
      * Phalcon\Mvc\View\Engine\Php
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return array<string, EngineInterface>
      */
     protected function loadTemplateEngines(): array
     {
@@ -1400,10 +1376,9 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
                  */
                 $engines[".phtml"] = new PhpEngine($this, $this->container);
             } else {
-                $this->checkContainer(
-                    ViewServicesUnavailable::class,
-                    'the application services'
-                );
+                if (!is_object($this->container)) {
+                    throw new ViewServicesUnavailable();
+                }
 
                 foreach ($registeredEngines as $extension => $engineService) {
                     if (is_object($engineService)) {
@@ -1428,7 +1403,9 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
                          * Engine can be a string representing a service in the DI
                          */
                         if (!is_string($engineService)) {
-                            throw new InvalidEngineRegistration($extension);
+                            /** @var InvalidEngineRegistration $exception */
+                            $exception = self::weakNew(InvalidEngineRegistration::class, [$extension]);
+                            throw $exception;
                         }
 
                         $engines[$extension] = $this->container->get(
@@ -1439,9 +1416,52 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
                 }
             }
 
+            /** @var array<string, EngineInterface> $engines */
             $this->engines = $engines;
         }
 
-        return $this->engines;
+        /** @var array<string, EngineInterface> $loadedEngines */
+        $loadedEngines = $this->engines;
+
+        return $loadedEngines;
+    }
+
+    /**
+     * Gives each engine a new, empty scope, the same as a new symbol table in
+     * cphalcon. Returns the engines with their old scopes, for
+     * restoreScope().
+     *
+     * @phpstan-param array<array-key, mixed> $engines
+     *
+     * @phpstan-return array<int, array{0: AbstractEngine, 1: array<string, mixed>}>
+     */
+    private function newScope(array $engines): array
+    {
+        $scopes = [];
+        foreach ($engines as $engine) {
+            /**
+             * The same engine can be registered for more than one extension
+             */
+            if ($engine instanceof AbstractEngine && !isset($scopes[spl_object_id($engine)])) {
+                $scopes[spl_object_id($engine)] = [$engine, $engine->getScope()];
+                $engine->setScope([]);
+            }
+        }
+
+        return $scopes;
+    }
+
+    /**
+     * Gives each engine the scope that it had before newScope(). The engines
+     * of a view share one scope, so the first saved scope must be the last
+     * one to go back.
+     *
+     * @phpstan-param array<int, array{0: AbstractEngine, 1: array<string, mixed>}> $scopes
+     */
+    private function restoreScope(array $scopes): void
+    {
+        foreach (array_reverse($scopes) as [$engine, $scope]) {
+            $engine->setScope($scope);
+        }
     }
 }

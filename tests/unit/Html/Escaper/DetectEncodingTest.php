@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -38,6 +38,15 @@ final class DetectEncodingTest extends AbstractUnitTestCase
             [
                 '\0\0\0H\0\0\0i',
                 'UTF-8',
+            ],
+
+            /**
+             * An empty string is a basic charset. Strict detection reports it
+             * as UTF-32, so the basic-charset check must come first.
+             */
+            [
+                '',
+                'ASCII',
             ],
         ];
     }

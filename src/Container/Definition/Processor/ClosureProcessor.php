@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -41,10 +41,6 @@ class ClosureProcessor implements Processor
 {
     /**
      * Wheteher the definition is a Closure
-     *
-     * @param mixed $definition
-     *
-     * @return bool
      */
     public function canProcess(mixed $definition): bool
     {
@@ -53,18 +49,13 @@ class ClosureProcessor implements Processor
 
     /**
      * Process the Closure
-     *
-     * @param string $name
-     * @param mixed  $definition
-     * @param object $container
-     *
-     * @return ServiceDefinition
      */
     public function process(
         string $name,
         mixed $definition,
         object $container
     ): ServiceDefinition {
+        /** @var Closure $definition */
         $def = new ServiceDefinition($name, DefinitionType::CLOSURE_TYPE, $definition);
         $def->setFactory($definition);
 

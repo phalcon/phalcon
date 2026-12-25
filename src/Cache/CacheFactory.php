@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,28 +13,29 @@ declare(strict_types=1);
 
 namespace Phalcon\Cache;
 
-use Exception as BaseException;
-use Phalcon\Cache\CacheInterface;
 use Phalcon\Cache\Exception\Exception;
 use Phalcon\Config\ConfigInterface;
-use Phalcon\Support\Exception as SupportException;
-use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Contracts\Storage\StorageTypes;
+use Phalcon\Factory\AbstractConfigFactory;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Creates a new Cache class
  *
- * @property AdapterFactory $adapterFactory;
+ * @phpstan-import-type storage_adapter_options from StorageTypes
  */
-class CacheFactory
+class CacheFactory extends AbstractConfigFactory
 {
-    use ConfigTrait;
+    use WeakTypesTrait;
+
+    protected AdapterFactory $adapterFactory;
 
     /**
      * Constructor
      */
-    public function __construct(
-        protected AdapterFactory $adapterFactory
-    ) {
+    public function __construct(AdapterFactory $factory)
+    {
+        $this->adapterFactory = $factory;
     }
 
     /**
@@ -64,11 +65,9 @@ class CacheFactory
      *                                                     ]
      *                                                     ]
      *
-     * @return CacheInterface
-     * @throws BaseException
-     * @throws SupportException
+     * @throws Exception
      */
-    public function load(array | ConfigInterface $config): CacheInterface
+    public function load(mixed $config): CacheInterface
     {
         $config = $this->checkConfig($config);
         $this->checkConfigElement($config, 'adapter');
@@ -77,36 +76,43 @@ class CacheFactory
         $name    = $config['adapter'];
         $options = $config['options'] ?? [];
 
-        return $this->newInstance($name, $options);
+        if (!is_array($options)) {
+            $options = [];
+        }
+
+        /** @phpstan-var storage_adapter_options $options */
+
+        /** @var CacheInterface */
+        return self::weakCallMethod($this, 'newInstance', [$name, $options]);
     }
 
     /**
      * Constructs a new Cache instance.
      *
-     * @param string               $name
-     * @param array<string, mixed> $options = [
-     *                                      'servers'           => [
-     *                                      [
-     *                                      'host'   => 'localhost',
-     *                                      'port'   => 11211,
-     *                                      'weight' => 1,
-     *                                      ]
-     *                                      ],
-     *                                      'host'              => '127.0.0.1',
-     *                                      'port'              => 6379,
-     *                                      'index'             => 0,
-     *                                      'persistent'        => false,
-     *                                      'auth'              => '',
-     *                                      'socket'            => '',
-     *                                      'defaultSerializer' => 'Php',
-     *                                      'lifetime'          => 3600,
-     *                                      'serializer'        => null,
-     *                                      'prefix'            => 'phalcon',
-     *                                      'storageDir'        => '',
-     *                                      ]
+     * @param array $options = [
+     *                       'servers'           => [
+     *                       [
+     *                       'host' => 'localhost',
+     *                       'port' => 11211,
+     *                       'weight' => 1,
+     *                       ]
+     *                       ],
+     *                       'host'              => '127.0.0.1',
+     *                       'port'              => 6379,
+     *                       'index'             => 0,
+     *                       'persistent'        => false,
+     *                       'auth'              => '',
+     *                       'socket'            => '',
+     *                       'defaultSerializer' => 'Php',
+     *                       'lifetime'          => 3600,
+     *                       'serializer'        => null,
+     *                       'prefix'            => 'phalcon',
+     *                       'storageDir'        => '',
+     *                       ]
      *
-     * @return CacheInterface
-     * @throws BaseException
+     * @phpstan-param storage_adapter_options $options
+     *
+     * @throws Exception
      */
     public function newInstance(string $name, array $options = []): CacheInterface
     {
@@ -118,7 +124,7 @@ class CacheFactory
     /**
      * Returns the exception class for the factory
      *
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {

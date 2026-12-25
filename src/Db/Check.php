@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Db;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Exceptions\CheckExpressionRequired;
 use Phalcon\Db\Exceptions\InvalidCheckExpression;
 
@@ -41,13 +42,13 @@ use Phalcon\Db\Exceptions\InvalidCheckExpression;
  *     ]
  * );
  *```
+ *
+ * @phpstan-import-type db_check_definition from DbTypes
  */
 class Check implements CheckInterface
 {
     /**
      * The boolean SQL predicate this constraint enforces.
-     *
-     * @var string
      */
     protected string $expression;
 
@@ -55,16 +56,13 @@ class Check implements CheckInterface
      * The CHECK constraint name. An empty string indicates an unnamed
      * constraint - the dialect will emit the clause without a `CONSTRAINT`
      * prefix in that case.
-     *
-     * @var string
      */
     protected string $name;
 
     /**
      * Phalcon\Db\Check constructor.
      *
-     * @param string $name
-     * @param array  $definition
+     * @phpstan-param db_check_definition $definition
      *
      * @throws Exception
      */
@@ -86,8 +84,6 @@ class Check implements CheckInterface
 
     /**
      * Returns the CHECK expression
-     *
-     * @return string
      */
     public function getExpression(): string
     {
@@ -96,8 +92,6 @@ class Check implements CheckInterface
 
     /**
      * Returns the constraint name (may be an empty string for unnamed)
-     *
-     * @return string
      */
     public function getName(): string
     {

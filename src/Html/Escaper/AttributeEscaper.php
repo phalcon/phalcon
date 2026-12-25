@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -17,23 +17,28 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Escaper;
 
+use Phalcon\Contracts\Html\HtmlTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
+
 use function htmlspecialchars;
 use function implode;
 use function is_array;
+use function preg_replace;
 use function rtrim;
-use function trim;
 
 /**
  * Escapes either a single attribute value (string) or an associative array
  * of attribute pairs. Boolean `true` becomes a bare key (e.g. `disabled`);
  * `false` and `null` skip the entry; arrays are joined with a space.
+ *
+ * @phpstan-import-type html_escaper_input from HtmlTypes
  */
 class AttributeEscaper extends AbstractEscaper
 {
+    use WeakTypesTrait;
+
     /**
-     * @param array|string|null $input
-     *
-     * @return string
+     * @phpstan-param html_escaper_input $input
      */
     public function __invoke(mixed $input = null): string
     {
@@ -41,9 +46,7 @@ class AttributeEscaper extends AbstractEscaper
     }
 
     /**
-     * @param array|string|null $input
-     *
-     * @return string
+     * @phpstan-param html_escaper_input $input
      */
     public function escape(mixed $input = null): string
     {
@@ -61,7 +64,15 @@ class AttributeEscaper extends AbstractEscaper
                 continue;
             }
 
-            $key = trim($key);
+            /** @var string $key */
+            $key = self::weakCallArray('trim', [$key]);
+
+            /**
+             * The key is an attribute name. Remove the characters that end an
+             * attribute name (white space, "/", "=") so a crafted key cannot
+             * add more attributes.
+             */
+            $key = preg_replace('~[\s/=]~', '', $key);
 
             if (is_array($value)) {
                 $value = implode(' ', $value);
@@ -83,10 +94,6 @@ class AttributeEscaper extends AbstractEscaper
 
     /**
      * Encodes a single key/value via `htmlspecialchars`.
-     *
-     * @param string $input
-     *
-     * @return string
      */
     protected function escapeValue(string $input): string
     {

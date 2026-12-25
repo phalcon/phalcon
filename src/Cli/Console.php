@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,13 +15,13 @@ namespace Phalcon\Cli;
 
 use Closure;
 use Phalcon\Application\AbstractApplication;
-use Phalcon\Cli\Console\Exception;
 use Phalcon\Cli\Console\Exceptions\ContainerRequired;
 use Phalcon\Cli\Console\Exceptions\InvalidModuleDefinition;
 use Phalcon\Cli\Console\Exceptions\ModuleDefinitionPathNotFound;
 use Phalcon\Cli\Router\Route;
-use Phalcon\Di\DiInterface;
-use Phalcon\Events\Exception as EventsException;
+use Phalcon\Contracts\Cli\CliTypes;
+use Phalcon\Mvc\ModuleDefinitionInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
 
 use function array_merge;
@@ -39,32 +39,34 @@ use function trim;
 
 /**
  * This component allows to create CLI applications using Phalcon
+ *
+ * @phpstan-import-type cli_arguments from CliTypes
+ * @phpstan-import-type cli_options from CliTypes
+ * @phpstan-import-type cli_parameters from CliTypes
  */
 class Console extends AbstractApplication
 {
     use FileTrait;
+    use WeakTypesTrait;
 
     /**
-     * @var array|string
+     * @phpstan-var cli_arguments
      */
-    protected array | string $arguments = [];
+    protected mixed $arguments = [];
 
     /**
-     * @var array
+     * @phpstan-var cli_options
      */
     protected array $options = [];
 
     /**
      * Handle the whole command-line tasks
      *
-     * @param array $arguments
+     * @phpstan-param cli_parameters|null $arguments
      *
-     * @return bool|mixed|null
-     * @throws Exception
-     * @throws Router\Exception
-     * @throws EventsException
+     * @return mixed
      */
-    public function handle(array $arguments = [])
+    public function handle(?array $arguments = null)
     {
         if (null === $this->container) {
             throw new ContainerRequired();
@@ -79,11 +81,7 @@ class Console extends AbstractApplication
         }
 
         /** @var Router $router */
-        if ($this->container instanceof DiInterface) {
-            $router = $this->container->getShared("router");
-        } else {
-            $router = $this->container->get("router");
-        }
+        $router = $this->container->getShared("router");
 
         if (empty($arguments) && !empty($this->arguments)) {
             $router->handle($this->arguments);
@@ -135,8 +133,10 @@ class Console extends AbstractApplication
                  */
                 if (isset($module["path"])) {
                     $path = $module["path"];
-                    if (true !== $this->phpFileExists($path)) {
-                        throw new ModuleDefinitionPathNotFound($path);
+                    if (true !== self::weakCallMethod($this, 'phpFileExists', [$path])) {
+                        /** @var ModuleDefinitionPathNotFound $exception */
+                        $exception = self::weakNew(ModuleDefinitionPathNotFound::class, [$path]);
+                        throw $exception;
                     }
 
                     if (true !== class_exists($className, false)) {
@@ -144,6 +144,7 @@ class Console extends AbstractApplication
                     }
                 }
 
+                /** @var ModuleDefinitionInterface $moduleObject */
                 $moduleObject = $this->container->get($className);
 
                 /**
@@ -184,11 +185,7 @@ class Console extends AbstractApplication
         }
 
         /** @var Dispatcher $dispatcher */
-        if ($this->container instanceof DiInterface) {
-            $dispatcher = $this->container->getShared("dispatcher");
-        } else {
-            $dispatcher = $this->container->get("dispatcher");
-        }
+        $dispatcher = $this->container->getShared("dispatcher");
 
         $dispatcher->setModuleName($moduleName);
         $dispatcher->setTaskName($router->getTaskName());
@@ -210,20 +207,18 @@ class Console extends AbstractApplication
     /**
      * Set a specific argument
      *
-     * @param array $arguments
-     * @param bool  $str
-     * @param bool  $shift
-     *
-     * @return $this
+     * @phpstan-param cli_parameters|null $arguments
      */
     public function setArgument(
-        array $arguments = [],
+        ?array $arguments = null,
         bool $str = true,
         bool $shift = true
     ): static {
         $args       = [];
         $opts       = [];
         $handleArgs = [];
+
+        $arguments = $arguments ?? [];
 
         if (true === $shift && !empty($arguments)) {
             array_shift($arguments);
@@ -250,7 +245,8 @@ class Console extends AbstractApplication
         }
 
         if (true === $str) {
-            $this->arguments = implode(Route::getDelimiter(), $args);
+            /** @var list<string> $args */
+            $this->arguments = implode((string) Route::getDelimiter(), $args);
         } else {
             if (!empty($args)) {
                 $handleArgs["task"] = array_shift($args);

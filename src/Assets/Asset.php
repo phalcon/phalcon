@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,53 +14,44 @@ declare(strict_types=1);
 namespace Phalcon\Assets;
 
 use Phalcon\Assets\Exceptions\CannotReadAsset;
+use Phalcon\Assets\Traits\AttributesTrait;
+use Phalcon\Assets\Traits\SourceTargetTrait;
+use Phalcon\Contracts\Assets\AssetsTypes;
 use Phalcon\Traits\Php\FileTrait;
-
-use function hash;
+use Phalcon\Traits\Php\HashTrait;
 
 /**
  * Object representation of an asset
  *
+ *```php
+ * $asset = new \Phalcon\Assets\Asset("js", "js/jquery.js");
+ *```
+ *
+ * @phpstan-import-type assets_attributes from AssetsTypes
  */
 class Asset implements AssetInterface
 {
+    use AttributesTrait;
     use FileTrait;
-
-    /**
-     * @var string
-     */
-    protected string $sourcePath = '';
-
-    /**
-     * @var string
-     */
-    protected string $targetPath = '';
-
-    /**
-     * @var string
-     */
-    protected string $targetUri = '';
+    use HashTrait;
+    use SourceTargetTrait;
 
     /**
      * Asset constructor.
      *
-     * @param string                $type
-     * @param string                $path
-     * @param bool                  $isLocal
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
-     * @param string|null           $version
-     * @param bool                  $isAutoVersion
+     * @param assets_attributes $attributes
      */
     public function __construct(
         protected string $type,
         protected string $path,
-        protected bool $isLocal = true,
+        bool $isLocal = true,
         protected bool $filter = true,
-        protected array $attributes = [],
+        array $attributes = [],
         protected string | null $version = null,
         protected bool $isAutoVersion = false
     ) {
+        $this->isLocal    = $isLocal;
+        $this->attributes = $attributes;
     }
 
     /**
@@ -70,37 +61,19 @@ class Asset implements AssetInterface
     {
         $key = $this->getType() . ':' . $this->getPath();
 
-        return hash("sha256", $key);
-    }
-
-    /**
-     * Gets extra HTML attributes.
-     *
-     * @return array<string, string>
-     */
-    public function getAttributes(): array
-    {
-        return $this->attributes;
+        return $this->phpHash("sha256", $key);
     }
 
     /**
      * Returns the content of the asset as an string
      * Optionally a base path where the asset is located can be set
-     *
-     * @param string|null $basePath
-     *
-     * @return string
-     * @throws Exception
      */
     public function getContent(string | null $basePath = null): string
     {
         /**
          * A base path for assets can be set in the assets manager
          */
-        $completePath = empty($this->sourcePath)
-            ? $this->path
-            : $this->sourcePath;
-        $completePath = $basePath . $completePath;
+        $completePath = $basePath . $this->checkPath("sourcePath");
 
         /**
          * Local assets are loaded from the local disk
@@ -128,8 +101,6 @@ class Asset implements AssetInterface
 
     /**
      * Gets if the asset must be filtered or not.
-     *
-     * @return bool
      */
     public function getFilter(): bool
     {
@@ -138,8 +109,6 @@ class Asset implements AssetInterface
 
     /**
      * Returns the path for this asset
-     *
-     * @return string
      */
     public function getPath(): string
     {
@@ -148,17 +117,10 @@ class Asset implements AssetInterface
 
     /**
      * Returns the complete location where the asset is located
-     *
-     * @param string|null $basePath
-     *
-     * @return string
      */
     public function getRealSourcePath(string | null $basePath = null): string
     {
-        $source = empty($this->sourcePath)
-            ? $this->path
-            : $this->sourcePath;
-
+        $source = $this->checkPath("sourcePath");
         if (true === $this->isLocal) {
             /**
              * Get the real template path. If `realpath` fails it will return
@@ -172,22 +134,26 @@ class Asset implements AssetInterface
 
     /**
      * Returns the complete location where the asset must be written
-     *
-     * @param string|null $basePath
-     *
-     * @return string
      */
     public function getRealTargetPath(string | null $basePath = null): string
     {
-        $target = empty($this->targetPath)
-            ? $this->path
-            : $this->targetPath;
-
+        $target = $this->checkPath("targetPath");
         if (true === $this->isLocal) {
             /**
              * A base path for assets can be set in the assets manager
              */
             $completePath = $basePath . $target;
+
+            /**
+             * A symbolic link at the target file sends the write to a file
+             * outside the assets directory. Refuse it, also when the link
+             * points to a file that does not exist (file_exists() follows the
+             * link). Directories in the path may still be links (deploy
+             * layouts).
+             */
+            if (true === is_link($completePath)) {
+                return '';
+            }
 
             /**
              * Get the real template path, the target path can optionally don't
@@ -209,16 +175,11 @@ class Asset implements AssetInterface
 
     /**
      * Returns the real target uri for the generated HTML
-     *
-     * @return string
      */
     public function getRealTargetUri(): string
     {
-        $target = empty($this->targetUri)
-            ? $this->path
-            : $this->targetUri;
-
-        $ver = $this->version;
+        $target = $this->checkPath("targetUri");
+        $ver    = $this->version;
         if (true === $this->isAutoVersion && true === $this->isLocal) {
             $modTime = filemtime($this->getRealSourcePath());
             $ver     = $ver ? $ver . '.' . $modTime : $modTime;
@@ -232,39 +193,7 @@ class Asset implements AssetInterface
     }
 
     /**
-     * Gets the asset's source Path.
-     *
-     * @return string
-     */
-    public function getSourcePath(): string
-    {
-        return $this->sourcePath;
-    }
-
-    /**
-     * Gets the asset's target Path.
-     *
-     * @return string
-     */
-    public function getTargetPath(): string
-    {
-        return $this->targetPath;
-    }
-
-    /**
-     * Gets the asset's target URI.
-     *
-     * @return string
-     */
-    public function getTargetUri(): string
-    {
-        return $this->targetUri;
-    }
-
-    /**
      * Gets the asset's type.
-     *
-     * @return string
      */
     public function getType(): string
     {
@@ -273,8 +202,6 @@ class Asset implements AssetInterface
 
     /**
      * Gets the asset's version.
-     *
-     * @return string|null
      */
     public function getVersion(): string | null
     {
@@ -283,8 +210,6 @@ class Asset implements AssetInterface
 
     /**
      * Checks if the asset is using auto version
-     *
-     * @return bool
      */
     public function isAutoVersion(): bool
     {
@@ -292,21 +217,7 @@ class Asset implements AssetInterface
     }
 
     /**
-     * Checks if the asset is local or not
-     *
-     * @return bool
-     */
-    public function isLocal(): bool
-    {
-        return $this->isLocal;
-    }
-
-    /**
      * Sets extra HTML attributes
-     *
-     * @param array<string, string> $attributes
-     *
-     * @return AssetInterface
      */
     public function setAttributes(array $attributes): AssetInterface
     {
@@ -315,11 +226,6 @@ class Asset implements AssetInterface
         return $this;
     }
 
-    /**
-     * @param bool $flag
-     *
-     * @return AssetInterface
-     */
     public function setAutoVersion(bool $flag): AssetInterface
     {
         $this->isAutoVersion = $flag;
@@ -329,10 +235,6 @@ class Asset implements AssetInterface
 
     /**
      * Sets if the asset must be filtered or not
-     *
-     * @param bool $filter
-     *
-     * @return AssetInterface
      */
     public function setFilter(bool $filter): AssetInterface
     {
@@ -342,25 +244,7 @@ class Asset implements AssetInterface
     }
 
     /**
-     * Sets if the asset is local or external
-     *
-     * @param bool $flag
-     *
-     * @return AssetInterface
-     */
-    public function setIsLocal(bool $flag): AssetInterface
-    {
-        $this->isLocal = $flag;
-
-        return $this;
-    }
-
-    /**
      * Sets the asset's path
-     *
-     * @param string $path
-     *
-     * @return AssetInterface
      */
     public function setPath(string $path): AssetInterface
     {
@@ -370,53 +254,7 @@ class Asset implements AssetInterface
     }
 
     /**
-     * Sets the asset's source path
-     *
-     * @param string $sourcePath
-     *
-     * @return AssetInterface
-     */
-    public function setSourcePath(string $sourcePath): AssetInterface
-    {
-        $this->sourcePath = $sourcePath;
-
-        return $this;
-    }
-
-    /**
-     * Sets the asset's target path
-     *
-     * @param string $targetPath
-     *
-     * @return AssetInterface
-     */
-    public function setTargetPath(string $targetPath): AssetInterface
-    {
-        $this->targetPath = $targetPath;
-
-        return $this;
-    }
-
-    /**
-     * Sets a target uri for the generated HTML
-     *
-     * @param string $targetUri
-     *
-     * @return AssetInterface
-     */
-    public function setTargetUri(string $targetUri): AssetInterface
-    {
-        $this->targetUri = $targetUri;
-
-        return $this;
-    }
-
-    /**
      * Sets the asset's type
-     *
-     * @param string $type
-     *
-     * @return AssetInterface
      */
     public function setType(string $type): AssetInterface
     {
@@ -427,10 +265,6 @@ class Asset implements AssetInterface
 
     /**
      * Sets the asset's version
-     *
-     * @param string $version
-     *
-     * @return AssetInterface
      */
     public function setVersion(string $version): AssetInterface
     {
@@ -439,11 +273,18 @@ class Asset implements AssetInterface
         return $this;
     }
 
-    /**
-     * @param string $completePath
-     *
-     * @throws Exception
-     */
+    private function checkPath(string $property): string
+    {
+        if (true === empty($this->$property)) {
+            return $this->path;
+        }
+
+        /** @var string $value */
+        $value = $this->$property;
+
+        return $value;
+    }
+
     private function throwException(string $completePath): void
     {
         throw new CannotReadAsset($completePath);

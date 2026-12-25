@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,14 +13,17 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Result;
 
+use PDO;
 use PDOStatement;
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Adapter\AdapterInterface;
 use Phalcon\Db\Enum;
 use Phalcon\Db\ResultInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Stringable;
 
+use function is_array;
 use function is_object;
-use function preg_match;
-use function str_starts_with;
 
 /**
  * Encapsulates the resultset internals
@@ -36,9 +39,16 @@ use function str_starts_with;
  *     print_r($invoice);
  * }
  * ```
+ *
+ * @phpstan-import-type db_bind_params from DbTypes
+ * @phpstan-import-type db_bind_types from DbTypes
+ * @phpstan-import-type db_constructor_arguments from DbTypes
+ * @phpstan-import-type db_rows from DbTypes
  */
 class PdoResult implements ResultInterface
 {
+    use WeakTypesTrait;
+
     /**
      * Active fetch mode
      *
@@ -47,26 +57,32 @@ class PdoResult implements ResultInterface
     protected $fetchMode = Enum::FETCH_DEFAULT;
 
     /**
+     * Internal resultset
+     */
+    protected PDOStatement $pdoStatement;
+
+    /**
      * @var mixed
-     * TODO: Check if this property is used
+     *            TODO: Check if this property is used
      */
     protected $result;
 
-    /**
-     * @var int|null
-     */
     protected int | null $rowCount = null;
 
     /**
      * Phalcon\Db\Result\Pdo constructor
+     *
+     * @phpstan-param db_bind_params|null $bindParams
+     * @phpstan-param db_bind_types|null  $bindTypes
      */
     public function __construct(
         protected AdapterInterface $connection,
-        protected PDOStatement $pdoStatement,
-        protected string $sqlStatement = "",
-        protected array $bindParams = [],
-        protected array $bindTypes = []
+        PDOStatement $result,
+        protected mixed $sqlStatement = null,
+        protected mixed $bindParams = null,
+        protected mixed $bindTypes = null
     ) {
+        $this->pdoStatement = $result;
     }
 
     /**
@@ -84,13 +100,10 @@ class PdoResult implements ResultInterface
      * // Fetch third row
      * $row = $result->fetch();
      *```
-     *
-     * @param int $number
-     *
-     * @return void
      */
     public function dataSeek(int $number): void
     {
+        /** @var PDO $pdo */
         $pdo = $this->connection->getInternalHandler();
 
         /**
@@ -98,19 +111,20 @@ class PdoResult implements ResultInterface
          * statement
          */
         if (is_array($this->bindParams)) {
-            $statement = $pdo->prepare($this->sqlStatement);
+            $statement = self::weakCallMethod($pdo, 'prepare', [$this->sqlStatement]);
 
             if (is_object($statement)) {
-                $statement = $this->connection->executePrepared(
-                    $statement,
-                    $this->bindParams,
-                    $this->bindTypes
+                $statement = self::weakCallMethod(
+                    $this->connection,
+                    'executePrepared',
+                    [$statement, $this->bindParams, $this->bindTypes]
                 );
             }
         } else {
-            $statement = $pdo->query($this->sqlStatement);
+            $statement = self::weakCallMethod($pdo, 'query', [$this->sqlStatement]);
         }
 
+        /** @var PDOStatement $statement */
         $this->pdoStatement = $statement;
 
         $counter = -1;
@@ -126,8 +140,6 @@ class PdoResult implements ResultInterface
      * Allows to execute the statement again. Some database systems don't
      * support scrollable cursors. So, as cursors are forward only, we need to
      * execute the cursor again to fetch rows from the beginning
-     *
-     * @return bool
      */
     public function execute(): bool
     {
@@ -152,12 +164,6 @@ class PdoResult implements ResultInterface
      *     echo $invoice->inv_title;
      * }
      *```
-     *
-     * @param int|null $fetchStyle
-     * @param int      $cursorOrientation
-     * @param int      $cursorOffset
-     *
-     * @return mixed
      */
     public function fetch(
         int | null $fetchStyle = null,
@@ -186,26 +192,38 @@ class PdoResult implements ResultInterface
      * $invoices = $result->fetchAll();
      *```
      *
-     * @param int                      $mode
-     * @param int|string|callable|null $fetchArgument
-     * @param array|null               $constructorArgs
+     * @param callable|int|string|null $fetchArgument
      *
-     * @return array
+     * @phpstan-param db_constructor_arguments|null $constructorArgs
+     *
+     * @phpstan-return db_rows
      */
     public function fetchAll(
         int $mode = Enum::FETCH_DEFAULT,
         mixed $fetchArgument = Enum::FETCH_ORI_NEXT,
-        array | null $constructorArgs = null
+        mixed $constructorArgs = null
     ): array {
         if ($mode === Enum::FETCH_CLASS) {
-            return $this->pdoStatement->fetchAll($mode, $fetchArgument, $constructorArgs);
+            /** @var class-string $className */
+            $className = $fetchArgument;
+            /** @var db_rows $rows */
+            $rows = $this->pdoStatement->fetchAll($mode, $className, $constructorArgs);
+
+            return $rows;
         }
 
         if ($mode === Enum::FETCH_COLUMN || $mode === Enum::FETCH_FUNC) {
-            return $this->pdoStatement->fetchAll($mode, $fetchArgument);
+            /** @var callable(): mixed|int|string $fetchArgument */
+            /** @var db_rows $rows */
+            $rows = $this->pdoStatement->fetchAll($mode, $fetchArgument);
+
+            return $rows;
         }
 
-        return $this->pdoStatement->fetchAll($mode);
+        /** @var db_rows $rows */
+        $rows = $this->pdoStatement->fetchAll($mode);
+
+        return $rows;
     }
 
     /**
@@ -224,8 +242,6 @@ class PdoResult implements ResultInterface
      *     print_r($invoice);
      * }
      *```
-     *
-     * @return mixed
      */
     public function fetchArray(): mixed
     {
@@ -234,8 +250,6 @@ class PdoResult implements ResultInterface
 
     /**
      * Gets the internal PDO result object
-     *
-     * @return PDOStatement
      */
     public function getInternalResult(): PDOStatement
     {
@@ -255,57 +269,54 @@ class PdoResult implements ResultInterface
      */
     public function numRows(): int
     {
-        if (null === $this->rowCount) {
-            $rowCount = null;
-
-            /**
-             * MySQL and PostgreSQL properly returns the number of records
-             */
-            if (
-                "mysql" === $this->connection->getType() ||
-                "pgsql" === $this->connection->getType()
-            ) {
-                $rowCount = $this->pdoStatement->rowCount();
-            }
-
-            /**
-             * We should get the count using a new statement :(
-             */
-            if (null === $rowCount) {
-                /**
-                 * SQLite/SQLServer returns resultsets that to the client eyes
-                 * (PDO) has an arbitrary number of rows, so we need to perform
-                 * an extra count to know that
-                 */
-                if (true !== str_starts_with($this->sqlStatement, "SELECT COUNT(*) ")) {
-                    $matches = null;
-
-                    if (
-                        preg_match(
-                            "/^SELECT\\s+(.*)/i",
-                            $this->sqlStatement,
-                            $matches
-                        )
-                    ) {
-                        $result = $this->connection->query(
-                            "SELECT COUNT(*) \"numrows\" FROM (SELECT " . $matches[1] . ")",
-                            $this->bindParams,
-                            $this->bindTypes
-                        );
-
-                        $row      = $result->fetch();
-                        $rowCount = $row["numrows"];
-                    }
-                } else {
-                    $rowCount = 1;
-                }
-            }
-
-            /**
-             * Update the value to avoid further calculations
-             */
-            $this->rowCount = $rowCount;
+        if (null !== $this->rowCount) {
+            return $this->rowCount;
         }
+
+        $type = $this->connection->getType();
+
+        /**
+         * MySQL and PostgreSQL properly return the number of records, and keep
+         * doing so once the cursor has been advanced
+         */
+        if ("mysql" === $type || "pgsql" === $type) {
+            $this->rowCount = (int) $this->pdoStatement->rowCount();
+
+            return $this->rowCount;
+        }
+
+        /**
+         * SQLite returns resultsets that to the client eyes (PDO) have an
+         * arbitrary number of rows - it is a streaming cursor and does not know
+         * the count until the result has been stepped to the end. So the count
+         * costs an extra statement.
+         *
+         * The original statement is wrapped verbatim rather than taken apart
+         * and rebuilt: any SELECT is a valid subquery, which keeps multi-line
+         * statements and common table expressions working, and makes a wrapped
+         * `SELECT COUNT(*) ... GROUP BY` report its number of groups instead of
+         * a hard-coded 1.
+         */
+        /** @var scalar|Stringable|null $sqlStatement */
+        $sqlStatement = $this->sqlStatement;
+        $result       = self::weakCallMethod(
+            $this->connection,
+            'query',
+            [
+                "SELECT COUNT(*) \"numrows\" FROM (" . $sqlStatement . ")",
+                $this->bindParams,
+                $this->bindTypes,
+            ]
+        );
+
+        /** @var ResultInterface $result */
+        /** @var array{numrows: int|string} $row */
+        $row = $result->fetch();
+
+        /**
+         * Update the value to avoid further calculations
+         */
+        $this->rowCount = (int) $row["numrows"];
 
         return $this->rowCount;
     }
@@ -334,24 +345,26 @@ class PdoResult implements ResultInterface
      *     \Phalcon\Enum::FETCH_OBJ
      * );
      *```
-     *
-     * @param int                $fetchMode
-     * @param object|string|null $colNoOrClassNameOrObject
-     * @param mixed|null         $ctorargs
-     *
-     * @return bool
      */
     public function setFetchMode(
         int $fetchMode,
-        null | object | string $colNoOrClassNameOrObject = null,
+        mixed $colNoOrClassNameOrObject = null,
         mixed $ctorargs = null
     ): bool {
         if (Enum::FETCH_CLASS === $fetchMode || Enum::FETCH_INTO === $fetchMode) {
-            if (!$this->pdoStatement->setFetchMode($fetchMode, $colNoOrClassNameOrObject, $ctorargs)) {
+            /** @var object|string $target */
+            $target = $colNoOrClassNameOrObject;
+            /** @var db_constructor_arguments|null $constructorArgs */
+            $constructorArgs = $ctorargs;
+
+            if (!$this->pdoStatement->setFetchMode($fetchMode, $target, $constructorArgs)) {
                 return false;
             }
         } elseif (Enum::FETCH_COLUMN === $fetchMode) {
-            if (!$this->pdoStatement->setFetchMode($fetchMode, $colNoOrClassNameOrObject)) {
+            /** @var string $column */
+            $column = $colNoOrClassNameOrObject;
+
+            if (!$this->pdoStatement->setFetchMode($fetchMode, $column)) {
                 return false;
             }
         } else {

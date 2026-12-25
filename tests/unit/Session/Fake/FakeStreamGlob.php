@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -19,10 +19,6 @@ final class FakeStreamGlob extends Stream
 {
     /**
      * Gets the glob array or returns false on failure
-     *
-     * @param string $pattern
-     *
-     * @return array|false
      */
     protected function getGlobFiles(string $pattern): array | false
     {

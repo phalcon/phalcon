@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,17 @@ declare(strict_types=1);
 
 namespace Phalcon\Logger\Formatter;
 
+use Phalcon\Contracts\Logger\LoggerTypes;
 use Phalcon\Logger\Item;
 use Phalcon\Traits\Support\Helper\Str\InterpolateTrait;
+use Stringable;
+
+use function is_scalar;
 
 /**
  * Class AbstractFormatter
  *
- * @property string $dateFormat
+ * @phpstan-import-type logger_context from LoggerTypes
  */
 abstract class AbstractFormatter implements FormatterInterface
 {
@@ -27,32 +31,18 @@ abstract class AbstractFormatter implements FormatterInterface
 
     /**
      * Default date format
-     *
-     * @var string
      */
-    protected string $dateFormat = 'c';
+    protected string $dateFormat        = 'c';
 
-    /**
-     * @var string
-     */
-    protected string $interpolatorLeft = '%';
+    protected string $interpolatorLeft  = '%';
 
-    /**
-     * @var string
-     */
     protected string $interpolatorRight = '%';
 
-    /**
-     * @return string
-     */
     public function getDateFormat(): string
     {
         return $this->dateFormat;
     }
 
-    /**
-     * @param string $format
-     */
     public function setDateFormat(string $format): void
     {
         $this->dateFormat = $format;
@@ -60,33 +50,49 @@ abstract class AbstractFormatter implements FormatterInterface
 
     /**
      * Returns the date formatted for the logger.
-     *
-     * @param Item $item
-     *
-     * @return string
      */
     protected function getFormattedDate(Item $item): string
     {
-        return $item->getDateTime()
-                    ->format($this->dateFormat)
-        ;
+        return $item->getDateTime()->format($this->dateFormat);
     }
 
     /**
      * Returns the interpolated message, replacing context placeholders.
-     *
-     * @param Item   $item
-     * @param string $message
-     *
-     * @return string
      */
     protected function getInterpolatedMessage(Item $item, string $message): string
     {
         return $this->toInterpolate(
             $message,
-            $item->getContext(),
+            $this->stringifyContext($item->getContext()),
             $this->interpolatorLeft,
             $this->interpolatorRight
         );
+    }
+
+    /**
+     * Reduces the log context to the string map interpolation requires.
+     *
+     * Log context is PSR-3 shaped, so its values are arbitrary, while
+     * interpolation replaces a placeholder with a string. Anything that
+     * cannot be expressed as one - an array, an object without
+     * `__toString()` - substitutes as an empty string, so a placeholder is
+     * never left dangling and a non-stringable value can never abort the
+     * formatter mid-log.
+     *
+     * @phpstan-param logger_context $context
+     *
+     * @return array<string, string>
+     */
+    protected function stringifyContext(array $context): array
+    {
+        $result = [];
+
+        foreach ($context as $key => $value) {
+            $result[$key] = (is_scalar($value) || $value instanceof Stringable)
+                ? (string) $value
+                : '';
+        }
+
+        return $result;
     }
 }

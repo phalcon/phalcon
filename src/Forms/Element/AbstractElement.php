@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Forms\Element;
 
-use InvalidArgumentException;
+use Phalcon\Contracts\Forms\FormsTypes;
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
 use Phalcon\Filter\Validation\ValidatorInterface;
@@ -24,69 +25,60 @@ use Phalcon\Forms\Form;
 use Phalcon\Html\TagFactory;
 use Phalcon\Messages\MessageInterface;
 use Phalcon\Messages\Messages;
+use Stringable;
 
 /**
  * This is a base class for form elements
+ *
+ * @phpstan-import-type forms_attributes from FormsTypes
+ * @phpstan-import-type forms_filters from FormsTypes
+ * @phpstan-import-type forms_options from FormsTypes
+ * @phpstan-import-type forms_validators from FormsTypes
+ * @phpstan-import-type html_attributes from HtmlTypes
  */
 abstract class AbstractElement implements ElementInterface
 {
     /**
-     * @var array
+     * @var forms_attributes
      */
     protected array $attributes = [];
 
     /**
-     * @var array
+     * @var forms_filters
      */
-    protected array $filters = [];
+    protected array $filters       = [];
 
-    /**
-     * @var Form|null
-     */
-    protected Form | null $form = null;
+    protected Form | null $form    = null;
 
-    /**
-     * @var string|null
-     */
     protected string | null $label = null;
-    /**
-     * @var Messages
-     */
+
     protected Messages $messages;
-    /**
-     * @var string
-     */
+
     protected string $method = "inputText";
-    /**
-     * @var string
-     */
+
     protected string $name;
 
     /**
-     * @var array
+     * @var forms_options
      */
-    protected array $options = [];
+    protected array $options                = [];
 
-    /**
-     * @var TagFactory|null
-     */
     protected TagFactory | null $tagFactory = null;
 
     /**
-     * @var array
+     * @var forms_validators
      */
     protected array $validators = [];
 
     /**
      * @var mixed|null
      */
-    protected mixed $value = null;
+    protected $value = null;
 
     /**
      * Constructor
      *
-     * @param string $name       Attribute name (value of 'name' attribute of HTML element)
-     * @param array  $attributes Additional HTML element attributes
+     * @phpstan-param forms_attributes $attributes
      */
     public function __construct(string $name, array $attributes = [])
     {
@@ -103,8 +95,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Magic method __toString renders the widget without attributes
-     *
-     * @return string
      */
     public function __toString(): string
     {
@@ -113,32 +103,16 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Adds a filter to current list of filters
-     *
-     * @param string $filter
-     *
-     * @return ElementInterface
      */
     public function addFilter(string $filter): ElementInterface
     {
-        $filters = $this->filters;
-
-        if (is_array($filters)) {
-            $this->filters[] = $filter;
-        } elseif (is_string($filters)) {
-            $this->filters = [$filters, $filter];
-        } else {
-            $this->filters = [$filter];
-        }
+        $this->filters[] = $filter;
 
         return $this;
     }
 
     /**
      * Adds a validator to the element
-     *
-     * @param ValidatorInterface $validator
-     *
-     * @return ElementInterface
      */
     public function addValidator(
         ValidatorInterface $validator
@@ -151,10 +125,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Adds a group of validators
      *
-     * @param ValidatorInterface[] $validators
-     * @param bool                 $merge
-     *
-     * @return ElementInterface
+     * @phpstan-param array<array-key, mixed> $validators
      */
     public function addValidators(
         array $validators,
@@ -175,10 +146,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Appends a message to the internal message list
-     *
-     * @param MessageInterface $message
-     *
-     * @return ElementInterface
      */
     public function appendMessage(MessageInterface $message): ElementInterface
     {
@@ -189,8 +156,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Clears element to its default value
-     *
-     * @return ElementInterface
      */
     public function clear(): ElementInterface
     {
@@ -201,11 +166,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the value of an attribute if present
-     *
-     * @param string     $attribute
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     public function getAttribute(
         string $attribute,
@@ -217,7 +177,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Returns the default attributes for the element
      *
-     * @return array
+     * @phpstan-return forms_attributes
      */
     public function getAttributes(): array
     {
@@ -226,8 +186,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the default value assigned to the element
-     *
-     * @return mixed
      */
     public function getDefault(): mixed
     {
@@ -237,17 +195,15 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Returns the element filters
      *
-     * @return array
+     * @phpstan-return forms_filters
      */
-    public function getFilters(): array
+    public function getFilters()
     {
         return $this->filters;
     }
 
     /**
      * Returns the parent form to the element
-     *
-     * @return Form|null
      */
     public function getForm(): Form | null
     {
@@ -256,8 +212,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the element label
-     *
-     * @return string | null
      */
     public function getLabel(): string | null
     {
@@ -265,10 +219,8 @@ abstract class AbstractElement implements ElementInterface
     }
 
     /**
-     * Returns the messages that belong to the element. The element needs to
-     * be attached to a form
-     *
-     * @return Messages
+     * Returns the messages that belongs to the element
+     * The element needs to be attached to a form
      */
     public function getMessages(): Messages
     {
@@ -277,8 +229,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the element name
-     *
-     * @return string
      */
     public function getName(): string
     {
@@ -287,8 +237,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the tagFactory; throws exception if not present
-     *
-     * @return TagFactory|null
      */
     public function getTagFactory(): TagFactory | null
     {
@@ -297,11 +245,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the value of an option if present
-     *
-     * @param string     $option
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     public function getUserOption(
         string $option,
@@ -313,7 +256,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Returns the options for the element
      *
-     * @return array
+     * @phpstan-return forms_options
      */
     public function getUserOptions(): array
     {
@@ -323,7 +266,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Returns the validators registered for the element
      *
-     * @return ValidatorInterface[]
+     * @phpstan-return forms_validators
      */
     public function getValidators(): array
     {
@@ -332,8 +275,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the element's value
-     *
-     * @return mixed
      */
     public function getValue(): mixed
     {
@@ -352,8 +293,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Checks whether there are messages attached to the element
-     *
-     * @return bool
      */
     public function hasMessages(): bool
     {
@@ -363,9 +302,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Generate the HTML to label the element
      *
-     * @param array $attributes
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     public function label(array $attributes = []): string
     {
@@ -373,6 +310,7 @@ abstract class AbstractElement implements ElementInterface
          * Check if there is an "id" attribute defined
          */
         $tagFactory = $this->getLocalTagFactory();
+        /** @var string $name */
         $name       = $this->attributes["id"] ?? $this->name;
 
         if (!isset($attributes["for"])) {
@@ -394,12 +332,11 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Renders the element widget returning HTML
      *
-     * @param array $attributes
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     public function render(array $attributes = []): string
     {
+        /** @var scalar|null $value */
         $value      = $this->getValue();
         $method     = $this->method;
         $tagFactory = $this->getLocalTagFactory();
@@ -415,16 +352,14 @@ abstract class AbstractElement implements ElementInterface
 
         $merged = array_merge($this->attributes, $attributes);
 
-        return (string)$tagFactory->{$method}($this->name, $value, $merged);
+        /** @var string|Stringable $result */
+        $result = $tagFactory->{$method}($this->name, $value, $merged);
+
+        return (string)$result;
     }
 
     /**
      * Sets a default attribute for the element
-     *
-     * @param string $attribute
-     * @param mixed  $value
-     *
-     * @return ElementInterface
      */
     public function setAttribute(
         string $attribute,
@@ -438,9 +373,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Sets default attributes for the element
      *
-     * @param array $attributes
-     *
-     * @return ElementInterface
+     * @phpstan-param forms_attributes $attributes
      */
     public function setAttributes(array $attributes): ElementInterface
     {
@@ -452,10 +385,6 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Sets a default value in case the form does not use an entity
      * or there is no value available for the element in _POST
-     *
-     * @param mixed $value
-     *
-     * @return ElementInterface
      */
     public function setDefault(mixed $value): ElementInterface
     {
@@ -466,13 +395,9 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets the element filters
-     *
-     * @param array|string $filters
-     *
-     * @return ElementInterface
      */
     public function setFilters(
-        array | string $filters
+        mixed $filters
     ): ElementInterface {
         if (!is_string($filters) && !is_array($filters)) {
             throw new InvalidFilterType();
@@ -482,6 +407,7 @@ abstract class AbstractElement implements ElementInterface
             $filters = [$filters];
         }
 
+        /** @var forms_filters $filters */
         $this->filters = $filters;
 
         return $this;
@@ -489,10 +415,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets the parent form to the element
-     *
-     * @param Form $form
-     *
-     * @return ElementInterface
      */
     public function setForm(Form $form): ElementInterface
     {
@@ -503,10 +425,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets the element label
-     *
-     * @param string $label
-     *
-     * @return ElementInterface
      */
     public function setLabel(string $label): ElementInterface
     {
@@ -517,10 +435,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets the validation messages related to the element
-     *
-     * @param Messages $messages
-     *
-     * @return ElementInterface
      */
     public function setMessages(Messages $messages): ElementInterface
     {
@@ -531,10 +445,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets the element name
-     *
-     * @param string $name
-     *
-     * @return ElementInterface
      */
     public function setName(string $name): ElementInterface
     {
@@ -545,10 +455,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets the TagFactory
-     *
-     * @param TagFactory $tagFactory
-     *
-     * @return $this
      */
     public function setTagFactory(TagFactory $tagFactory): static
     {
@@ -559,11 +465,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Sets an option for the element
-     *
-     * @param string $option
-     * @param mixed  $value
-     *
-     * @return ElementInterface
      */
     public function setUserOption(
         string $option,
@@ -577,9 +478,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Sets options for the element
      *
-     * @param array $options
-     *
-     * @return ElementInterface
+     * @phpstan-param forms_options $options
      */
     public function setUserOptions(array $options): ElementInterface
     {
@@ -590,8 +489,6 @@ abstract class AbstractElement implements ElementInterface
 
     /**
      * Returns the tagFactory; throws exception if not present
-     *
-     * @return TagFactory
      */
     protected function getLocalTagFactory(): TagFactory
     {
@@ -605,9 +502,11 @@ abstract class AbstractElement implements ElementInterface
              * Check the DI container
              */
             if (null === $tagFactory) {
+                /** @var DiInterface|null $container */
                 $container = Di::getDefault();
 
                 if (null !== $container && true === $container->has("tag")) {
+                    /** @var TagFactory $tagFactory */
                     $tagFactory = $container->getShared("tag");
                 }
             }

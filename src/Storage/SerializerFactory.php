@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,6 +14,8 @@ declare(strict_types=1);
 namespace Phalcon\Storage;
 
 use Exception as BaseException;
+use Phalcon\Contracts\Storage\StorageTypes;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Storage\Serializer\Base64;
 use Phalcon\Storage\Serializer\Igbinary;
 use Phalcon\Storage\Serializer\Json;
@@ -29,14 +31,16 @@ use Phalcon\Storage\Serializer\RedisMsgpack;
 use Phalcon\Storage\Serializer\RedisNone;
 use Phalcon\Storage\Serializer\RedisPhp;
 use Phalcon\Storage\Serializer\SerializerInterface;
-use Phalcon\Traits\Factory\FactoryTrait;
 
-class SerializerFactory
+/**
+ * @phpstan-import-type storage_services from StorageTypes
+ */
+class SerializerFactory extends AbstractFactory
 {
-    use FactoryTrait;
-
     /**
-     * @param string[] $services
+     * SerializerFactory constructor.
+     *
+     * @param array<string, string> $services
      */
     public function __construct(array $services = [])
     {
@@ -44,18 +48,18 @@ class SerializerFactory
     }
 
     /**
-     * @param string $name
-     *
-     * @return SerializerInterface
      * @throws BaseException
      */
     public function newInstance(string $name): SerializerInterface
     {
-        return $this->getCachedInstance($name);
+        /** @var class-string<SerializerInterface> $definition */
+        $definition = $this->getService($name);
+
+        return new $definition();
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -63,7 +67,11 @@ class SerializerFactory
     }
 
     /**
+     * Returns the available adapters
+     *
      * @return string[]
+     *
+     * @phpstan-return storage_services
      */
     protected function getServices(): array
     {

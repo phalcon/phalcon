@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,17 +26,9 @@ namespace Phalcon\Contracts\Encryption\Crypt\Padding;
 interface Pad
 {
     /**
-     * @param int $paddingSize
-     *
-     * @return string
+     * @phpstan-param int<0, 255> $paddingSize
      */
     public function pad(int $paddingSize): string;
 
-    /**
-     * @param string $input
-     * @param int    $blockSize
-     *
-     * @return int
-     */
     public function unpad(string $input, int $blockSize): int;
 }

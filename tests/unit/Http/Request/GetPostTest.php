@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Http\Request;
 
-use Phalcon\Storage\Exception;
 use Phalcon\Tests\Support\Page\Http;
 use Phalcon\Tests\Unit\Http\Helper\AbstractHttpBase;
 
@@ -140,6 +139,28 @@ final class GetPostTest extends AbstractHttpBase
 
         $actual = $request->getPost();
         $this->assertSame($expected, $actual);
+
+        $this->unregisterStream();
+    }
+
+    /**
+     * @issue  https://github.com/phalcon/phalcon/issues/930
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-07
+     */
+    public function testHttpRequestGetPostJsonScalar(): void
+    {
+        $this->registerStream();
+
+        file_put_contents(Http::STREAM, 'null');
+
+        $_SERVER['REQUEST_METHOD'] = Http::METHOD_POST;
+        $_SERVER['CONTENT_TYPE']   = Http::CONTENT_TYPE_JSON;
+
+        $request = $this->getRequestObject();
+
+        $actual = $request->getPost();
+        $this->assertSame([], $actual);
 
         $this->unregisterStream();
     }

@@ -1,0 +1,127 @@
+<?php
+
+/**
+ * This file is part of the Phalcon Framework.
+ *
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
+declare(strict_types=1);
+
+namespace Phalcon\Tests\Unit\Annotations\Adapter\Apcu;
+
+use Phalcon\Annotations\Adapter\Apcu;
+use Phalcon\Annotations\Reflection;
+use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
+use Phalcon\Talon\Talon;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use TestClass;
+use TypeError;
+
+use function apcu_exists;
+use function apcu_fetch;
+use function strtolower;
+use function uniqid;
+
+final class ReadWriteTest extends AbstractUnitTestCase
+{
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2018-11-13
+     */
+    public function testAnnotationsAdapterApcuReadWrite(): void
+    {
+        require_once Talon::settings()->supportPath('assets/Annotations/TestClass.php');
+
+        $prefix  = 'nova_prefix';
+        $key     = 'testwrite';
+        $adapter = new Apcu(
+            [
+                'prefix'   => $prefix,
+                'lifetime' => 3600,
+            ]
+        );
+
+        $classAnnotations = $adapter->get(TestClass::class);
+
+        $adapter->write($key, $classAnnotations);
+
+        $newClass = $adapter->read($key);
+        $this->assertInstanceOf(Reflection::class, $newClass);
+
+        $keyApc = strtolower('_PHAN' . $prefix . $key);
+        $actual = apcu_fetch($keyApc);
+        $this->assertNotFalse($actual);
+        $this->assertEquals($classAnnotations, $actual);
+    }
+
+    /**
+     * cphalcon gives the TypeError when it writes, phalcon when it is
+     * constructed.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/865
+     */
+    public function testAnnotationsAdapterApcuReadWriteLifetimeNotNumeric(): void
+    {
+        require_once Talon::settings()->supportPath('assets/Annotations/TestClass.php');
+
+        $this->expectException(TypeError::class);
+
+        $adapter = new Apcu(
+            [
+                'prefix'   => uniqid('lifetime_abc_'),
+                'lifetime' => 'abc',
+            ]
+        );
+
+        $adapter->get(TestClass::class);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/865
+     */
+    public function testAnnotationsAdapterApcuReadWriteLifetimeNumericString(): void
+    {
+        require_once Talon::settings()->supportPath('assets/Annotations/TestClass.php');
+
+        $key     = 'testwrite';
+        $adapter = new Apcu(
+            [
+                'prefix'   => uniqid('lifetime_string_'),
+                'lifetime' => '3600',
+            ]
+        );
+
+        $classAnnotations = $adapter->get(TestClass::class);
+
+        $adapter->write($key, $classAnnotations);
+
+        $actual = $adapter->read($key);
+        $this->assertEquals($classAnnotations, $actual);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    #[RequiresPhpExtension('apcu')]
+    public function testAnnotationsAdapterApcuReadWritePrefixInt(): void
+    {
+        $adapter = new Apcu(['prefix' => 123]);
+        $adapter->write('ReadWritePrefixInt', new Reflection());
+
+        $this->assertInstanceOf(Reflection::class, $adapter->read('ReadWritePrefixInt'));
+        $this->assertTrue(apcu_exists('_phan123readwriteprefixint'));
+    }
+}

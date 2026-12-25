@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -51,6 +51,7 @@ final class GetSetDITest extends AbstractUnitTestCase
         $this->expectExceptionMessage("A dependency injection container is required");
         $response->getDI();
     }
+
     /**
      * @author Jeremy PASTOURET <https://github.com/jenovateurs>
      * @since  2019-12-07

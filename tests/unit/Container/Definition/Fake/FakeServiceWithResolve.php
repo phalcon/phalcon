@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,7 +33,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Container\Definition\Fake;
 
-class FakeServiceWithResolve
+use Phalcon\Contracts\Container\Resolver\Resolvable;
+
+class FakeServiceWithResolve implements Resolvable
 {
     public function resolve(object $container): mixed
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -34,21 +34,21 @@ declare(strict_types=1);
 namespace Phalcon\Container\Resolver\Lazy;
 
 use Phalcon\Container\Exceptions\EnvNotDefined;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 class Env extends Lazy
 {
+    use WeakTypesTrait;
+
     public function __construct(
         protected string $varname,
-        protected string|null $vartype = null
+        protected string | null $vartype = null
     ) {
     }
 
     /**
      * Resolve an environment variable
      *
-     * @param object $ioc
-     *
-     * @return mixed
      * @throws EnvNotDefined
      */
     public function resolve(object $ioc): mixed
@@ -58,12 +58,8 @@ class Env extends Lazy
 
     /**
      * Cast a value to the defined type (if any)
-     *
-     * @param string $value
-     *
-     * @return mixed
      */
-    protected function cast(string $value): mixed
+    protected function cast(mixed $value): mixed
     {
         if ($this->vartype !== null) {
             settype($value, $this->vartype);
@@ -75,7 +71,6 @@ class Env extends Lazy
     /**
      * Return the env value
      *
-     * @return string
      * @throws EnvNotDefined
      */
     protected function getEnv(): string
@@ -86,6 +81,6 @@ class Env extends Lazy
             throw new EnvNotDefined($this->varname);
         }
 
-        return $envs[$this->varname];
+        return self::weakReturnString($envs[$this->varname]);
     }
 }

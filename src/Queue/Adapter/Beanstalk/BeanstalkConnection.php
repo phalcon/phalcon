@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -22,15 +22,15 @@ declare(strict_types=1);
 
 namespace Phalcon\Queue\Adapter\Beanstalk;
 
+use Phalcon\Contracts\Queue\QueueTypes;
 use Phalcon\Queue\Exceptions\Exception;
+use Phalcon\Traits\Php\FileTrait;
 
 use function array_keys;
 use function count;
 use function explode;
-use function fclose;
 use function feof;
 use function fsockopen;
-use function fwrite;
 use function is_numeric;
 use function is_resource;
 use function pfsockopen;
@@ -46,13 +46,24 @@ use function trim;
  * the subset of the 1.2 protocol the adapter needs (use/watch/ignore, put,
  * reserve-with-timeout, delete/release/bury/touch). Recovered and trimmed
  * from the original Phalcon\Queue\Beanstalk transport.
+ *
+ * @phpstan-import-type queue_beanstalk_job from QueueTypes
+ * @phpstan-import-type queue_beanstalk_status from QueueTypes
  */
 class BeanstalkConnection
 {
+    use FileTrait;
+
     /**
+     * Connection resource.
+     *
      * @var resource|null
      */
     protected $connection = null;
+
+    /**
+     * Tube currently selected with `use`. A fresh connection uses "default".
+     */
     protected string $usedTube = "default";
 
     /**
@@ -129,7 +140,7 @@ class BeanstalkConnection
             return false;
         }
 
-        fclose($this->connection);
+        $this->phpFclose($this->connection);
 
         $this->connection = null;
 
@@ -141,6 +152,7 @@ class BeanstalkConnection
      */
     public function ignoreTube(string $tube): bool
     {
+        $this->assertValidTube($tube);
         $this->write("ignore " . $tube);
 
         $result = ($this->readStatus()[0] ?? "") === "WATCHING";
@@ -156,7 +168,7 @@ class BeanstalkConnection
      * Puts a job on the queue using the currently used tube. Returns the new
      * job id, or false when the server did not accept it.
      */
-    public function put(string $data, int $priority, int $delay, int $ttr): int|false
+    public function put(string $data, int $priority, int $delay, int $ttr): false | int
     {
         $length = strlen($data);
 
@@ -176,7 +188,7 @@ class BeanstalkConnection
      * Reads a packet from the socket. Verifies the connection is available
      * first.
      */
-    public function read(int $length = 0): string|false
+    public function read(int $length = 0): false | string
     {
         $connection = $this->connection;
 
@@ -221,7 +233,7 @@ class BeanstalkConnection
     /**
      * Reads the latest status line and splits it into tokens.
      *
-     * @return string[]
+     * @phpstan-return queue_beanstalk_status
      */
     public function readStatus(): array
     {
@@ -249,12 +261,13 @@ class BeanstalkConnection
      * job is available; otherwise it blocks up to timeout seconds. Returns
      * [id, body] or null when none is reserved.
      *
-     * @return array{0: string, 1: string|false}|null
+     * @phpstan-return queue_beanstalk_job|null
      */
-    public function reserve(?int $timeout = null): ?array
+    public function reserve(mixed $timeout = null): array | null
     {
         if ($timeout !== null) {
-            $command = "reserve-with-timeout " . $timeout;
+            /** @var scalar $timeout */
+            $command = "reserve-with-timeout " . (int) $timeout;
         } else {
             $command = "reserve";
         }
@@ -276,8 +289,9 @@ class BeanstalkConnection
      *
      * @return array<string, int|string>|false
      */
-    public function statsTube(string $tube): array|false
+    public function statsTube(string $tube): array | false
     {
+        $this->assertValidTube($tube);
         $this->write("stats-tube " . $tube);
 
         $response = $this->readStatus();
@@ -306,6 +320,7 @@ class BeanstalkConnection
      */
     public function useTube(string $tube): bool
     {
+        $this->assertValidTube($tube);
         $this->write("use " . $tube);
 
         $result = ($this->readStatus()[0] ?? "") === "USING";
@@ -322,6 +337,7 @@ class BeanstalkConnection
      */
     public function watchTube(string $tube): bool
     {
+        $this->assertValidTube($tube);
         $this->write("watch " . $tube);
 
         $result = ($this->readStatus()[0] ?? "") === "WATCHING";
@@ -336,7 +352,7 @@ class BeanstalkConnection
     /**
      * Writes data to the socket, connecting first when needed.
      */
-    public function write(string $data): int|false
+    public function write(string $data): false | int
     {
         $connection = $this->connection;
 
@@ -346,7 +362,20 @@ class BeanstalkConnection
 
         $packet = $data . "\r\n";
 
-        return fwrite($connection, $packet, strlen($packet));
+        return $this->phpFwrite($connection, $packet, strlen($packet));
+    }
+
+    /**
+     * Reject a tube name that could break out of the protocol command line.
+     * A Beanstalkd tube name is at most 200 bytes from a fixed character set
+     * and must not start with a hyphen; a name carrying CR/LF (or any other
+     * out-of-charset byte) would inject arbitrary Beanstalkd commands.
+     */
+    private function assertValidTube(string $tube): void
+    {
+        if (!preg_match('%^[A-Za-z0-9+/;.$_()][A-Za-z0-9+/;.$_()-]{0,199}$%', $tube)) {
+            throw new Exception("Invalid tube name");
+        }
     }
 
     /**

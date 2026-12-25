@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Flash;
 
+use Phalcon\Contracts\Flash\FlashTypes;
 use Phalcon\Flash\Exceptions\SessionServiceUnavailable;
 use Phalcon\Html\Escaper\EscaperInterface;
 use Phalcon\Session\ManagerInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * This is an implementation of the Phalcon\Flash\FlashInterface that
@@ -25,25 +27,22 @@ use Phalcon\Session\ManagerInterface;
  * Class Session
  *
  * @package Phalcon\Flash
+ *
+ * @phpstan-import-type flash_session_messages from FlashTypes
  */
 class Session extends AbstractFlash
 {
+    use WeakTypesTrait;
+
     /**
      * @var string
      */
     public const SESSION_KEY = "_flashMessages";
 
-    /**
-     * @var string
-     */
     protected string $sessionKey = '';
 
     /**
      * Session constructor.
-     *
-     * @param EscaperInterface|null $escaper
-     * @param ManagerInterface|null $session
-     * @param string|null           $sessionKey
      */
     public function __construct(
         EscaperInterface | null $escaper = null,
@@ -70,20 +69,19 @@ class Session extends AbstractFlash
      * Returns the messages in the session flasher
      *
      * @param string|null $type
-     * @param bool        $remove
      *
-     * @return array
+     * @phpstan-return ($type is null ? flash_session_messages : list<mixed>)
      * @throws Exception
      */
-    public function getMessages(string | null $type = null, bool $remove = true): array
+    public function getMessages(mixed $type = null, bool $remove = true): array
     {
-        return $this->getSessionMessages($remove, $type);
+        /** @phpstan-var flash_session_messages|list<mixed> */
+        return self::weakCallMethod($this, 'getSessionMessages', [$remove, $type]);
     }
 
     /**
      * Returns the Session Service
      *
-     * @return ManagerInterface
      * @throws Exception
      */
     public function getSessionService(): ManagerInterface
@@ -96,9 +94,12 @@ class Session extends AbstractFlash
             null !== $this->container &&
             true === $this->container->has("session")
         ) {
-            $this->sessionService = $this->container->getShared("session");
+            /** @var ManagerInterface $session */
+            $session = $this->container->getShared("session");
 
-            return $this->sessionService;
+            $this->sessionService = $session;
+
+            return $session;
         }
 
         throw new SessionServiceUnavailable();
@@ -107,9 +108,6 @@ class Session extends AbstractFlash
     /**
      * Checks whether there are messages
      *
-     * @param string|null $type
-     *
-     * @return bool
      * @throws Exception
      */
     public function has(string | null $type = null): bool
@@ -117,7 +115,7 @@ class Session extends AbstractFlash
         $messages = $this->getSessionMessages(false);
 
         if (!$type) {
-            return (true !== empty($messages));
+            return true !== empty($messages);
         }
 
         return isset($messages[$type]);
@@ -126,13 +124,9 @@ class Session extends AbstractFlash
     /**
      * Adds a message to the session flasher
      *
-     * @param string $type
-     * @param mixed  $message
-     *
-     * @return string|null
      * @throws Exception
      */
-    public function message(string $type, $message): string | null
+    public function message(string $type, mixed $message): string | null
     {
         $messages = $this->getSessionMessages(false);
 
@@ -150,8 +144,6 @@ class Session extends AbstractFlash
     /**
      * Prints the messages in the session flasher
      *
-     * @param bool $remove
-     *
      * @throws Exception
      */
     public function output(bool $remove = true): void
@@ -159,7 +151,7 @@ class Session extends AbstractFlash
         $messages = $this->getSessionMessages($remove);
 
         foreach ($messages as $type => $message) {
-            $this->outputMessage($type, $message);
+            self::weakCallMethod($this, 'outputMessage', [$type, $message]);
         }
 
         /**
@@ -176,10 +168,7 @@ class Session extends AbstractFlash
     /**
      * Returns the messages stored in session
      *
-     * @param bool        $remove
-     * @param string|null $type
-     *
-     * @return array
+     * @phpstan-return ($type is null ? flash_session_messages : list<mixed>)
      * @throws Exception
      */
     protected function getSessionMessages(bool $remove, string | null $type = null): array
@@ -193,6 +182,8 @@ class Session extends AbstractFlash
         if (!is_array($messages)) {
             $messages = [];
         }
+
+        /** @var flash_session_messages $messages */
 
         if (!empty($type)) {
             if (isset($messages[$type])) {
@@ -218,9 +209,9 @@ class Session extends AbstractFlash
     /**
      * Stores the messages in session
      *
-     * @param array $messages
+     * @phpstan-param  flash_session_messages $messages
+     * @phpstan-return flash_session_messages
      *
-     * @return array
      * @throws Exception
      */
     protected function setSessionMessages(array $messages): array

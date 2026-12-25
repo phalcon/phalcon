@@ -1,19 +1,15 @@
 <?php
 
-/*
- +------------------------------------------------------------------------+
- | Phalcon Framework                                                      |
- +------------------------------------------------------------------------+
- | Copyright (c) 2011-present Phalcon Team (https://phalcon.io)       |
- +------------------------------------------------------------------------+
- | This source file is subject to the New BSD License that is bundled     |
- | with this package in the file LICENSE.txt.                             |
- |                                                                        |
- | If you did not receive a copy of the license and are unable to         |
- | obtain it through the world-wide-web, please send an email             |
- | to license@phalcon.io so we can send you a copy immediately.       |
- +------------------------------------------------------------------------+
+/**
+ * This file is part of the Phalcon Framework.
+ *
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
+
+declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Mvc\View\Engine\Volt;
 
@@ -89,7 +85,7 @@ class CompilerFilesTest extends AbstractUnitTestCase
             . '    <meta name="viewport" content="width=device-width, initial-scale=1.0" />' . PHP_EOL
             . '</head>' . PHP_EOL
             . '<body>' . PHP_EOL
-            . PHP_EOL
+            . '%s' . PHP_EOL
             . PHP_EOL
             . PHP_EOL
             . '%s' . PHP_EOL
@@ -119,7 +115,7 @@ class CompilerFilesTest extends AbstractUnitTestCase
         );
 
         $file     = Talon::settings()->supportPath('assets/views/blocks/index/login.volt.php');
-        $expected = sprintf($template, '<p>This is the login page</p>');
+        $expected = sprintf($template, '', '<p>This is the login page</p>');
         $this->assertFileContentsEqual($file, $expected);
 
         /**
@@ -132,7 +128,14 @@ class CompilerFilesTest extends AbstractUnitTestCase
 
         $file = Talon::settings()->supportPath('assets/views/blocks/index/main.volt.php');
 
-        $expected = sprintf($template, '<p>This is the main page</p>');
+        $expected = sprintf(
+            $template,
+            PHP_EOL
+            . '<?php $this->withScope(get_defined_vars())->partial(\'blocks/partials/header\'); '
+            . 'extract($this->getScope()); ?>'
+            . PHP_EOL,
+            '<p>This is the main page</p>'
+        );
         $this->assertFileContentsEqual($file, $expected);
     }
 
@@ -217,6 +220,32 @@ class CompilerFilesTest extends AbstractUnitTestCase
     }
 
     /**
+     * The extends-mode cache holds a serialized array of blocks. A planted
+     * file with a serialized object must not instantiate anything and is
+     * treated as a cache miss (the template is compiled again).
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-26
+     */
+    public function testMvcViewEngineVoltCompileExtendsIgnoresPlantedCache(): void
+    {
+        $view = new View();
+        $view->setViewsDir(Talon::settings()->supportPath('assets/views/'));
+
+        $volt     = new Compiler($view);
+        $template = Talon::settings()->supportPath('assets/views/extends/nested/base.volt');
+        $cache    = Talon::settings()->supportPath('assets/views/extends/nested/base.volt%%e%%.php');
+
+        file_put_contents($cache, 'O:8:"stdClass":0:{}');
+        touch($cache, filemtime($template) + 10);
+
+        $compilation = $volt->compile($template, true);
+
+        $this->assertIsArray($compilation);
+        $this->assertNotEmpty($compilation);
+    }
+
+    /**
      * Volt template that extends a parent chain but overrides no blocks of its
      * own, where a block defined higher in the chain calls partial(). Compiling
      * such a template segfaulted because Compiler::compileSource passed a null
@@ -243,7 +272,7 @@ class CompilerFilesTest extends AbstractUnitTestCase
 
         $file     = Talon::settings()->supportPath('assets/views/extends/nested/leaf.volt.php');
         $expected = '<!doctype html><html><body>'
-            . '<?= $this->partial(\'body\') ?> MID '
+            . '<?php $this->withScope(get_defined_vars())->partial(\'body\'); extract($this->getScope()); ?> MID '
             . '</body></html>';
 
         $this->assertFileContentsEqual($file, $expected);

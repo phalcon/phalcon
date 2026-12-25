@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace Phalcon\Cli;
 
-use Phalcon\Cli\Router\Exception;
 use Phalcon\Cli\Router\Exceptions\BeforeMatchNotCallable;
+use Phalcon\Cli\Router\Exceptions\RouterArgumentsInvalidType;
 use Phalcon\Cli\Router\Route;
 use Phalcon\Cli\Router\RouteInterface;
+use Phalcon\Contracts\Cli\CliTypes;
 use Phalcon\Di\AbstractInjectionAware;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_merge;
 use function array_reverse;
@@ -47,38 +49,28 @@ use function substr;
  *
  * echo $router->getTaskName();
  *```
- * @phpstan-import-type TDefaults from RouterInterface
+ * @phpstan-import-type cli_parameters from CliTypes
+ * @phpstan-import-type cli_route_paths from CliTypes
+ * @phpstan-import-type cli_router_defaults from CliTypes
+ * @phpstan-import-type cli_routes from CliTypes
  */
 class Router extends AbstractInjectionAware implements RouterInterface
 {
-    /**
-     * @var string
-     */
-    protected string $action = "";
+    use WeakTypesTrait;
 
-    /**
-     * @var string
-     */
+    protected string $action        = "";
+
     protected string $defaultAction = "";
 
-    /**
-     * @var string
-     */
     protected string $defaultModule = "";
 
     /**
-     * @var array
+     * @phpstan-var cli_parameters
      */
-    protected array $defaultParams = [];
+    protected array $defaultParams          = [];
 
-    /**
-     * @var string
-     */
-    protected string $defaultTask = "";
+    protected string $defaultTask           = "";
 
-    /**
-     * @var RouteInterface|null
-     */
     protected ?RouteInterface $matchedRoute = null;
 
     /**
@@ -86,37 +78,24 @@ class Router extends AbstractInjectionAware implements RouterInterface
      */
     protected array $matches = [];
 
-    /**
-     * @var string
-     */
     protected string $module = "";
 
     /**
-     * @var array
+     * @phpstan-var cli_parameters
      */
-    protected array $parameters = [];
+    protected array $params = [];
 
     /**
-     * @var array
+     * @phpstan-var cli_routes
      */
-    protected array $routes = [];
+    protected array $routes    = [];
 
-    /**
-     * @var string
-     */
-    protected string $task = "";
+    protected string $task     = "";
 
-    /**
-     * @var bool
-     */
     protected bool $wasMatched = false;
 
     /**
      * Phalcon\Cli\Router constructor
-     *
-     * @param bool $defaultRoutes
-     *
-     * @throws Exception
      */
     public function __construct(bool $defaultRoutes = true)
     {
@@ -148,26 +127,18 @@ class Router extends AbstractInjectionAware implements RouterInterface
      * $router->add("/about", "About::main");
      *```
      *
-     * @param string       $pattern
-     * @param array|string $paths
-     *
-     * @return RouteInterface
-     * @throws Exception
+     * @phpstan-param mixed $paths
      */
-    public function add(string $pattern, array | string $paths = []): RouteInterface
+    public function add(string $pattern, mixed $paths = null): RouteInterface
     {
-        $route   = new Route($pattern, $paths);
-        $routeId = $route->getRouteId();
-
-        $this->routes[$routeId] = $route;
+        $route                              = new Route($pattern, $paths);
+        $this->routes[$route->getRouteId()] = $route;
 
         return $route;
     }
 
     /**
      * Returns processed action name
-     *
-     * @return string
      */
     public function getActionName(): string
     {
@@ -176,8 +147,6 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Returns the route that matches the handled URI
-     *
-     * @return RouteInterface|null
      */
     public function getMatchedRoute(): RouteInterface | null
     {
@@ -196,8 +165,6 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Returns processed module name
-     *
-     * @return string
      */
     public function getModuleName(): string
     {
@@ -207,18 +174,19 @@ class Router extends AbstractInjectionAware implements RouterInterface
     /**
      * Returns processed extra params
      *
-     * @return array
+     * @phpstan-return cli_parameters
      */
     public function getParameters(): array
     {
-        return $this->parameters;
+        return $this->params;
     }
 
     /**
      * Returns processed extra params
      *
-     * @return array
      * @deprecated Use {@see getParameters()} instead.
+     *
+     * @phpstan-return cli_parameters
      */
     public function getParams(): array
     {
@@ -227,24 +195,16 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Returns a route object by its id
-     *
-     * @param string $routeId
-     *
-     * @return RouteInterface|bool
      */
-    public function getRouteById(string $routeId): RouteInterface | bool
+    public function getRouteById(mixed $id): bool | RouteInterface
     {
-        return $this->routes[$routeId] ?? false;
+        return $this->routes[$id] ?? false;
     }
 
     /**
      * Returns a route object by its name
-     *
-     * @param string $name
-     *
-     * @return RouteInterface|bool
      */
-    public function getRouteByName(string $name): RouteInterface | bool
+    public function getRouteByName(string $name): bool | RouteInterface
     {
         /** @var RouteInterface $route */
         foreach ($this->routes as $route) {
@@ -259,7 +219,7 @@ class Router extends AbstractInjectionAware implements RouterInterface
     /**
      * Returns all the routes defined in the router
      *
-     * @return Route[]
+     * @phpstan-return cli_routes
      */
     public function getRoutes(): array
     {
@@ -268,8 +228,6 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Returns processed task name
-     *
-     * @return string
      */
     public function getTaskName(): string
     {
@@ -279,21 +237,31 @@ class Router extends AbstractInjectionAware implements RouterInterface
     /**
      * Handles routing information received from command-line arguments
      *
-     * @param array|string $arguments
+     * @phpstan-param mixed $arguments
      *
-     * @return RouterInterface
-     * @throws Exception
+     * @return mixed
      */
-    public function handle(array | string $arguments = []): RouterInterface
+    public function handle(mixed $arguments = null)
     {
         $routeFound         = false;
         $parts              = [];
         $params             = [];
-        $matches            = [];
+        $matches            = null;
+        $this->matches      = [];
         $this->wasMatched   = false;
         $this->matchedRoute = null;
 
         if (!is_array($arguments)) {
+            if (!is_string($arguments) && $arguments !== null) {
+                throw new RouterArgumentsInvalidType(gettype($arguments));
+            }
+
+            /**
+             * Zephir gives `preg_match()` the null subject as an empty
+             * string. PHP rejects it, so make the empty string explicit.
+             */
+            $arguments = (string) $arguments;
+
             $reverseRoutes = array_reverse($this->routes);
             foreach ($reverseRoutes as $route) {
                 /**
@@ -324,7 +292,7 @@ class Router extends AbstractInjectionAware implements RouterInterface
                         /**
                          * Check first if the callback is callable
                          */
-                        $routeFound = call_user_func_array(
+                        $routeFound = (bool) call_user_func_array(
                             $beforeMatch,
                             [
                                 $arguments,
@@ -358,7 +326,7 @@ class Router extends AbstractInjectionAware implements RouterInterface
                                  * Check if the part has a converter
                                  */
                                 if (isset($converters[$part])) {
-                                    $parts[$part] = call_user_func_array(
+                                    $parts[$part] = self::weakCallArray(
                                         $converters[$part],
                                         [$matchPosition]
                                     );
@@ -373,7 +341,7 @@ class Router extends AbstractInjectionAware implements RouterInterface
                                  * Apply the converters anyway
                                  */
                                 if (isset($converters[$part])) {
-                                    $parts[$part] = call_user_func_array(
+                                    $parts[$part] = self::weakCallArray(
                                         $converters[$part],
                                         [$position]
                                     );
@@ -405,16 +373,18 @@ class Router extends AbstractInjectionAware implements RouterInterface
                 /**
                  * The route wasn't found, try to use the not-found paths
                  */
-                $this->module     = $this->defaultModule;
-                $this->task       = $this->defaultTask;
-                $this->action     = $this->defaultAction;
-                $this->parameters = $this->defaultParams;
+                $this->module = $this->defaultModule;
+                $this->task   = $this->defaultTask;
+                $this->action = $this->defaultAction;
+                $this->params = $this->defaultParams;
 
                 return $this;
             }
         } else {
             $parts = $arguments;
         }
+
+        /** @phpstan-var cli_route_paths $parts */
 
         /**
          * Check for a module
@@ -444,12 +414,21 @@ class Router extends AbstractInjectionAware implements RouterInterface
          * Check for parameters
          */
         if (isset($parts["params"])) {
+            /** @var mixed $params */
             $params = $parts["params"];
             if (!is_array($params)) {
-                $strParams = substr((string)$params, 1);
+                /** @var int|string $params */
+                $strParams = substr((string) $params, 1);
 
                 if ($strParams) {
-                    $params = explode(Route::getDelimiter(), $strParams);
+                    /**
+                     * A null or empty delimiter is a misconfiguration; it
+                     * fails the same way in the Zephir implementation.
+                     *
+                     * @var non-empty-string $delimiter
+                     */
+                    $delimiter = (string) Route::getDelimiter();
+                    $params    = explode($delimiter, $strParams);
                 } else {
                     $params = [];
                 }
@@ -464,20 +443,16 @@ class Router extends AbstractInjectionAware implements RouterInterface
             $params = $parts;
         }
 
-        $this->module     = $moduleName;
-        $this->task       = $taskName;
-        $this->action     = $actionName;
-        $this->parameters = $params;
+        $this->module = (string) $moduleName;
+        $this->task   = (string) $taskName;
+        $this->action = (string) $actionName;
+        $this->params = $params;
 
         return $this;
     }
 
     /**
      * Sets the default action name
-     *
-     * @param string $actionName
-     *
-     * @return RouterInterface
      */
     public function setDefaultAction(string $actionName): static
     {
@@ -488,10 +463,6 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Sets the name of the default module
-     *
-     * @param string $moduleName
-     *
-     * @return RouterInterface
      */
     public function setDefaultModule(string $moduleName): static
     {
@@ -514,15 +485,13 @@ class Router extends AbstractInjectionAware implements RouterInterface
      * );
      *```
      *
-     * @param TDefaults $defaults
-     *
-     * @return RouterInterface
+     * @phpstan-param cli_router_defaults $defaults
      */
     public function setDefaults(array $defaults): static
     {
-        $this->defaultModule = $defaults["module"] ?? $this->defaultModule;
-        $this->defaultTask   = $defaults["task"] ?? $this->defaultTask;
-        $this->defaultAction = $defaults["action"] ?? $this->defaultAction;
+        self::weakWrite($this, 'defaultModule', $defaults["module"] ?? $this->defaultModule);
+        self::weakWrite($this, 'defaultTask', $defaults["task"] ?? $this->defaultTask);
+        self::weakWrite($this, 'defaultAction', $defaults["action"] ?? $this->defaultAction);
         $this->defaultParams = $defaults["params"] ?? $this->defaultParams;
 
         return $this;
@@ -530,10 +499,6 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Sets the default controller name
-     *
-     * @param string $taskName
-     *
-     * @return RouterInterface
      */
     public function setDefaultTask(string $taskName): static
     {
@@ -544,8 +509,6 @@ class Router extends AbstractInjectionAware implements RouterInterface
 
     /**
      * Checks if the router matches any of the defined routes
-     *
-     * @return bool
      */
     public function wasMatched(): bool
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,10 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidator;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function preg_match;
 
@@ -51,18 +53,19 @@ use function preg_match;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class Numericality extends AbstractValidator
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field does not have a valid numeric format";
+    use WeakTypesTrait;
+
+    protected $template = "Field :field does not have a valid numeric format";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -71,23 +74,30 @@ class Numericality extends AbstractValidator
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
+        /**
+         * Validation iterates its validators by field name, so the field is
+         * a string here. The parameter is mixed to match the untyped Zephir
+         * signature.
+         *
+         * @var string $field
+         */
         // Dump spaces in the string if we have any
-        $value   = $validation->getValue($field);
-        $value   = (string)$value;
-//        $value   = str_replace(" ", "", $value);
+        $value   = self::weakCallMethod($validation, 'getValue', [$field]);
+        //        $value   = str_replace(" ", "", $value);
         $pattern = "/((^[-]?[0-9,]+(\\.[0-9]+)?$)|(^[-]?[0-9.]+(,[0-9]+)?$))/";
 
         if ($this->allowEmpty($field, $value)) {
             return true;
         }
+
+        if ($this->rejectNonStringable($validation, $field, $value)) {
+            return false;
+        }
+
+        $value = (string) $value;
 
         if (!preg_match($pattern, $value)) {
             $validation->appendMessage(

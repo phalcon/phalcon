@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Adapter;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\CheckInterface;
 use Phalcon\Db\ColumnInterface;
 use Phalcon\Db\DialectInterface;
@@ -32,7 +33,11 @@ use Phalcon\Db\RawValue;
 use Phalcon\Db\Reference;
 use Phalcon\Db\ReferenceInterface;
 use Phalcon\Events\EventsAwareInterface;
+use Phalcon\Events\ManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Stringable;
 
 use function array_keys;
 use function array_merge;
@@ -44,93 +49,135 @@ use function is_string;
 use function strpos;
 
 /**
- * Base class for Phalcon\Db\Adapter adapters
+ * Base class for Phalcon\Db\Adapter adapters.
+ *
+ * This class and its related classes provide a simple SQL database interface
+ * for Phalcon Framework. The Phalcon\Db is the basic class you use to connect
+ * your PHP application to an RDBMS. There is a different adapter class for each
+ * brand of RDBMS.
+ *
+ * This component is intended to lower level database operations. If you want to
+ * interact with databases using higher level of abstraction use
+ * Phalcon\Mvc\Model.
+ *
+ * Phalcon\Db\AbstractDb is an abstract class. You only can use it with a
+ * database adapter like Phalcon\Db\Adapter\Pdo
+ *
+ *```php
+ * use Phalcon\Db;
+ * use Phalcon\Db\Exception;
+ * use Phalcon\Db\Adapter\Pdo\Mysql as MysqlConnection;
+ *
+ * try {
+ *     $connection = new MysqlConnection(
+ *         [
+ *             "host"     => "192.168.0.11",
+ *             "username" => "sigma",
+ *             "password" => "secret",
+ *             "dbname"   => "blog",
+ *             "port"     => "3306",
+ *         ]
+ *     );
+ *
+ *     $result = $connection->query(
+ *         "SELECT * FROM co_invoices LIMIT 5"
+ *     );
+ *
+ *     $result->setFetchMode(Enum::FETCH_NUM);
+ *
+ *     while ($invoice = $result->fetch()) {
+ *         print_r($invoice);
+ *     }
+ * } catch (Exception $e) {
+ *     echo $e->getMessage(), PHP_EOL;
+ * }
+ * ```
+ *
+ * @phpstan-import-type db_bind_params from DbTypes
+ * @phpstan-import-type db_bind_types from DbTypes
+ * @phpstan-import-type db_column_names from DbTypes
+ * @phpstan-import-type db_descriptor from DbTypes
+ * @phpstan-import-type db_identifier from DbTypes
+ * @phpstan-import-type db_indexes from DbTypes
+ * @phpstan-import-type db_limit_number from DbTypes
+ * @phpstan-import-type db_references from DbTypes
+ * @phpstan-import-type db_row from DbTypes
+ * @phpstan-import-type db_rows from DbTypes
+ * @phpstan-import-type db_setup_options from DbTypes
+ * @phpstan-import-type db_table_definition from DbTypes
+ * @phpstan-import-type db_table_names from DbTypes
+ * @phpstan-import-type db_table_options from DbTypes
+ * @phpstan-import-type db_value_placeholder from DbTypes
+ * @phpstan-import-type db_view_definition from DbTypes
  */
 abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 {
     use EventsAwareTrait;
+    use WeakTypesTrait;
 
     /**
      * Connection ID
-     *
-     * @var int
      */
     protected static int $connectionConsecutive = 0;
 
     /**
      * Active connection ID
-     *
-     * @var int
      */
     protected int $connectionId;
 
     /**
      * Descriptor used to connect to a database
      *
-     * @var array
+     * @var db_descriptor
      */
     protected array $descriptor = [];
 
     /**
      * Dialect instance
-     *
-     * @var DialectInterface
      */
     protected DialectInterface $dialect;
 
     /**
      * Name of the dialect used
-     *
-     * @var string
      */
     protected string $dialectType;
 
     /**
      * The real SQL statement - what was executed
-     *
-     * @var string
      */
     protected string $realSqlStatement = "";
 
     /**
      * Active SQL Bind Types
      *
-     * @var array
+     * @var db_bind_types
      */
     protected array $sqlBindTypes = [];
 
     /**
      * Active SQL Statement
-     *
-     * @var string
      */
     protected string $sqlStatement;
 
     /**
      * Active SQL bound parameter variables
      *
-     * @var array
+     * @var db_bind_params
      */
     protected array $sqlVariables = [];
 
     /**
      * Current transaction level
-     *
-     * @var int
      */
     protected int $transactionLevel = 0;
 
     /**
      * Whether the database supports transactions with save points
-     *
-     * @var bool
      */
     protected bool $transactionsWithSavepoints = false;
 
     /**
      * Type of database system the adapter is used for
-     *
-     * @var string
      */
     protected string $type;
 
@@ -138,20 +185,22 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * Phalcon\Db\Adapter constructor
      *
      * @param array $descriptor = [
-     *                          'host'         => 'localhost',
-     *                          'port'         => '3306',
-     *                          'dbname'       => 'blog',
-     *                          'username'     => 'sigma'
-     *                          'password'     => 'secret',
+     *                          'host' => 'localhost',
+     *                          'port' => '3306',
+     *                          'dbname' => 'blog',
+     *                          'username' => 'sigma'
+     *                          'password' => 'secret',
      *                          'dialectClass' => null,
-     *                          'options'      => [],
-     *                          'dsn'          => null,
-     *                          'charset'      => 'utf8mb4'
+     *                          'options' => [],
+     *                          'dsn' => null,
+     *                          'charset' => 'utf8mb4'
      *                          ]
      *
      * Note: the `options` key is forwarded to the static `setup()` method,
      * which writes process-global settings affecting every connection in the
      * process. See `setup()`.
+     *
+     * @phpstan-param db_descriptor $descriptor
      */
     public function __construct(array $descriptor)
     {
@@ -170,6 +219,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
          * Create the instance only if the dialect is a string
          */
         if (is_string($dialectClass)) {
+            /** @var class-string<DialectInterface> $dialectClass */
             $this->dialect = new $dialectClass();
         } elseif (is_object($dialectClass)) {
             if (!($dialectClass instanceof DialectInterface)) {
@@ -182,7 +232,10 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         $this->descriptor = $descriptor;
 
         if (isset($descriptor["options"]) && is_array($descriptor["options"])) {
-            self::setup($descriptor["options"]);
+            /** @var db_setup_options $options */
+            $options = $descriptor["options"];
+
+            self::setup($options);
         }
     }
 
@@ -197,21 +250,28 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * key, constructing one adapter with `options` can change the SQL another,
      * already-configured connection generates.
      *
-     * @param array $options
+     * @phpstan-param db_setup_options $options
      */
     public static function setup(array $options): void
     {
-        \Phalcon\Db\AbstractDb::setup($options);
+        /**
+         * Enables/Disables globally the escaping of SQL identifiers
+         */
+        if (isset($options["escapeSqlIdentifiers"])) {
+            Settings::set("db.escape_identifiers", $options["escapeSqlIdentifiers"]);
+        }
+
+        /**
+         * Force cast bound values in the PHP userland
+         */
+        if (isset($options["forceCasting"])) {
+            Settings::set("db.force_casting", $options["forceCasting"]);
+        }
     }
 
     /**
-     * Adds a CHECK constraint to a table.
-     *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param CheckInterface $check
-     *
-     * @return bool
+     * Adds a CHECK constraint to a table. MySQL 8.0.16+ and PostgreSQL
+     * issue `ALTER TABLE ... ADD CONSTRAINT ... CHECK (...)`; SQLite throws.
      */
     public function addCheck(
         string $tableName,
@@ -225,12 +285,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Adds a column to a table
-     *
-     * @param string          $tableName
-     * @param string          $schemaName
-     * @param ColumnInterface $column
-     *
-     * @return bool
      */
     public function addColumn(
         string $tableName,
@@ -248,12 +302,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Adds a foreign key to a table
-     *
-     * @param string             $tableName
-     * @param string             $schemaName
-     * @param ReferenceInterface $reference
-     *
-     * @return bool
      */
     public function addForeignKey(
         string $tableName,
@@ -271,12 +319,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Adds an index to a table
-     *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return bool
      */
     public function addIndex(
         string $tableName,
@@ -294,12 +336,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Adds a primary key to a table
-     *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return bool
      */
     public function addPrimaryKey(
         string $tableName,
@@ -316,13 +352,10 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     }
 
     /**
-     * Creates a materialized view (PostgreSQL only).
+     * Creates a materialized view (PostgreSQL only - MySQL and SQLite
+     * throw via the dialect).
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
-     *
-     * @return bool
+     * @phpstan-param db_view_definition $definition
      */
     public function createMaterializedView(
         string $viewName,
@@ -341,10 +374,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Creates a new savepoint
      *
-     * @param string $name
-     *
-     * @return bool
-     * @throws Exception
+     * @throws SavepointsNotSupported
      */
     public function createSavepoint(string $name): bool
     {
@@ -356,12 +386,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Creates a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param array  $definition
+     * @phpstan-param db_table_definition $definition
      *
-     * @return bool
-     * @throws Exception
+     * @throws TableMustHaveColumn
      */
     public function createTable(
         string $tableName,
@@ -385,12 +412,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Creates a view
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
-     *
-     * @return bool
-     * @throws Exception
+     * @throws TableMustHaveColumn
      */
     public function createView(
         string $viewName,
@@ -425,21 +447,14 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * ```
      *
      * Warning! If $whereCondition is string it not escaped.
-     *
-     * @param array|string $tableName
-     * @param string|null  $whereCondition
-     * @param array        $placeholders
-     * @param array        $dataTypes
-     *
-     * @return bool
      */
     public function delete(
-        array | string $tableName,
+        mixed $table,
         string | null $whereCondition = null,
         array $placeholders = [],
         array $dataTypes = []
     ): bool {
-        $sql = "DELETE FROM " . $this->escapeIdentifier($tableName);
+        $sql = "DELETE FROM " . $this->escapeIdentifier($table);
 
         if (!empty($whereCondition)) {
             $sql .= " WHERE " . $whereCondition;
@@ -467,22 +482,22 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * adapter must override this method. All bundled adapters except PostgreSQL
      * override it.
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|IndexInterface[]
      */
     public function describeIndexes(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
         $indexes = [];
         $records = $this->fetchAll(
-            $this->dialect->describeIndexes($tableName, $schemaName),
+            $this->dialect->describeIndexes($table, $schema),
             Enum::FETCH_NUM
         );
 
         foreach ($records as $index) {
+            /** @var db_column_names $index */
             $keyName           = $index[2];
             $columns           = $indexes[$keyName] ?? [];
             $columns[]         = $index[4];
@@ -494,7 +509,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
             /**
              * Every index is abstracted using a Phalcon\Db\Index instance
              */
-            $indexObjects[$name] = new Index($name, $indexColumns);
+            /** @var Index $indexObject */
+            $indexObject         = self::weakNew(Index::class, [$name, $indexColumns]);
+            $indexObjects[$name] = $indexObject;
         }
 
         return $indexObjects;
@@ -518,23 +535,23 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * PostgreSQL, SQLite) overrides it, so this base implementation has no
      * in-tree caller and effectively assumes the PostgreSQL row shape.
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|ReferenceInterface[]
      * @throws Exception
      */
     public function describeReferences(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
         $references = [];
         $records    = $this->fetchAll(
-            $this->dialect->describeReferences($tableName, $schemaName),
+            $this->dialect->describeReferences($table, $schema),
             Enum::FETCH_NUM
         );
 
         foreach ($records as $reference) {
+            /** @var db_column_names $reference */
             $constraintName    = $reference[2];
             $referencedSchema  = $references[$constraintName]["referencedSchema"] ?? $reference[3];
             $referencedTable   = $references[$constraintName]["referencedTable"] ?? $reference[4];
@@ -555,7 +572,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         $referenceObjects = [];
         foreach ($references as $name => $arrayReference) {
             $referenceObjects[$name] = new Reference(
-                $name,
+                (string) $name,
                 [
                     "referencedSchema"  => $arrayReference["referencedSchema"],
                     "referencedTable"   => $arrayReference["referencedTable"],
@@ -569,13 +586,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     }
 
     /**
-     * Drops a CHECK constraint from a table.
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $checkName
-     *
-     * @return bool
+     * Drops a CHECK constraint from a table. SQLite throws.
      */
     public function dropCheck(
         string $tableName,
@@ -589,12 +600,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Drops a column from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $columnName
-     *
-     * @return bool
      */
     public function dropColumn(
         string $tableName,
@@ -612,12 +617,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Drops a foreign key from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $referenceName
-     *
-     * @return bool
      */
     public function dropForeignKey(
         string $tableName,
@@ -635,35 +634,24 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Drop an index from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $indexName
-     *
-     * @return bool
      */
     public function dropIndex(
         string $tableName,
         string $schemaName,
-        string $indexName
+        mixed $indexName
     ): bool {
-        return $this->execute(
-            $this->dialect->dropIndex(
-                $tableName,
-                $schemaName,
-                $indexName
-            )
+        /** @var string $sql */
+        $sql = self::weakCallMethod(
+            $this->dialect,
+            'dropIndex',
+            [$tableName, $schemaName, $indexName]
         );
+
+        return $this->execute($sql);
     }
 
     /**
      * Drops a materialized view (PostgreSQL only).
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return bool
      */
     public function dropMaterializedView(
         string $viewName,
@@ -681,11 +669,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Drops a table's primary key
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return bool
      */
     public function dropPrimaryKey(string $tableName, string $schemaName): bool
     {
@@ -699,12 +682,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Drops a table from a schema/database
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return bool
      */
     public function dropTable(
         string $tableName,
@@ -722,12 +699,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Drops a view
-     *
-     * @param string $viewName
-     * @param string $schemaName
-     * @param bool   $ifExists
-     *
-     * @return bool
      */
     public function dropView(
         string $viewName,
@@ -759,11 +730,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param array|string $identifier
-     *
-     * @return string
+     * @phpstan-param db_identifier $identifier
      */
-    public function escapeIdentifier(array | string | int | float $identifier): string
+    public function escapeIdentifier(mixed $identifier): string
     {
         if (is_array($identifier)) {
             return $this->dialect->escape($identifier[0])
@@ -800,12 +769,10 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * }
      *```
      *
-     * @param string $sqlQuery
-     * @param int    $fetchMode
-     * @param array  $bindParams
-     * @param array  $bindTypes
+     * @phpstan-param db_bind_params $bindParams
+     * @phpstan-param db_bind_types  $bindTypes
      *
-     * @return array
+     * @phpstan-return db_rows
      */
     public function fetchAll(
         string $sqlQuery,
@@ -831,6 +798,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Returns the n'th field of first row in a SQL query result
      *
+     * Returns false if the query returns no rows. The type of the value
+     * comes from the database driver.
+     *
      *```php
      * // Getting count of invoices
      * $invoicesCount = $connection->fetchColumn("SELECT count(*) FROM co_invoices");
@@ -843,15 +813,21 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      * print_r($invoice);
      *```
+     *
+     * @phpstan-param int|string $column
      */
     public function fetchColumn(
         string $sqlQuery,
         array $placeholders = [],
-        int | string $column = 0
+        mixed $column = 0
     ): mixed {
         $row = $this->fetchOne($sqlQuery, Enum::FETCH_BOTH, $placeholders);
 
-        return $row[$column] ?? false;
+        if (!is_array($row) || !array_key_exists($column, $row)) {
+            return false;
+        }
+
+        return $row[$column];
     }
 
     /**
@@ -869,17 +845,10 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      * print_r($invoice);
      *```
-     *
-     * @param string $sqlQuery
-     * @param int    $fetchMode
-     * @param array  $bindParams
-     * @param array  $bindTypes
-     *
-     * @return array|bool
      */
     public function fetchOne(
         string $sqlQuery,
-        int $fetchMode = Enum::FETCH_ASSOC,
+        mixed $fetchMode = Enum::FETCH_ASSOC,
         array $bindParams = [],
         array $bindTypes = []
     ): array | bool {
@@ -889,17 +858,24 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
             return [];
         }
 
-        $result->setFetchMode($fetchMode);
+        if (null !== $fetchMode) {
+            /**
+             * The fetch mode is one of the Enum::FETCH_* integers, as in
+             * cphalcon.
+             *
+             * @phpstan-var int $fetchMode
+             */
+            $result->setFetchMode($fetchMode);
+        }
 
-        return $result->fetch();
+        /** @var bool|db_row $row */
+        $row = $result->fetch();
+
+        return $row;
     }
 
     /**
      * Returns a SQL modified with a FOR UPDATE clause
-     *
-     * @param string $sqlQuery
-     *
-     * @return string
      */
     public function forUpdate(string $sqlQuery, string $modifier = ''): string
     {
@@ -908,10 +884,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Returns the SQL column definition from a column
-     *
-     * @param ColumnInterface $column
-     *
-     * @return string
      */
     public function getColumnDefinition(ColumnInterface $column): string
     {
@@ -920,20 +892,14 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Gets a list of columns
-     *
-     * @param array $columnList
-     *
-     * @return string
      */
-    public function getColumnList(array $columnList): string
+    public function getColumnList(mixed $columnList): string
     {
         return $this->dialect->getColumnList($columnList);
     }
 
     /**
      * Gets the active connection unique identifier
-     *
-     * @return int
      */
     public function getConnectionId(): int
     {
@@ -959,8 +925,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      *     ]
      * );
      *```
-     *
-     * @return RawValue
      */
     public function getDefaultIdValue(): RawValue
     {
@@ -986,9 +950,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @return RawValue
      * @todo Return NULL if this is not supported by the adapter
-     *
      */
     public function getDefaultValue(): RawValue
     {
@@ -998,7 +960,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Return descriptor used to connect to the active database
      *
-     * @return array
+     * @phpstan-return db_descriptor
      */
     public function getDescriptor(): array
     {
@@ -1007,8 +969,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Returns internal dialect instance
-     *
-     * @return DialectInterface
      */
     public function getDialect(): DialectInterface
     {
@@ -1017,8 +977,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Name of the dialect used
-     *
-     * @return string
      */
     public function getDialectType(): string
     {
@@ -1027,8 +985,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Returns the savepoint name to use for nested transactions
-     *
-     * @return string
      */
     public function getNestedTransactionSavepointName(): string
     {
@@ -1037,8 +993,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Active SQL statement in the object without replace bound parameters
-     *
-     * @return string
      */
     public function getRealSQLStatement(): string
     {
@@ -1048,7 +1002,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Active SQL statement in the object
      *
-     * @return array
+     * @phpstan-return db_bind_types
      */
     public function getSQLBindTypes(): array
     {
@@ -1057,8 +1011,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Active SQL statement in the object
-     *
-     * @return string
      */
     public function getSQLStatement(): string
     {
@@ -1067,8 +1019,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Active SQL variables in the object
-     *
-     * @return array
      */
     public function getSQLVariables(): array
     {
@@ -1077,8 +1027,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Type of database system the adapter is used for
-     *
-     * @return string
      */
     public function getType(): string
     {
@@ -1100,25 +1048,25 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * INSERT INTO `co_invoices` (`inv_title`, `inv_total`) VALUES ("Test Invoice", 100);
      * ```
      *
-     * @param string $tableName
-     * @param array  $values
-     * @param array  $fields
-     * @param array  $dataTypes
+     * @param array $fields
      *
-     * @return bool
+     * @phpstan-param db_bind_params      $values
+     * @phpstan-param db_column_names|null $fields
+     * @phpstan-param db_bind_types       $dataTypes
+     *
      * @throws Exception
      */
     public function insert(
-        string $tableName,
+        string $table,
         array $values,
-        array | null $fields = null,
-        array $dataTypes = []
+        mixed $fields = null,
+        mixed $dataTypes = null
     ): bool {
         /**
          * A valid array with more than one element is required
          */
         if (empty($values)) {
-            throw new CannotInsertWithoutData($tableName);
+            throw new CannotInsertWithoutData($table);
         }
 
         $placeholders  = [];
@@ -1138,16 +1086,18 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
                 $insertValues[] = $placeholder["value"];
 
                 if ($placeholder["hasBindType"]) {
-                    $bindDataTypes[] = $placeholder["bindType"];
+                    /** @var int $bindType */
+                    $bindType        = $placeholder["bindType"];
+                    $bindDataTypes[] = $bindType;
                 }
             }
         }
 
-        if (strpos($tableName, ".") > 0) {
-            $tableName = explode(".", $tableName);
+        if (strpos($table, ".") > 0) {
+            $table = explode(".", $table);
         }
 
-        $escapedTable = $this->escapeIdentifier($tableName);
+        $escapedTable = $this->escapeIdentifier($table);
 
         /**
          * Build the final SQL INSERT statement
@@ -1195,25 +1145,20 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * INSERT INTO `co_invoices` (`inv_title`, `inv_total`) VALUES ("Test Invoice", 100);
      * ```
      *
-     * @param string $tableName
-     * @param array  $data
-     * @param array  $dataTypes
-     *
-     * @return bool
      * @throws Exception
      */
     public function insertAsDict(
-        string $tableName,
-        array $data,
-        array $dataTypes = []
+        string $table,
+        mixed $data,
+        mixed $dataTypes = null
     ): bool {
-        if (empty($data)) {
+        if (!is_array($data) || empty($data)) {
             return false;
         }
 
 
         return $this->insert(
-            $tableName,
+            $table,
             array_values($data),
             array_keys($data),
             $dataTypes
@@ -1222,8 +1167,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Returns if nested transactions should use savepoints
-     *
-     * @return bool
      */
     public function isNestedTransactionsWithSavepoints(): bool
     {
@@ -1237,12 +1180,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * echo $connection->limit("SELECT * FROM co_invoices", 5);
      * ```
      *
-     * @param string    $sqlQuery
-     * @param array|int $number
-     *
-     * @return string
+     * @phpstan-param db_limit_number $number
      */
-    public function limit(string $sqlQuery, array | int $number): string
+    public function limit(string $sqlQuery, mixed $number): string
     {
         return $this->dialect->limit($sqlQuery, $number);
     }
@@ -1256,9 +1196,8 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param string $schemaName
+     * @phpstan-return db_table_names
      *
-     * @return array
      * @todo optimize this
      */
     public function listTables(string | null $schemaName = null): array
@@ -1270,6 +1209,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         );
 
         foreach ($tableNames as $tableName) {
+            /** @var db_table_names $tableName */
             $allTables[] = $tableName[0];
         }
 
@@ -1285,9 +1225,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param string $schemaName
-     *
-     * @return array
+     * @phpstan-return db_table_names
      */
     public function listViews(string | null $schemaName = null): array
     {
@@ -1298,6 +1236,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         );
 
         foreach ($tableNames as $tableName) {
+            /** @var db_table_names $tableName */
             $allTables[] = $tableName[0];
         }
 
@@ -1306,13 +1245,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Modifies a table column based on a definition
-     *
-     * @param string               $tableName
-     * @param string               $schemaName
-     * @param ColumnInterface      $column
-     * @param ColumnInterface|null $currentColumn
-     *
-     * @return bool
      */
     public function modifyColumn(
         string $tableName,
@@ -1331,14 +1263,12 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     }
 
     /**
-     * Appends an ON CONFLICT (...) DO UPDATE SET col = excluded.col upsert
-     * clause to the supplied INSERT statement.
+     * Appends an `ON CONFLICT (...) DO UPDATE SET col = excluded.col`
+     * upsert clause to the supplied INSERT statement. Supported by
+     * PostgreSQL and SQLite 3.24+; MySQL throws.
      *
-     * @param string $sqlQuery
-     * @param array  $conflictColumns
-     * @param array  $updateColumns
-     *
-     * @return string
+     * @phpstan-param db_column_names $conflictColumns
+     * @phpstan-param db_column_names $updateColumns
      */
     public function onConflictUpdate(
         string $sqlQuery,
@@ -1353,13 +1283,8 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     }
 
     /**
-     * Refreshes a materialized view (PostgreSQL only).
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $concurrent
-     *
-     * @return bool
+     * Refreshes a materialized view (PostgreSQL only). Pass
+     * `concurrent = true` for non-blocking refresh.
      */
     public function refreshMaterializedView(
         string $viewName,
@@ -1378,9 +1303,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Releases given savepoint
      *
-     * @param string $name
-     *
-     * @return bool
      * @throws Exception
      */
     public function releaseSavepoint(string $name): bool
@@ -1395,12 +1317,11 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     }
 
     /**
-     * Appends a RETURNING clause to an INSERT/UPDATE/DELETE statement.
+     * Appends a RETURNING clause to an INSERT/UPDATE/DELETE SQL statement
+     * and returns the modified SQL. Supported by PostgreSQL and SQLite 3.35+;
+     * MySQL throws (no RETURNING construct). Pass `["*"]` for `RETURNING *`.
      *
-     * @param string $sqlQuery
-     * @param array  $columns
-     *
-     * @return string
+     * @phpstan-param db_column_names $columns
      */
     public function returning(string $sqlQuery, array $columns): string
     {
@@ -1410,9 +1331,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Rollbacks given savepoint
      *
-     * @param string $name
-     *
-     * @return bool
      * @throws Exception
      */
     public function rollbackSavepoint(string $name): bool
@@ -1425,25 +1343,28 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Sets the dialect used to produce the SQL
      *
-     * @param DialectInterface $dialect
-     *
      * @return void
      */
-    public function setDialect(DialectInterface $dialect): void
+    public function setDialect(DialectInterface $dialect)
     {
         $this->dialect = $dialect;
     }
 
     /**
+     * Sets the events manager
+     */
+    public function setEventsManager(ManagerInterface $eventsManager): void
+    {
+        $this->eventsManager = $eventsManager;
+    }
+
+    /**
      * Set if nested transactions should use savepoints
      *
-     * @param bool $flag
-     *
-     * @return AdapterInterface
      * @throws Exception
      */
     public function setNestedTransactionsWithSavepoints(
-        bool $flag
+        bool $nestedTransactionsWithSavepoints
     ): AdapterInterface {
         if ($this->transactionLevel > 0) {
             throw new NestedTransactionChangeBlocked();
@@ -1451,17 +1372,15 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
         $this->checkSavepoints();
 
-        $this->transactionsWithSavepoints = $flag;
+        $this->transactionsWithSavepoints = $nestedTransactionsWithSavepoints;
 
         return $this;
     }
 
     /**
-     * Returns a SQL modified with a LOCK IN SHARE MODE clause
-     *
-     * @param string $sqlQuery
-     *
-     * @return string
+     * Returns a SQL modified with a shared-lock clause. The optional
+     * `modifier` is passed straight to the dialect (use
+     * `Dialect::LOCK_NOWAIT` / `Dialect::LOCK_SKIP_LOCKED` for PostgreSQL).
      */
     public function sharedLock(string $sqlQuery, string $modifier = ''): string
     {
@@ -1482,8 +1401,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Check whether the database system requires a sequence to produce
      * auto-numeric values
-     *
-     * @return bool
      */
     public function supportSequences(): bool
     {
@@ -1499,10 +1416,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param string $tableName
      * @param string $schemaName
-     *
-     * @return bool
      */
     public function tableExists(
         string $tableName,
@@ -1527,10 +1441,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return array
+     * @phpstan-return db_table_options
      */
     public function tableOptions(
         string $tableName,
@@ -1548,7 +1459,10 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
             return [];
         }
 
-        return $options[0];
+        /** @var db_table_options $tableOptions */
+        $tableOptions = $options[0];
+
+        return $tableOptions;
     }
 
     /**
@@ -1586,21 +1500,14 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      *
      * Warning! If $whereCondition is string, it is not escaped.
      *
-     * @param string       $tableName
-     * @param array        $fields
-     * @param array        $values
-     * @param array|string $whereCondition
-     * @param array        $dataTypes
-     *
-     * @return bool
      * @throws Exception
      */
     public function update(
-        string $tableName,
-        array $fields,
-        array $values,
-        array | string $whereCondition = [],
-        array $dataTypes = []
+        string $table,
+        mixed $fields,
+        mixed $values,
+        mixed $whereCondition = null,
+        mixed $dataTypes = null
     ): bool {
         $placeholders  = [];
         $updateValues  = [];
@@ -1625,7 +1532,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
                 $updateValues[] = $placeholder["value"];
 
                 if ($placeholder["hasBindType"]) {
-                    $bindDataTypes[] = $placeholder["bindType"];
+                    /** @var int $bindType */
+                    $bindType        = $placeholder["bindType"];
+                    $bindDataTypes[] = $bindType;
                 }
             }
         }
@@ -1633,15 +1542,15 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         /**
          * Check if we got table and schema and escape it accordingly
          */
-        if (strpos($tableName, ".") > 0) {
-            $tableName = explode(".", $tableName);
+        if (strpos($table, ".") > 0) {
+            $table = explode(".", $table);
         }
 
-        $escapedTable = $this->escapeIdentifier($tableName);
+        $escapedTable = $this->escapeIdentifier($table);
         $setClause    = implode(", ", $placeholders);
 
         $updateSql = "UPDATE " . $escapedTable . " SET " . $setClause;
-        if (!empty($whereCondition)) {
+        if (null !== $whereCondition) {
             $updateSql .= " WHERE ";
 
             /**
@@ -1652,7 +1561,12 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
             } else {
                 /**
                  * Array conditions may have bound params and bound types
-                 *
+                 */
+                if (!is_array($whereCondition)) {
+                    throw new InvalidWhereConditions();
+                }
+
+                /**
                  * If an index 'conditions' is present it contains string where
                  * conditions that are appended to the UPDATE SQL
                  */
@@ -1675,7 +1589,8 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
                  * be sent to the database system
                  */
                 if (isset($whereCondition["bindTypes"])) {
-                    $condition     = $whereCondition["bindTypes"];
+                    $condition = $whereCondition["bindTypes"];
+                    /** @var db_bind_types $condition */
                     $condition     = is_array($condition) ? $condition : [$condition];
                     $bindDataTypes = array_merge($bindDataTypes, $condition);
                 }
@@ -1713,26 +1628,20 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * UPDATE `co_invoices` SET `inv_title` = "New Test Invoice" WHERE inv_id = 101
      * ```
      *
-     * @param string       $tableName
-     * @param array        $data
-     * @param array|string $whereCondition
-     * @param array        $dataTypes
-     *
-     * @return bool
      * @throws Exception
      */
     public function updateAsDict(
-        string $tableName,
-        array $data,
-        array | string $whereCondition = [],
-        array $dataTypes = []
+        string $table,
+        mixed $data,
+        mixed $whereCondition = null,
+        mixed $dataTypes = null
     ): bool {
-        if (empty($data)) {
+        if (!is_array($data) || empty($data)) {
             return false;
         }
 
         return $this->update(
-            $tableName,
+            $table,
             array_keys($data),
             array_values($data),
             $whereCondition,
@@ -1743,8 +1652,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Check whether the database system requires an explicit value for identity
      * columns
-     *
-     * @return bool
      */
     public function useExplicitIdValue(): bool
     {
@@ -1760,24 +1667,21 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * );
      *```
      *
-     * @param string $viewName
      * @param string $schemaName
-     *
-     * @return bool
      */
     public function viewExists(
         string $viewName,
         string | null $schemaName = null
     ): bool {
         $exists = $this->dialect->viewExists($viewName, $schemaName);
+        $row    = $this->fetchOne($exists, Enum::FETCH_NUM);
 
-        return $this->fetchOne($exists, Enum::FETCH_NUM)[0] > 0;
+        return is_array($row) && $row[0] > 0;
     }
 
     /**
      * Check if savepoints are supported
      *
-     * @return void
      * @throws Exception
      */
     protected function checkSavepoints(): void
@@ -1802,16 +1706,15 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      *  - "hasBindType": whether "bindType" must be collected
      *  - "bindType":    the bind type to collect (when applicable)
      *
-     * @param mixed      $value
-     * @param int|string $position
-     * @param array      $dataTypes
+     * @phpstan-param int|string         $position
+     * @phpstan-param db_bind_types|null $dataTypes
      *
-     * @return array
+     * @phpstan-return db_value_placeholder
      */
     private function buildValuePlaceholder(
         mixed $value,
-        int | string $position,
-        array $dataTypes
+        mixed $position,
+        mixed $dataTypes
     ): array {
         if ($value instanceof RawValue) {
             return [
@@ -1824,7 +1727,9 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         }
 
         if (is_object($value)) {
-            $value = (string) $value;
+            /** @var Stringable $stringable */
+            $stringable = $value;
+            $value      = (string) $stringable;
         }
 
         if (null === $value) {

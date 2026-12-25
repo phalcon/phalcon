@@ -5,20 +5,22 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
  *
  * @link    https://github.com/atlasphp/Atlas.Query
- * @license https://github.com/atlasphp/Atlas.Qyert/blob/1.x/LICENSE.md
+ * @license https://github.com/atlasphp/Atlas.Query/blob/1.x/LICENSE.md
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\DataMapper\Query;
 
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_merge;
 use function array_values;
@@ -27,14 +29,19 @@ use function ltrim;
 
 /**
  * Insert Query
+ *
+ * @phpstan-import-type datamapper_clauses from DataMapperTypes
+ * @phpstan-import-type datamapper_column_values from DataMapperTypes
+ * @phpstan-import-type datamapper_write_store from DataMapperTypes
+ *
+ * @property datamapper_write_store $store
  */
 class Insert extends AbstractQuery
 {
+    use WeakTypesTrait;
+
     /**
      * Insert constructor.
-     *
-     * @param Connection $connection
-     * @param Bind       $bind
      */
     public function __construct(Connection $connection, Bind $bind)
     {
@@ -46,12 +53,8 @@ class Insert extends AbstractQuery
 
     /**
      * Sets a column for the `INSERT` query
-     *
-     * @param string $column
-     *
-     * @return Insert
      */
-    public function column(string $column, $value = null, int $type = -1): Insert
+    public function column(string $column, mixed $value = null, int $type = -1): Insert
     {
         $this->store["COLUMNS"][$column] = ":" . $column;
 
@@ -65,15 +68,13 @@ class Insert extends AbstractQuery
     /**
      * Mass sets columns and values for the `INSERT`
      *
-     * @param array $columns
-     *
-     * @return Insert
+     * @phpstan-param datamapper_column_values $columns
      */
     public function columns(array $columns): Insert
     {
         foreach ($columns as $column => $value) {
             if (is_int($column)) {
-                $this->column($value);
+                self::weakCallMethod($this, 'column', [$value]);
             } else {
                 $this->column($column, $value);
             }
@@ -84,19 +85,12 @@ class Insert extends AbstractQuery
 
     /**
      * Returns the id of the last inserted record
-     *
-     * @param string|null $name
-     *
-     * @return string
      */
     public function getLastInsertId(?string $name = null): string
     {
         return $this->connection->lastInsertId($name);
     }
 
-    /**
-     * @return string
-     */
     public function getStatement(): string
     {
         return "INSERT"
@@ -108,10 +102,6 @@ class Insert extends AbstractQuery
 
     /**
      * Adds table(s) in the query
-     *
-     * @param string $table
-     *
-     * @return Insert
      */
     public function into(string $table): Insert
     {
@@ -134,9 +124,7 @@ class Insert extends AbstractQuery
     /**
      * Adds the `RETURNING` clause
      *
-     * @param array $columns
-     *
-     * @return Insert
+     * @phpstan-param datamapper_clauses $columns
      */
     public function returning(array $columns): Insert
     {
@@ -151,12 +139,9 @@ class Insert extends AbstractQuery
     /**
      * Sets a column = value condition
      *
-     * @param string     $column
-     * @param mixed|null $value
-     *
-     * @return Insert
+     * @phpstan-param string|null $value
      */
-    public function set(string $column, $value = null): Insert
+    public function set(string $column, mixed $value = null): Insert
     {
         if (null === $value) {
             $value = "NULL";
@@ -171,15 +156,15 @@ class Insert extends AbstractQuery
 
     /**
      * Builds the column list
-     *
-     * @return string
      */
     private function buildColumns(): string
     {
         $columns = [];
 
         foreach ($this->store["COLUMNS"] as $column => $value) {
-            $columns[] = $this->quoteIdentifier($column);
+            /** @var string $quoted */
+            $quoted    = self::weakCallMethod($this, 'quoteIdentifier', [$column]);
+            $columns[] = $quoted;
         }
 
         return " ("

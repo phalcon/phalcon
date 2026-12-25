@@ -23,9 +23,7 @@ class Has
 {
     /**
      * @param array<array-key, mixed> $collection
-     * @param string|int              $index
-     *
-     * @return bool
+     * @param int|string              $index
      */
     public function __invoke(array $collection, $index): bool
     {

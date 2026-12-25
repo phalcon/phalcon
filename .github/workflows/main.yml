@@ -1,9 +1,9 @@
-# This file is part of Phalcon.
+# This file is part of the Phalcon Framework.
 #
 # (c) Phalcon Team <team@phalcon.io>
 #
-# For the full copyright and license information, please view
-# the LICENSE file that was distributed with this source code.
+# For the full copyright and license information, please view the LICENSE
+# file that was distributed with this source code.
 
 name: "Phalcon CI"
 
@@ -17,7 +17,7 @@ on:
 
 env:
   # All versions should be declared here
-  PHALCON_VERSION: 6.0.0
+  PHALCON_VERSION: 6.1.0
 
   # For tests
   LANG: en_US.UTF-8
@@ -44,14 +44,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
           token: ${{ github.token }}
 
       - name: "Setup PHP"
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.5'
           extensions: ${{ env.EXTENSIONS }}
@@ -108,10 +109,12 @@ jobs:
           - '8.3'
           - '8.4'
           - '8.5'
+          - '8.6'
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           token: ${{ github.token }}
@@ -124,31 +127,14 @@ jobs:
           Write-Output "SESSION_SAVE_PATH=$SessionSavePath" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Redis Cluster
-        uses: vishnudxb/redis-cluster@e29c352fa58527003afc982e96db437c0c49e6aa # 1.10.0
-        with:
-          master1-port: 5000
-          master2-port: 5001
-          master3-port: 5002
-          slave1-port: 5003
-          slave2-port: 5004
-          slave3-port: 5005
-          sleep-duration: 5 # Define the sleep duration for docker to start and ready for accepting connections (Here we set default to 5seconds)
-
-      # Running Test
-      - name: Test Redis Cluster
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y redis-tools
-          docker ps -a
-          redis-cli -h 127.0.0.1 -p 5000 ping
-          redis-cli -h 127.0.0.1 -p 5000 cluster nodes
+        uses: ./.github/actions/redis-cluster
 
       - name: "Setup PHP"
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
           extensions: ${{ env.EXTENSIONS }}
-          ini-values: apc.enable_cli=on, session.save_path=${{ env.SESSION_SAVE_PATH }}
+          ini-values: apc.enable_cli=on, session.save_path=${{ env.SESSION_SAVE_PATH }}, register_argc_argv=on
           tools: pecl, phpize, php-config, composer:v2
           coverage: pcov
         env:
@@ -171,16 +157,130 @@ jobs:
           fi
 
           cp tests/support/_config/.env.default .env
-          php bin/generate-db-schemas.php
+          schema_source=tests/support/Migrations \
+          schema_namespace='Phalcon\Tests\Support\Migrations' \
+          schema_output=tests/support/assets/schema \
+          schema_pre='Phalcon\Tests\Support\Migrations\BootstrapMigration' \
+          schema_post='Phalcon\Tests\Support\Migrations\FooterMigration' \
+          vendor/bin/talon schema
 
       - name: "Tests with coverage"
         run: composer test-unit-coverage
 
       - name: Upload coverage file artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: "unit-${{ matrix.php }}.coverage"
+          path: "tests/_output/coverage.cov"
+          retention-days: 7
+
+  db-mariadb-tests:
+    name: MariaDB tests
+
+    permissions:
+      contents: read # to fetch code (actions/checkout)
+
+    runs-on: ubuntu-latest
+
+    needs:
+      - phpcs
+
+    strategy:
+      fail-fast: false
+      matrix:
+        php:
+          - '8.1'
+          - '8.2'
+          - '8.3'
+          - '8.4'
+          - '8.5'
+          - '8.6'
+
+    services:
+      mariadb:
+        image: mariadb:10.6
+        ports:
+          - "3306:3306"
+        env:
+          MYSQL_ROOT_PASSWORD: secret
+          MYSQL_USER: phalcon
+          MYSQL_DATABASE: phalcon
+          MYSQL_PASSWORD: secret
+        options: >-
+          --health-cmd "mysqladmin ping --silent"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:8-alpine
+        ports:
+          - "6379:6379"
+      memcached:
+        image: memcached:1.6-alpine
+        ports:
+          - "11211:11211"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          token: ${{ github.token }}
+
+      - name: Setup platform specific environment
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ${{ env.EXTENSIONS }}
+          ini-values: apc.enable_cli=on, session.save_path=/tmp, register_argc_argv=on
+          tools: pecl, phpize, php-config, composer:v2
+          coverage: pcov
+        env:
+          COMPOSER_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PHALCON_PATH: ext
+
+      - name: Validate composer
+        run: composer validate --no-check-all --no-check-publish
+
+      - name: Install development dependencies with Composer
+        uses: ramsey/composer-install@26d8a556604053a9612623447203a691f406fbe6 # v4
+        with:
+          composer-options: "--prefer-dist --ignore-platform-reqs"
+
+      - name: Setup Tests
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            ./resources/linux-setup-locales.sh
+          fi
+
+          cp tests/support/_config/.env.default .env
+          schema_source=tests/support/Migrations \
+          schema_namespace='Phalcon\Tests\Support\Migrations' \
+          schema_output=tests/support/assets/schema \
+          schema_pre='Phalcon\Tests\Support\Migrations\BootstrapMigration' \
+          schema_post='Phalcon\Tests\Support\Migrations\FooterMigration' \
+          vendor/bin/talon schema
+
+      - name: Run Database Tests (MariaDB)
+        env:
+          DATA_MARIADB_PORT: ${{ job.services.mariadb.ports['3306'] }}
+          DATA_MARIADB_USER: root
+          DATA_REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+          DATA_MEMCACHED_PORT: ${{ job.services.memcached.ports['11211'] }}
+        run: composer test-db-mariadb-coverage
+
+      - name: Upload coverage file artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: "db-mariadb-${{ matrix.php }}.coverage"
           path: "tests/_output/coverage.cov"
           retention-days: 7
 
@@ -204,6 +304,7 @@ jobs:
           - '8.3'
           - '8.4'
           - '8.5'
+          - '8.6'
 
     services:
       mysql:
@@ -230,8 +331,9 @@ jobs:
           - "11211:11211"
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
           token: ${{ github.token }}
@@ -241,11 +343,11 @@ jobs:
         run: git config --global core.autocrlf false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
           extensions: ${{ env.EXTENSIONS }}
-          ini-values: apc.enable_cli=on, session.save_path=/tmp
+          ini-values: apc.enable_cli=on, session.save_path=/tmp, register_argc_argv=on
           tools: pecl, phpize, php-config, composer:v2
           coverage: pcov
         env:
@@ -268,7 +370,12 @@ jobs:
           fi
 
           cp tests/support/_config/.env.default .env
-          php bin/generate-db-schemas.php
+          schema_source=tests/support/Migrations \
+          schema_namespace='Phalcon\Tests\Support\Migrations' \
+          schema_output=tests/support/assets/schema \
+          schema_pre='Phalcon\Tests\Support\Migrations\BootstrapMigration' \
+          schema_post='Phalcon\Tests\Support\Migrations\FooterMigration' \
+          vendor/bin/talon schema
 
       - name: Run Database Tests (MySQL)
         env:
@@ -279,7 +386,7 @@ jobs:
         run: composer test-db-mysql-coverage
 
       - name: Upload coverage file artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: "db-mysql-${{ matrix.php }}.coverage"
@@ -306,6 +413,7 @@ jobs:
           - '8.3'
           - '8.4'
           - '8.5'
+          - '8.6'
 
     services:
       postgres:
@@ -331,8 +439,9 @@ jobs:
           - "11211:11211"
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
           token: ${{ github.token }}
@@ -342,11 +451,11 @@ jobs:
         run: git config --global core.autocrlf false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
           extensions: ${{ env.EXTENSIONS }}
-          ini-values: apc.enable_cli=on, session.save_path=/tmp
+          ini-values: apc.enable_cli=on, session.save_path=/tmp, register_argc_argv=on
           tools: pecl, phpize, php-config, composer:v2
           coverage: pcov
         env:
@@ -369,7 +478,12 @@ jobs:
           fi
 
           cp tests/support/_config/.env.default .env
-          php bin/generate-db-schemas.php
+          schema_source=tests/support/Migrations \
+          schema_namespace='Phalcon\Tests\Support\Migrations' \
+          schema_output=tests/support/assets/schema \
+          schema_pre='Phalcon\Tests\Support\Migrations\BootstrapMigration' \
+          schema_post='Phalcon\Tests\Support\Migrations\FooterMigration' \
+          vendor/bin/talon schema
 
       - name: Run Database Tests (Postgres)
         env:
@@ -378,7 +492,7 @@ jobs:
         run: composer test-db-pgsql-coverage
 
       - name: Upload coverage file artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: "db-postgres-${{ matrix.php }}.coverage"
@@ -405,6 +519,7 @@ jobs:
           - '8.3'
           - '8.4'
           - '8.5'
+          - '8.6'
 
     services:
       redis:
@@ -417,8 +532,9 @@ jobs:
           - "11211:11211"
 
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
           token: ${{ github.token }}
@@ -428,11 +544,11 @@ jobs:
         run: git config --global core.autocrlf false
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: ${{ matrix.php }}
           extensions: ${{ env.EXTENSIONS }}
-          ini-values: apc.enable_cli=on, session.save_path=/tmp
+          ini-values: apc.enable_cli=on, session.save_path=/tmp, register_argc_argv=on
           tools: pecl, phpize, php-config, composer:v2
           coverage: pcov
         env:
@@ -455,7 +571,12 @@ jobs:
           fi
 
           cp tests/support/_config/.env.default .env
-          php bin/generate-db-schemas.php
+          schema_source=tests/support/Migrations \
+          schema_namespace='Phalcon\Tests\Support\Migrations' \
+          schema_output=tests/support/assets/schema \
+          schema_pre='Phalcon\Tests\Support\Migrations\BootstrapMigration' \
+          schema_post='Phalcon\Tests\Support\Migrations\FooterMigration' \
+          vendor/bin/talon schema
 
       - name: Run Database Tests (SQLite)
         env:
@@ -464,7 +585,7 @@ jobs:
         run: composer test-db-sqlite-coverage
 
       - name: Upload coverage file artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: "db-sqlite-${{ matrix.php }}.coverage"
@@ -484,20 +605,22 @@ jobs:
     needs:
       - phpcs
       - unit-tests
+      - db-mariadb-tests
       - db-mysql-tests
       - db-postgres-tests
       - db-sqlite-tests
 
     steps:
       - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           token: ${{ github.token }}
 
       - name: "Setup PHP"
-        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
         with:
           php-version: '8.3'
           extensions: ${{ env.EXTENSIONS }}
@@ -515,7 +638,7 @@ jobs:
         run: mkdir -p cv
 
       - name: Download coverage files
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: cv
 
@@ -523,7 +646,7 @@ jobs:
         run: mkdir -p tests/_output && php -d memory_limit=4G bin/merge-coverage.php cv tests/_output/coverage.xml
 
       - name: Official SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@713881670b6b3676cda39549040e2d88c70d582e # v8.2.0
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
@@ -536,13 +659,13 @@ jobs:
             -Dsonar.verbose=true
 
       - name: "octocov"
-        uses: k1LoW/octocov-action@b3b6ee60482a667950f87553abf1df63217235d9 # v1.5.1
+        uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
         with:
           config: ${{ github.event_name == 'pull_request' && 'resources/octocov.pr.yml' || 'resources/octocov.yml' }}
 
       - name: "Upload coverage badge"
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-badge
           path: tests/_output/coverage.svg

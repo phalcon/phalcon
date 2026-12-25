@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -67,6 +67,43 @@ final class RedirectTest extends AbstractHttpBase
 
         $actual = $headers->get(Http::HTTP_302_FOUND);
         $this->assertNull($actual);
+    }
+
+    /**
+     * An absolute URL must not be honored without the externalRedirect flag
+     * (open redirect, CWE-601).
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     */
+    public function testHttpResponseRedirectRefusesAbsoluteWithoutExternalFlag(): void
+    {
+        $response = $this->getResponseObject();
+
+        $response->resetHeaders();
+        $response->redirect('http://evil.example.com/phish');
+
+        $location = (string) $response->getHeaders()->get(Http::LOCATION);
+
+        $this->assertStringNotContainsString('evil.example.com', $location);
+    }
+
+    /**
+     * A protocol-relative target must not be honored on a local redirect, or
+     * it becomes an open redirect (CWE-601).
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     */
+    public function testHttpResponseRedirectRefusesProtocolRelative(): void
+    {
+        $response = $this->getResponseObject();
+
+        $response->resetHeaders();
+        $response->redirect('//evil.example.com/phish');
+
+        $location = (string) $response->getHeaders()->get(Http::LOCATION);
+
+        $this->assertStringNotContainsString('evil.example.com', $location);
+        $this->assertStringStartsNotWith('//', $location);
     }
 
     /**

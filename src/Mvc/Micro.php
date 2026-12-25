@@ -5,8 +5,8 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
- * file that was distributed with $this source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -22,11 +22,13 @@ use Phalcon\Di\Injectable;
 use Phalcon\Di\ServiceInterface;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
+use Phalcon\Events\ManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
 use Phalcon\Http\ResponseInterface;
 use Phalcon\Mvc\Micro\CollectionInterface;
 use Phalcon\Mvc\Micro\Exception;
 use Phalcon\Mvc\Micro\Exceptions\ContainerRequired;
+use Phalcon\Mvc\Micro\Exceptions\ErrorHandlerNotCallable;
 use Phalcon\Mvc\Micro\Exceptions\HandlerNotCallable;
 use Phalcon\Mvc\Micro\Exceptions\InvalidRegisteredHandler;
 use Phalcon\Mvc\Micro\Exceptions\MissingCollectionMainHandler;
@@ -38,6 +40,7 @@ use Phalcon\Mvc\Micro\LazyLoader;
 use Phalcon\Mvc\Micro\MiddlewareInterface;
 use Phalcon\Mvc\Model\BinderInterface;
 use Phalcon\Mvc\Router\RouteInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Throwable;
 
 use function is_array;
@@ -62,28 +65,33 @@ use function is_string;
  *
  * $app->handle("/say/welcome/Phalcon");
  *```
+ *
+ * @implements ArrayAccess<string, mixed>
  */
 class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 {
     use EventsAwareTrait;
+    use WeakTypesTrait;
 
     /**
      * @var callable|null
+     *
+     * @phpstan-var array<array-key, mixed>|callable|null
      */
     protected mixed $activeHandler = null;
 
     /**
-     * @var array
+     * @phpstan-var list<mixed>
      */
     protected array $afterBindingHandlers = [];
 
     /**
-     * @var array
+     * @phpstan-var list<mixed>
      */
     protected array $afterHandlers = [];
 
     /**
-     * @var array
+     * @phpstan-var list<mixed>
      */
     protected array $beforeHandlers = [];
 
@@ -93,18 +101,15 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     protected mixed $errorHandler = null;
 
     /**
-     * @var array
+     * @phpstan-var list<mixed>
      */
     protected array $finishHandlers = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, array<array-key, mixed>|callable>
      */
     protected array $handlers = [];
 
-    /**
-     * @var BinderInterface|null
-     */
     protected BinderInterface | null $modelBinder = null;
 
     /**
@@ -122,20 +127,12 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      */
     protected mixed $returnedValue = null;
 
-    /**
-     * @var RouterInterface|null
-     */
     protected RouterInterface | null $router = null;
 
-    /**
-     * @var bool
-     */
     protected bool $stopped = false;
 
     /**
      * Phalcon\Mvc\Micro constructor
-     *
-     * @param DiInterface|null $container
      */
     public function __construct(DiInterface | null $container = null)
     {
@@ -147,11 +144,9 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Appends an 'after' middleware to be called after execute the route
      *
-     * @param callable|MiddlewareInterface $handler
-     *
      * @return $this
      */
-    public function after(callable | MiddlewareInterface $handler): static
+    public function after(mixed $handler): static
     {
         $this->afterHandlers[] = $handler;
 
@@ -161,11 +156,9 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Appends a afterBinding middleware to be called after model binding
      *
-     * @param callable|MiddlewareInterface $handler
-     *
      * @return $this
      */
-    public function afterBinding(callable | MiddlewareInterface $handler): static
+    public function afterBinding(mixed $handler): static
     {
         $this->afterBindingHandlers[] = $handler;
 
@@ -175,11 +168,9 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Appends a before middleware to be called before execute the route
      *
-     * @param callable|MiddlewareInterface $handler
-     *
      * @return $this
      */
-    public function before(callable | MiddlewareInterface $handler): static
+    public function before(mixed $handler): static
     {
         $this->beforeHandlers[] = $handler;
 
@@ -188,13 +179,8 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is DELETE
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function delete(string $routePattern, array | callable $handler): RouteInterface
+    public function delete(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addDelete', $routePattern, $handler);
     }
@@ -203,13 +189,14 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      * Sets a handler that will be called when an exception is thrown handling
      * the route
      *
-     * @param callable $handler
-     *
      * @return $this
      */
-    public function error(callable $handler): static
+    public function error(mixed $handler): static
     {
-        $this->errorHandler = $handler;
+        /** @var callable|null $errorHandler */
+        $errorHandler = $handler;
+
+        $this->errorHandler = $errorHandler;
 
         return $this;
     }
@@ -217,11 +204,9 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Appends a 'finish' middleware to be called when the request is finished
      *
-     * @param callable|MiddlewareInterface $handler
-     *
      * @return $this
      */
-    public function finish(callable | MiddlewareInterface $handler): static
+    public function finish(mixed $handler): static
     {
         $this->finishHandlers[] = $handler;
 
@@ -230,13 +215,8 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is GET
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function get(string $routePattern, array | callable $handler): RouteInterface
+    public function get(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addGet', $routePattern, $handler);
     }
@@ -245,8 +225,10 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      * Return the handler that will be called for the matched route
      *
      * @return callable|null
+     *
+     * @phpstan-return array<array-key, mixed>|callable|null
      */
-    public function getActiveHandler(): mixed
+    public function getActiveHandler()
     {
         return $this->activeHandler;
     }
@@ -254,7 +236,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Returns bound models from binder instance
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function getBoundModels(): array
     {
@@ -268,7 +250,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Returns the internal handlers attached to the application
      *
-     * @return array
+     * @phpstan-return array<string, array<array-key, mixed>|callable>
      */
     public function getHandlers(): array
     {
@@ -277,8 +259,6 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 
     /**
      * Gets model binder
-     *
-     * @return BinderInterface|null
      */
     public function getModelBinder(): BinderInterface | null
     {
@@ -290,33 +270,64 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      *
      * @return mixed
      */
-    public function getReturnedValue(): mixed
+    public function getReturnedValue()
     {
         return $this->returnedValue;
     }
 
     /**
      * Returns the internal router used by the application
-     *
-     * @return RouterInterface
      */
     public function getRouter(): RouterInterface
     {
         if (null === $this->router) {
-            $this->router = $this->getSharedService("router");
+            $this->checkDiContainer();
+
+            /** @var DiInterface $container */
+            $container = $this->container;
 
             /**
-             * Clear the set routes if any
+             * Get the default router service (the Router class name) without
+             * its two default routes. clear() removes them anyway. Get all
+             * other definitions as before.
              */
-            $this->router->clear();
+            if (
+                $container->has("router") &&
+                $container->getService("router")->getDefinition() === Router::class
+            ) {
+                /** @var RouterInterface $sharedRouter */
+                $sharedRouter = $container->getShared("router", [false]);
+
+                /**
+                 * A new router has no routes, and clear() does not change it.
+                 * Clear only a router with routes, for example a router that
+                 * was resolved before.
+                 */
+                if (!empty($sharedRouter->getRoutes())) {
+                    $sharedRouter->clear();
+                }
+            } else {
+                /** @var RouterInterface $sharedRouter */
+                $sharedRouter = $this->getSharedService("router");
+
+                /**
+                 * Clear the set routes if any
+                 */
+                $sharedRouter->clear();
+            }
+
+            $this->router = $sharedRouter;
 
             /**
              * Automatically remove extra slashes
              */
-            $this->router->removeExtraSlashes(true);
+            $sharedRouter->removeExtraSlashes(true);
         }
 
-        return $this->router;
+        /** @var RouterInterface $router */
+        $router = $this->router;
+
+        return $router;
     }
 
     /**
@@ -328,7 +339,10 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     {
         $this->checkDiContainer();
 
-        return $this->container->get($serviceName);
+        /** @var object $service */
+        $service = $this->container->get($serviceName);
+
+        return $service;
     }
 
     /**
@@ -350,21 +364,18 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Handle the whole request
      *
-     * @param string $uri
-     *
      * @return mixed
      * @throws Exception
      * @throws Throwable
      * @throws EventsException
      */
-    public function handle(string $uri): mixed
+    public function handle(string $uri)
     {
         $realHandler = null;
 
-        $this->checkContainer(
-            ContainerRequired::class,
-            'micro services'
-        );
+        if (null === $this->container) {
+            throw new ContainerRequired();
+        }
 
         try {
             $returnedValue = null;
@@ -372,17 +383,18 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
             /**
              * Calling beforeHandle routing
              */
-            if (false === $this->fireManagerEvent("micro:beforeHandleRoute")) {
+            if (false === $this->fireManagerEvent("micro:beforeHandleRoute", null, true, true)) {
                 return false;
             }
 
             /**
              * Handling routing information
              */
-            /** @var Router $router */
             if ($this->container instanceof DiInterface) {
+                /** @var RouterInterface $router */
                 $router = $this->container->getShared("router");
             } else {
+                /** @var RouterInterface $router */
                 $router = $this->container->get("router");
             }
 
@@ -415,7 +427,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
                     /**
                      * Calling beforeExecuteRoute event
                      */
-                    if (false === $this->fireManagerEvent("micro:beforeExecuteRoute")) {
+                    if (false === $this->fireManagerEvent("micro:beforeExecuteRoute", null, true, true)) {
                         return false;
                     }
 
@@ -487,6 +499,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
                         $realHandler instanceof Controller &&
                         null !== $this->modelBinder
                     ) {
+                        /** @var string $methodName */
                         $methodName   = $handler[1];
                         $bindCacheKey = "_PHMB_" . get_class($realHandler) . "_" . $methodName;
 
@@ -504,6 +517,11 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
                  * will just call method
                  */
                 if ($realHandler instanceof LazyLoader) {
+                    /**
+                     * A lazy handler is always stored as the
+                     * [definition, method] pair.
+                     */
+                    /** @var array{0: mixed, 1: string} $handler */
                     $methodName = $handler[1];
 
                     $lazyReturned = $realHandler->callMethod(
@@ -512,7 +530,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
                         $this->modelBinder
                     );
                 } else {
-                    $lazyReturned = call_user_func_array($handler, $params);
+                    $lazyReturned = self::weakCallArray($handler, $params);
                 }
 
                 /**
@@ -665,6 +683,10 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
              * Check if an errorhandler is defined and it's callable
              */
             if (null !== $this->errorHandler) {
+                if (!is_callable($this->errorHandler)) {
+                    throw new ErrorHandlerNotCallable();
+                }
+
                 /**
                  * Call the Error handler
                  */
@@ -673,11 +695,11 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
                     [$ex]
                 );
 
-                if (is_object($returnedValue) && !($returnedValue instanceof ResponseInterface)) {
-                    throw $ex;
-                }
-
-                if (false !== $returnedValue) {
+                if (is_object($returnedValue)) {
+                    if (!($returnedValue instanceof ResponseInterface)) {
+                        throw $ex;
+                    }
+                } elseif (false !== $returnedValue) {
                     throw $ex;
                 }
             } elseif (false !== $returnedValue) {
@@ -689,7 +711,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
          * Check if a response handler is defined, else use default response
          * handler
          */
-        if (null !== $this->responseHandler) {
+        if ($this->responseHandler) {
             if (!is_callable($this->responseHandler)) {
                 throw new ResponseHandlerNotCallable();
             }
@@ -702,8 +724,10 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
              */
             if (is_string($returnedValue)) {
                 if ($this->container instanceof DiInterface) {
+                    /** @var ResponseInterface $response */
                     $response = $this->container->getShared("response");
                 } else {
+                    /** @var ResponseInterface $response */
                     $response = $this->container->get("response");
                 }
 
@@ -729,10 +753,6 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 
     /**
      * Checks if a service is registered in the DI
-     *
-     * @param string $serviceName
-     *
-     * @return bool
      */
     public function hasService(string $serviceName): bool
     {
@@ -743,34 +763,22 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is HEAD
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function head(string $routePattern, array | callable $handler): RouteInterface
+    public function head(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addHead', $routePattern, $handler);
     }
 
     /**
      * Maps a route to a handler without any HTTP method constraint
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function map(string $routePattern, array | callable $handler): RouteInterface
+    public function map(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('add', $routePattern, $handler);
     }
 
     /**
      * Mounts a collection of handlers
-     *
-     * @param CollectionInterface $collection
      *
      * @return $this
      * @throws Exception
@@ -796,6 +804,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
          * Check if handler is lazy
          */
         if (true === $collection->isLazy()) {
+            /** @var string $mainHandler */
             $lazyHandler = new LazyLoader($mainHandler);
         } else {
             $lazyHandler = $mainHandler;
@@ -853,13 +862,14 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      * Sets a handler that will be called when the router does not match any of
      * the defined routes
      *
-     * @param callable $handler
-     *
      * @return $this
      */
-    public function notFound(callable $handler): static
+    public function notFound(mixed $handler): static
     {
-        $this->notFoundHandler = $handler;
+        /** @var callable|null $notFoundHandler */
+        $notFoundHandler = $handler;
+
+        $this->notFoundHandler = $notFoundHandler;
 
         return $this;
     }
@@ -867,14 +877,13 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Check if a service is registered in the internal services container using
      * the array syntax
-     *
-     * @param mixed $offset
-     *
-     * @return bool
      */
     public function offsetExists(mixed $offset): bool
     {
-        return $this->hasService($offset);
+        /** @var string $offset */
+
+        /** @var bool */
+        return self::weakCallMethod($this, 'hasService', [$offset]);
     }
 
     /**
@@ -886,14 +895,12 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      *     $app["request"]
      * );
      *```
-     *
-     * @param mixed $offset
-     *
-     * @return mixed
      */
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->getService($offset);
+        /** @var string $offset */
+
+        return self::weakCallMethod($this, 'getService', [$offset]);
     }
 
     /**
@@ -903,80 +910,55 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      *```php
      *    $app["request"] = new \Phalcon\Http\Request();
      *```
-     *
-     * @param mixed $offset
-     * @param mixed $value
-     *
-     * @return void
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
-        $this->setService($offset, $value);
+        /** @var string $offset */
+
+        self::weakCallMethod($this, 'setService', [$offset, $value]);
     }
 
     /**
      * Removes a service from the internal services container using the array
      * syntax
-     *
-     * @param mixed $offset
-     *
-     * @return void
      */
     public function offsetUnset(mixed $offset): void
     {
         $this->checkDiContainer();
+
+        /** @var string $offset */
 
         $this->container->remove($offset);
     }
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is OPTIONS
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function options(string $routePattern, array | callable $handler): RouteInterface
+    public function options(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addOptions', $routePattern, $handler);
     }
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is PATCH
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function patch(string $routePattern, array | callable $handler): RouteInterface
+    public function patch(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addPatch', $routePattern, $handler);
     }
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is POST
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function post(string $routePattern, array | callable $handler): RouteInterface
+    public function post(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addPost', $routePattern, $handler);
     }
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is PUT
-     *
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
-    public function put(string $routePattern, array | callable $handler): RouteInterface
+    public function put(string $routePattern, mixed $handler): RouteInterface
     {
         return $this->addRoute('addPut', $routePattern, $handler);
     }
@@ -984,15 +966,24 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     /**
      * Sets externally the handler that must be called by the matched route
      *
-     * @param callable $activeHandler
-     *
-     * @return Micro
+     * @phpstan-return static
      */
-    public function setActiveHandler(callable $activeHandler): static
+    public function setActiveHandler(mixed $activeHandler): self
     {
-        $this->activeHandler = $activeHandler;
+        /** @var array<array-key, mixed>|callable|null $handler */
+        $handler = $activeHandler;
+
+        $this->activeHandler = $handler;
 
         return $this;
+    }
+
+    /**
+     * Sets the events manager
+     */
+    public function setEventsManager(ManagerInterface $eventsManager): void
+    {
+        $this->eventsManager = $eventsManager;
     }
 
     /**
@@ -1007,14 +998,11 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      * );
      * ```
      *
-     * @param BinderInterface              $modelBinder
-     * @param AdapterInterface|string|null $cache
-     *
      * @return $this
      */
     public function setModelBinder(
         BinderInterface $modelBinder,
-        AdapterInterface | string | null $cache = null
+        mixed $cache = null
     ): static {
         if (is_string($cache)) {
             $cache = $this->getService($cache);
@@ -1033,25 +1021,20 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
      * Appends a custom 'response' handler to be called instead of the default
      * response handler
      *
-     * @param callable $handler
-     *
      * @return $this
      */
-    public function setResponseHandler(callable $handler): static
+    public function setResponseHandler(mixed $handler): static
     {
-        $this->responseHandler = $handler;
+        /** @var callable|null $responseHandler */
+        $responseHandler = $handler;
+
+        $this->responseHandler = $responseHandler;
 
         return $this;
     }
 
     /**
      * Sets a service from the DI
-     *
-     * @param string $serviceName
-     * @param mixed  $definition
-     * @param bool   $isShared
-     *
-     * @return ServiceInterface
      */
     public function setService(
         string $serviceName,
@@ -1074,17 +1057,11 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
 
     /**
      * Helper method to route an action
-     *
-     * @param string         $method
-     * @param string         $routePattern
-     * @param array|callable $handler
-     *
-     * @return RouteInterface
      */
     private function addRoute(
         string $method,
         string $routePattern,
-        array | callable $handler
+        mixed $handler
     ): RouteInterface {
         /**
          * We create a router even if there is no one in the DI
@@ -1094,12 +1071,16 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
         /**
          * Routes are added to the router
          */
+        /** @var RouteInterface $route */
         $route = $router->$method($routePattern);
 
         /**
          * Using the id produced by the router we store the handler
          */
-        $this->handlers[$route->getRouteId()] = $handler;
+        /** @var array<array-key, mixed>|callable $routeHandler */
+        $routeHandler = $handler;
+
+        $this->handlers[$route->getRouteId()] = $routeHandler;
 
         /**
          * The route is returned, the developer can add more things on it
@@ -1108,7 +1089,7 @@ class Micro extends Injectable implements ArrayAccess, EventsAwareInterface
     }
 
     /**
-     * @return void
+     * @phpstan-assert !null $this->container
      */
     private function checkDiContainer(): void
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -30,11 +30,25 @@ final class SessionGuardConfigTest extends AbstractUnitTestCase
         new SessionGuardConfig(name: 'x', rememberName: 'x');
     }
 
+    public function testCustomRememberSecure(): void
+    {
+        $config = new SessionGuardConfig(rememberSecure: false);
+
+        $this->assertFalse($config->getRememberSecure());
+    }
+
     public function testCustomRememberTtl(): void
     {
         $config = new SessionGuardConfig(rememberTtl: 3600);
 
         $this->assertSame(3600, $config->getRememberTtl());
+    }
+
+    public function testDefaultRememberSecure(): void
+    {
+        $config = new SessionGuardConfig();
+
+        $this->assertTrue($config->getRememberSecure());
     }
 
     public function testDefaultRememberTtl(): void

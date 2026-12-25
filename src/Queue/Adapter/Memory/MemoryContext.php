@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -93,7 +93,7 @@ class MemoryContext extends AbstractContext
      * Removes the front message from a queue, or null when it is empty.
      * Internal transport API used by MemoryConsumer.
      */
-    public function popMessage(string $queueName): ?MessageInterface
+    public function popMessage(string $queueName): MessageInterface | null
     {
         if (empty($this->queues[$queueName])) {
             return null;

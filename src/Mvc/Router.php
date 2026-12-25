@@ -5,8 +5,16 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
+ *
+ * Additional enhancements inspired by FastRoute and Symfony
+ *
+ * @link    https://github.com/nikic/FastRoute
+ * @license https://github.com/nikic/FastRoute/blob/master/LICENSE
+ * @link    https://github.com/symfony/routing
+ * @license https://github.com/symfony/routing/blob/8.1/LICENSE
+ * @link    https://github.com/Jurigag/fast-micro-router-phalcon
  */
 
 declare(strict_types=1);
@@ -16,9 +24,11 @@ namespace Phalcon\Mvc;
 use Closure;
 use Phalcon\Cache\Adapter\AdapterInterface as CacheAdapterInterface;
 use Phalcon\Config\ConfigInterface;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
+use Phalcon\Events\ManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
 use Phalcon\Http\RequestInterface;
 use Phalcon\Mvc\Router\Exception;
@@ -26,16 +36,22 @@ use Phalcon\Mvc\Router\Exceptions\BeforeMatchNotCallable;
 use Phalcon\Mvc\Router\Exceptions\ConfigKeyMustBeArray;
 use Phalcon\Mvc\Router\Exceptions\EmptyGroupOfRoutes;
 use Phalcon\Mvc\Router\Exceptions\GroupRoutesMustBeArray;
+use Phalcon\Mvc\Router\Exceptions\InvalidConfigSource;
+use Phalcon\Mvc\Router\Exceptions\InvalidNotFoundPaths;
 use Phalcon\Mvc\Router\Exceptions\InvalidRoutePosition;
 use Phalcon\Mvc\Router\Exceptions\MissingGroupRouteKey;
 use Phalcon\Mvc\Router\Exceptions\MissingRouteConfigKey;
+use Phalcon\Mvc\Router\Exceptions\RequestServiceUnavailable;
 use Phalcon\Mvc\Router\Exceptions\UnknownHttpMethod;
 use Phalcon\Mvc\Router\Exceptions\WrongPathsKey;
 use Phalcon\Mvc\Router\Group;
 use Phalcon\Mvc\Router\GroupInterface;
 use Phalcon\Mvc\Router\Route;
 use Phalcon\Mvc\Router\RouteInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Phalcon\Traits\Php\FileTrait;
 
+use function array_key_exists;
 use function array_merge;
 use function array_reverse;
 use function explode;
@@ -74,12 +90,34 @@ use function ucfirst;
  *
  * echo $router->getControllerName();
  * ```
+ *
+ * @phpstan-import-type mvc_router_defaults from MvcTypes
+ * @phpstan-import-type mvc_router_http_methods from MvcTypes
+ * @phpstan-import-type mvc_router_config_group from MvcTypes
+ * @phpstan-import-type mvc_router_config_route from MvcTypes
+ * @phpstan-import-type mvc_router_dump from MvcTypes
+ * @phpstan-import-type mvc_router_dumped_route from MvcTypes
+ * @phpstan-import-type mvc_router_hostname_buckets from MvcTypes
+ * @phpstan-import-type mvc_router_index_buckets from MvcTypes
+ * @phpstan-import-type mvc_router_matches from MvcTypes
+ * @phpstan-import-type mvc_router_method_buckets from MvcTypes
+ * @phpstan-import-type mvc_router_params from MvcTypes
+ * @phpstan-import-type mvc_router_paths from MvcTypes
+ * @phpstan-import-type mvc_router_regex_chunks from MvcTypes
+ * @phpstan-import-type mvc_router_regex_disabled from MvcTypes
+ * @phpstan-import-type mvc_router_regex_mark_map from MvcTypes
+ * @phpstan-import-type mvc_router_route_meta from MvcTypes
+ * @phpstan-import-type mvc_router_shadow_buckets from MvcTypes
+ * @phpstan-import-type mvc_router_static_buckets from MvcTypes
  */
 class Router extends AbstractInjectionAware implements RouterInterface, EventsAwareInterface
 {
     use EventsAwareTrait;
+    use FileTrait;
+    use WeakTypesTrait;
 
     public const POSITION_FIRST = 0;
+
     public const POSITION_LAST  = 1;
 
     /**
@@ -89,11 +127,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     public const REGEX_CHUNK_SIZE = 10;
 
     public const URI_SOURCE_GET_URL            = 0;
+
     public const URI_SOURCE_SERVER_REQUEST_URI = 1;
 
-    /**
-     * @var string
-     */
     protected string $action = "";
 
     /**
@@ -103,7 +139,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * The "*" key itself holds only the no-constraint routes - used when the
      * request method has no specific bucket.
      *
-     * @var array
+     * Built in rebuildMethodIndex(); consumed by handle() in reverse.
+     *
+     * @phpstan-var mvc_router_method_buckets
      */
     protected array $candidatesByMethod = [];
 
@@ -113,15 +151,15 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * only when the bucket has no hostname routes and all patterns are
      * the standard `#^...$#u` shape.
      *
-     * @var array
+     * @phpstan-var mvc_router_regex_chunks
      */
     protected array $combinedRegexByMethod = [];
 
     /**
      * Boolean per method bucket: true when the combined regex cannot be
-     * built.
+     * built (hostname route present, exotic pattern shape, etc.).
      *
-     * @var array
+     * @phpstan-var mvc_router_regex_disabled
      */
     protected array $combinedRegexDisabled = [];
 
@@ -131,46 +169,33 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      *
      *   combinedRegexMarkMap[method][chunkIdx][markLabel] = routeIdx
      *
-     * @var array
+     * @phpstan-var mvc_router_regex_mark_map
      */
     protected array $combinedRegexMarkMap = [];
 
-    /**
-     * @var string
-     */
     protected string $controller = "";
 
-    /**
-     * @var string
-     */
     protected string $defaultAction = "";
 
-    /**
-     * @var string
-     */
     protected string $defaultController = "";
 
-    /**
-     * @var string
-     */
     protected string $defaultModule = "";
 
-    /**
-     * @var string
-     */
     protected string $defaultNamespace = "";
 
     /**
-     * @var array
+     * @phpstan-var mvc_router_params
      */
     protected array $defaultParams = [];
 
     /**
      * Per-method buckets of routes with hostname constraints, grouped by
-     * raw hostname string. Routes are referenced by their integer index
-     * into candidatesByMethod[method].
+     * raw hostname string. Routes are referenced by their index into
+     * candidatesByMethod[method]. Built in rebuildMethodIndex().
      *
-     * @var array
+     * Shape: hostnameByMethod[method][hostname] = list of route indices.
+     *
+     * @phpstan-var mvc_router_hostname_buckets
      */
     protected array $hostnameByMethod = [];
 
@@ -178,57 +203,47 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * Per-method indices of routes without a hostname constraint, in
      * attach order.
      *
-     * @var array
+     * Shape: hostnameLessByMethod[method] = list of route indices into
+     * candidatesByMethod[method].
+     * @phpstan-var mvc_router_index_buckets
      */
     protected array $hostnameLessByMethod = [];
 
     /**
-     * @var array
+     * @phpstan-var array<array-key, int|string>
      */
     protected array $keyRouteIds = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, int|string>
      */
     protected array $keyRouteNames = [];
 
-    /**
-     * @var RouteInterface|null
-     */
     protected RouteInterface | null $matchedRoute = null;
 
     /**
-     * @var array
+     * @phpstan-var mvc_router_matches
      */
     protected array $matches = [];
 
     /**
-     * @var array
+     * @phpstan-var mvc_router_method_buckets
      */
     protected array $methodRoutes = [];
 
-    /**
-     * @var bool
-     */
     protected bool $methodRoutesDirty = true;
 
-    /**
-     * @var string
-     */
     protected string $module = "";
 
-    /**
-     * @var string
-     */
     protected string $namespaceName = "";
 
     /**
-     * @var array|string|null
+     * @phpstan-var mvc_router_paths|string|null
      */
     protected array | string | null $notFoundPaths = null;
 
     /**
-     * @var array
+     * @phpstan-var mvc_router_params
      */
     protected array $params = [];
 
@@ -237,19 +252,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * writes buildDispatcherDump() to this cache after a successful
      * rebuild on cache miss, then clears the property to skip subsequent
      * writes.
-     *
-     * @var CacheAdapterInterface|null
      */
     protected CacheAdapterInterface | null $pendingCache = null;
 
-    /**
-     * @var string
-     */
     protected string $pendingCacheKey = "";
 
-    /**
-     * @var bool
-     */
     protected bool $removeExtraSlashes = false;
 
     /**
@@ -258,19 +265,19 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * replication of metadata arrays. Built once in rebuildMethodIndex().
      *
      * Shape: routeMeta[routeId] = [
-     *     "pattern":     string,
+     *     "pattern":     string,        // compiled pattern
      *     "isRegex":     bool,
      *     "hostname":    string|null,
      *     "hostRegex":   string|null,
      *     "beforeMatch": callable|null
      *   ]
      *
-     * @var array
+     * @phpstan-var array<string, mvc_router_route_meta>
      */
     protected array $routeMeta = [];
 
     /**
-     * @var array
+     * @phpstan-var list<RouteInterface>
      */
     protected array $routes = [];
 
@@ -279,7 +286,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * bucket (including "*"), maps URI => list of routes whose compiled
      * pattern is a literal string equal to that URI.
      *
-     * @var array
+     * @phpstan-var mvc_router_static_buckets
      */
     protected array $staticByMethod = [];
 
@@ -289,24 +296,16 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * route - the fast path MUST NOT be used; fall through to the dynamic
      * loop so the regex wins (reverse-iteration semantics).
      *
-     * @var array
+     * @phpstan-var mvc_router_shadow_buckets
      */
     protected array $staticShadowedByMethod = [];
 
-    /**
-     * @var int
-     */
     protected int $uriSource = self::URI_SOURCE_GET_URL;
 
-    /**
-     * @var bool
-     */
     protected bool $wasMatched = false;
 
     /**
      * Phalcon\Mvc\Router constructor
-     *
-     * @param bool $defaultRoutes
      *
      * @throws Exception
      */
@@ -361,23 +360,19 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * );
      *```
      *
-     * @param string            $pattern
-     * @param array|string|null $paths = [
-     *                                 'module => '',
-     *                                 'controller' => '',
-     *                                 'action' => '',
-     *                                 'namespace' => ''
-     *                                 ]
-     * @param array|string|null $httpMethods
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function add(
         string $pattern,
-        array | string | null $paths = null,
-        array | string | null $httpMethods = null,
+        mixed $paths = null,
+        mixed $httpMethods = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         /**
@@ -393,21 +388,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is CONNECT
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addConnect(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "CONNECT", $position);
@@ -416,21 +408,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is DELETE
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addDelete(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "DELETE", $position);
@@ -439,21 +428,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is GET
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addGet(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "GET", $position);
@@ -462,21 +448,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is HEAD
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addHead(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "HEAD", $position);
@@ -485,21 +468,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Add a route to the router that only match if the HTTP method is OPTIONS
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addOptions(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "OPTIONS", $position);
@@ -508,21 +488,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is PATCH
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addPatch(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "PATCH", $position);
@@ -531,21 +508,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is POST
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addPost(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "POST", $position);
@@ -555,21 +529,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * Adds a route to the router that only match if the HTTP method is PURGE
      * (Squid and Varnish support)
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addPurge(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "PURGE", $position);
@@ -578,21 +549,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is PUT
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addPut(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "PUT", $position);
@@ -601,21 +569,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a route to the router that only match if the HTTP method is TRACE
      *
-     * @param string            $pattern
-     * @param array|string|null $paths  = [
-     *                                  'module => '',
-     *                                  'controller' => '',
-     *                                  'action' => '',
-     *                                  'namespace' => ''
-     *                                  ]
-     * @param int               $position
+     * @param mixed $paths = [
+     *                     'module => '',
+     *                     'controller' => '',
+     *                     'action' => '',
+     *                     'namespace' => ''
+     *                     ]
      *
-     * @return RouteInterface
      * @throws Exception
      */
     public function addTrace(
         string $pattern,
-        array | string | null $paths = null,
+        mixed $paths = null,
         int $position = Router::POSITION_LAST
     ): RouteInterface {
         return $this->add($pattern, $paths, "TRACE", $position);
@@ -640,11 +605,10 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * );
      * ```
      *
-     * @param RouteInterface $route
-     * @param int            $position
-     *
      * @return RouterInterface
      * @throws Exception
+     *
+     * @phpstan-return static
      */
     public function attach(
         RouteInterface $route,
@@ -675,9 +639,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * Throws when a route has a Closure beforeMatch or converter - those
      * cannot be cached.
      *
-     * @return array
+     * @throws \Phalcon\Mvc\Router\Exception
      *
-     * @throws Exception
+     * @phpstan-return mvc_router_dump
      */
     public function buildDispatcherDump(): array
     {
@@ -773,8 +737,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Removes all the pre-defined routes
-     *
-     * @return void
      */
     public function clear(): void
     {
@@ -797,11 +759,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * a `<?php return [...];` file, atomically (temp + rename) so concurrent
      * dumps don't corrupt the result.
      *
-     * @param string $path
-     *
-     * @return void
-     *
-     * @throws Exception
+     * @throws \Phalcon\Mvc\Router\Exception
      */
     public function dumpDispatcher(string $path): void
     {
@@ -809,20 +767,18 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         $php     = "<?php\nreturn " . var_export($dump, true) . ";\n";
         $tmpPath = $path . ".tmp." . (string) getmypid();
 
-        if (file_put_contents($tmpPath, $php) === false) {
+        if ($this->phpFilePutContents($tmpPath, $php) === false) {
             throw new Exception("Failed to write router cache temp file: " . $tmpPath);
         }
 
         if (!rename($tmpPath, $path)) {
-            unlink($tmpPath);
+            $this->phpUnlink($tmpPath);
             throw new Exception("Failed to commit router cache: " . $path);
         }
     }
 
     /**
      * Returns the processed action name
-     *
-     * @return string
      */
     public function getActionName(): string
     {
@@ -831,8 +787,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns the processed controller name
-     *
-     * @return string
      */
     public function getControllerName(): string
     {
@@ -843,6 +797,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * Returns an array of default parameters
      *
      * @return array<string, array|string>
+     *
+     * @phpstan-return array<string, mixed>
      */
     public function getDefaults(): array
     {
@@ -856,7 +812,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     }
 
     /**
-     * @return array
+     * @phpstan-return array<array-key, int|string>
      */
     public function getKeyRouteIds(): array
     {
@@ -864,7 +820,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     }
 
     /**
-     * @return array
+     * @phpstan-return array<string, int|string>
      */
     public function getKeyRouteNames(): array
     {
@@ -873,8 +829,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns the route that matches the handled URI
-     *
-     * @return RouteInterface|null
      */
     public function getMatchedRoute(): RouteInterface | null
     {
@@ -884,7 +838,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Returns the sub expressions in the regular expression matched
      *
-     * @return array
+     * @phpstan-return mvc_router_matches
      */
     public function getMatches(): array
     {
@@ -892,10 +846,10 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     }
 
     /**
-     * Returns routes indexed by HTTP method, building the index if needed.
-     * Unconstrained routes are stored under the "*" key.
+     * Returns the routes indexed by HTTP method.
+     * Routes with no HTTP constraint are stored under the "*" key.
      *
-     * @return array
+     * @phpstan-return mvc_router_method_buckets
      */
     public function getMethodRoutes(): array
     {
@@ -908,8 +862,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns the processed module name
-     *
-     * @return string
      */
     public function getModuleName(): string
     {
@@ -918,8 +870,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns the processed namespace name
-     *
-     * @return string
      */
     public function getNamespaceName(): string
     {
@@ -929,7 +879,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Returns the processed parameters
      *
-     * @return array
+     * @phpstan-return mvc_router_params
      */
     public function getParams(): array
     {
@@ -946,6 +896,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
          * By default we use $_GET["url"] to obtain the rewrite information
          */
         if (empty($this->uriSource)) {
+            /** @var string $url */
             $url = $_GET['_url'] ?? '';
             if (true !== empty($url)) {
                 return $this->extractRealUri($url);
@@ -954,6 +905,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             /**
              * Otherwise use the standard $_SERVER["REQUEST_URI"]
              */
+            /** @var string $url */
             $url = $_SERVER['REQUEST_URI'] ?? '';
             if (true !== empty($url)) {
                 return $this->extractRealUri($url);
@@ -965,15 +917,26 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns a route object by its id
-     *
-     * @param int|string $routeId
-     *
-     * @return RouteInterface|bool
      */
-    public function getRouteById(int | string $routeId): RouteInterface | bool
+    public function getRouteById(mixed $routeId): bool | RouteInterface
     {
-        if (isset($this->keyRouteIds[$routeId])) {
-            return $this->routes[$this->keyRouteIds[$routeId]];
+        /**
+         * The route id is an integer or a string. The map uses it as a key.
+         */
+        /** @var array-key $routeKey */
+        $routeKey = $routeId;
+
+        if (isset($this->keyRouteIds[$routeKey])) {
+            /**
+             * The map is rebuilt with the routes list, so the index is
+             * always present.
+             */
+            /** @var list<RouteInterface> $byId */
+            $byId = $this->routes;
+            /** @var int $indexById */
+            $indexById = $this->keyRouteIds[$routeKey];
+
+            return $byId[$indexById];
         }
 
         /**
@@ -994,15 +957,20 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns a route object by its name
-     *
-     * @param string $name
-     *
-     * @return RouteInterface|bool
      */
-    public function getRouteByName(string $name): RouteInterface | bool
+    public function getRouteByName(string $name): bool | RouteInterface
     {
         if (isset($this->keyRouteNames[$name])) {
-            return $this->routes[$this->keyRouteNames[$name]];
+            /**
+             * The map is rebuilt with the routes list, so the index is
+             * always present.
+             */
+            /** @var non-empty-list<RouteInterface> $byName */
+            $byName = $this->routes;
+            /** @var int<0, max> $indexByName */
+            $indexByName = $this->keyRouteNames[$name];
+
+            return $byName[$indexByName];
         }
 
         foreach ($this->routes as $key => $route) {
@@ -1038,9 +1006,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * $router->handle("/posts/edit/1");
      *```
      *
-     * @param string $uri
-     *
-     * @return void
      * @throws Exception
      * @throws EventsException
      */
@@ -1072,6 +1037,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         $routeFound         = false;
         $parts              = [];
         $params             = [];
+        $vetoedRoutes       = [];
+        $this->matches      = [];
         $this->wasMatched   = false;
         $this->matchedRoute = null;
 
@@ -1080,16 +1047,17 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         /**
          * Retrieve the request service from the container
          */
-        $this->checkContainer(
-            Exception::class,
-            "the 'request' service"
-        );
+        if (null === $this->container) {
+            throw new RequestServiceUnavailable();
+        }
 
         /** @var RequestInterface $request */
         $request = $this->container->get("request");
 
         /**
-         * Rebuild the method index if routes were added/changed since last handle
+         * Build a candidate list of routes that match the request method.
+         * Routes with no HTTP constraint are stored under "*" and are always
+         * included. This avoids iterating the full route array per request.
          */
         if ($this->methodRoutesDirty) {
             $this->rebuildMethodIndex();
@@ -1100,18 +1068,24 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
          * with "*" routes at rebuild time). Routes are traversed in reversed
          * order (last registered wins).
          */
-        $requestMethod   = $request->getMethod();
-        $candidateRoutes = $this->candidatesByMethod[$requestMethod]
-            ?? $this->candidatesByMethod["*"]
-            ?? [];
+        $requestMethod = $request->getMethod();
+
+        /**
+         * The combined-regex fast path below reads the bucket that gave the
+         * candidates. A method with no bucket of its own uses the "*" bucket.
+         */
+        $candidateMethod = isset($this->candidatesByMethod[$requestMethod]) ? $requestMethod : "*";
+        $candidateRoutes = $this->candidatesByMethod[$candidateMethod] ?? [];
 
         /**
          * Resolve the current hostname once if any hostname-constrained
-         * route exists in the candidate bucket.
+         * route exists in the candidate bucket. Subsequent per-route
+         * checks below see a non-null currentHostName and skip their own
+         * lazy fetch.
          */
         if (
-            (isset($this->hostnameByMethod[$requestMethod]) && count($this->hostnameByMethod[$requestMethod]) > 0)
-            || (isset($this->hostnameByMethod["*"]) && count($this->hostnameByMethod["*"]) > 0)
+            (isset($this->hostnameByMethod[$requestMethod]) && !empty($this->hostnameByMethod[$requestMethod]))
+            || (isset($this->hostnameByMethod["*"]) && !empty($this->hostnameByMethod["*"]))
         ) {
             $currentHostName = $request->getHttpHost();
         }
@@ -1119,8 +1093,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         /**
          * Static-route fast path: O(1) lookup for literal URIs that are not
          * shadowed by a later-attached regex in the same bucket. Disabled
-         * when an events manager is attached so per-route events keep firing
-         * from the regular loop with their existing semantics.
+         * when an events manager is attached, so per-route events fire from
+         * the regular loop and preserve their existing semantics.
          */
         if ($this->eventsManager === null) {
             $staticBucketMethod = null;
@@ -1131,9 +1105,15 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             ) {
                 $staticBucketMethod = $requestMethod;
             } elseif (
-                isset($this->staticByMethod["*"][$handledUri])
+                !isset($this->candidatesByMethod[$requestMethod])
+                && isset($this->staticByMethod["*"][$handledUri])
                 && !isset($this->staticShadowedByMethod["*"][$handledUri])
             ) {
+                /**
+                 * Only a method with no bucket of its own uses the "*"
+                 * bucket. A method bucket has the "*" routes too, and its
+                 * shadow flags apply.
+                 */
                 $staticBucketMethod = "*";
             }
 
@@ -1175,6 +1155,12 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                         $routeFound = $staticBeforeMatch($handledUri, $staticRoute, $this);
 
                         if (!$routeFound) {
+                            /**
+                             * The per-route loop does not call this
+                             * beforeMatch again.
+                             */
+                            $vetoedRoutes[$staticRoute->getRouteId()] = true;
+
                             continue;
                         }
                     }
@@ -1192,16 +1178,17 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         /**
          * Combined-regex fast path: one preg_match per chunk replaces N
          * per-route preg_matches. Disabled when events are attached or the
-         * bucket has hostname constraints.
+         * bucket has hostname constraints, named groups or a "|" outside a
+         * group.
          */
         if (
             !$routeFound
             && $this->eventsManager === null
-            && !isset($this->combinedRegexDisabled[$requestMethod])
-            && isset($this->combinedRegexByMethod[$requestMethod])
+            && !isset($this->combinedRegexDisabled[$candidateMethod])
+            && isset($this->combinedRegexByMethod[$candidateMethod])
         ) {
-            $combinedChunks   = $this->combinedRegexByMethod[$requestMethod];
-            $combinedMarkMaps = $this->combinedRegexMarkMap[$requestMethod];
+            $combinedChunks   = $this->combinedRegexByMethod[$candidateMethod];
+            $combinedMarkMaps = $this->combinedRegexMarkMap[$candidateMethod];
 
             foreach ($combinedChunks as $combinedChunkIdx => $combinedChunk) {
                 $combinedMatchesLocal = [];
@@ -1211,6 +1198,12 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                 }
 
                 $combinedMarkLabel = $combinedMatchesLocal["MARK"];
+
+                /**
+                 * The label is internal. The matches of the per-route loop
+                 * do not have it.
+                 */
+                unset($combinedMatchesLocal["MARK"]);
 
                 if (!isset($combinedMarkMaps[$combinedChunkIdx][$combinedMarkLabel])) {
                     continue;
@@ -1227,8 +1220,15 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                         throw new BeforeMatchNotCallable();
                     }
 
+                    /**
+                     * A veto sends the request to the per-route loop. The
+                     * next match can be an earlier-attached route of this
+                     * chunk, which the next chunk does not have.
+                     */
                     if (!$combinedBeforeMatch($handledUri, $combinedRoute, $this)) {
-                        continue;
+                        $vetoedRoutes[$combinedRoute->getRouteId()] = true;
+
+                        break;
                     }
                 }
 
@@ -1242,7 +1242,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
                 foreach ($combinedPaths as $combinedPart => $combinedPosition) {
                     if (!is_string($combinedPart)) {
-                        throw new WrongPathsKey($combinedPart);
+                        throw new WrongPathsKey((string) $combinedPart);
                     }
 
                     if (!is_string($combinedPosition) && !is_int($combinedPosition)) {
@@ -1252,17 +1252,23 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                     if (isset($combinedMatchesLocal[$combinedPosition])) {
                         $combinedMatchPosition = $combinedMatchesLocal[$combinedPosition];
 
-                        if (is_array($combinedConverters) && isset($combinedConverters[$combinedPart])) {
+                        if (is_array($combinedConverters) && array_key_exists($combinedPart, $combinedConverters)) {
                             $combinedConverter      = $combinedConverters[$combinedPart];
-                            $parts[$combinedPart]   = $combinedConverter($combinedMatchPosition);
+                            $parts[$combinedPart]   = self::weakInvoke(
+                                $combinedConverter,
+                                [$combinedMatchPosition]
+                            );
                             continue;
                         }
 
                         $parts[$combinedPart] = $combinedMatchPosition;
                     } else {
-                        if (is_array($combinedConverters) && isset($combinedConverters[$combinedPart])) {
+                        if (is_array($combinedConverters) && array_key_exists($combinedPart, $combinedConverters)) {
                             $combinedConverter    = $combinedConverters[$combinedPart];
-                            $parts[$combinedPart] = $combinedConverter($combinedPosition);
+                            $parts[$combinedPart] = self::weakInvoke(
+                                $combinedConverter,
+                                [$combinedPosition]
+                            );
                         } elseif (is_int($combinedPosition)) {
                             unset($parts[$combinedPart]);
                         }
@@ -1275,13 +1281,23 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
         if (!$routeFound) {
             foreach (array_reverse($candidateRoutes, true) as $routeIdx => $route) {
-                $routeMeta = $this->routeMeta[$route->getRouteId()];
+                $routeId = $route->getRouteId();
+
+                /**
+                 * A fast path called the beforeMatch of this route, and it
+                 * returned false.
+                 */
+                if (isset($vetoedRoutes[$routeId])) {
+                    continue;
+                }
+
+                $routeMeta = $this->routeMeta[$routeId];
                 $params    = [];
                 $matches   = null;
 
-            /**
-             * Look for hostname constraints
-             */
+                /**
+                 * Look for hostname constraints
+                 */
                 $hostname = $routeMeta["hostname"];
                 if (null !== $hostname) {
                     /**
@@ -1317,9 +1333,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
                 $this->fireManagerEvent('router:beforeCheckRoute', $route);
 
-            /**
-             * If the route has parentheses use preg_match
-             */
+                /**
+                 * If the route has parentheses use preg_match
+                 */
                 $pattern = $routeMeta["pattern"];
 
                 if ($routeMeta["isRegex"]) {
@@ -1328,9 +1344,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                     $routeFound = $pattern === $handledUri;
                 }
 
-            /**
-             * Check for beforeMatch conditions
-             */
+                /**
+                 * Check for beforeMatch conditions
+                 */
                 if ($routeFound) {
                     $this->fireManagerEvent('router:matchedRoute', $route);
 
@@ -1367,7 +1383,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
                         foreach ($paths as $part => $position) {
                             if (!is_string($part)) {
-                                throw new WrongPathsKey($part);
+                                throw new WrongPathsKey((string) $part);
                             }
 
                             if (!is_string($position) && !is_int($position)) {
@@ -1379,9 +1395,12 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                                 /**
                                  * Check if the part has a converter
                                  */
-                                if (is_array($converters) && isset($converters[$part])) {
+                                if (is_array($converters) && array_key_exists($part, $converters)) {
                                     $converter    = $converters[$part];
-                                    $parts[$part] = $converter($matchPosition);
+                                    $parts[$part] = self::weakInvoke(
+                                        $converter,
+                                        [$matchPosition]
+                                    );
 
                                     continue;
                                 }
@@ -1394,9 +1413,12 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                                 /**
                                  * Apply the converters anyway
                                  */
-                                if (is_array($converters) && isset($converters[$part])) {
+                                if (is_array($converters) && array_key_exists($part, $converters)) {
                                     $converter    = $converters[$part];
-                                    $parts[$part] = $converter($position);
+                                    $parts[$part] = self::weakInvoke(
+                                        $converter,
+                                        [$position]
+                                    );
                                 } elseif (is_int($position)) {
                                     /**
                                      * Remove the path if the parameter was not
@@ -1451,7 +1473,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
              * Check for a namespace
              */
             if (isset($parts['namespace'])) {
-                $this->namespaceName = $parts['namespace'];
+                /**
+                 * The matched value replaces the placeholder position, so
+                 * these four parts hold strings here.
+                 */
+                self::weakWrite($this, 'namespaceName', $parts['namespace']);
                 unset($parts['namespace']);
             }
 
@@ -1459,7 +1485,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
              * Check for a module
              */
             if (isset($parts['module'])) {
-                $this->module = $parts['module'];
+                self::weakWrite($this, 'module', $parts['module']);
                 unset($parts['module']);
             }
 
@@ -1467,7 +1493,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
              * Check for a controller
              */
             if (isset($parts['controller'])) {
-                $this->controller = $parts['controller'];
+                self::weakWrite($this, 'controller', $parts['controller']);
                 unset($parts['controller']);
             }
 
@@ -1475,7 +1501,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
              * Check for an action
              */
             if (isset($parts['action'])) {
-                $this->action = $parts['action'];
+                self::weakWrite($this, 'action', $parts['action']);
                 unset($parts['action']);
             }
 
@@ -1495,7 +1521,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                 unset($parts["params"]);
             }
 
-            if (count($params)) {
+            if (!empty($params)) {
                 $this->params = array_merge($params, $parts);
             } else {
                 $this->params = $parts;
@@ -1513,8 +1539,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Returns whether controller name should not be mangled
-     *
-     * @return bool
      */
     public function isExactControllerName(): bool
     {
@@ -1525,15 +1549,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * File-shaped helper around loadDispatcherFromArray(). Includes the
      * file (opcache-friendly) and forwards the return value.
      *
-     * @param string $path
-     *
-     * @return void
-     *
-     * @throws Exception
+     * @throws \Phalcon\Mvc\Router\Exception
      */
     public function loadDispatcher(string $path): void
     {
-        if (!file_exists($path)) {
+        if (!$this->phpFileExists($path)) {
             throw new Exception("Router cache not found: " . $path);
         }
 
@@ -1546,6 +1566,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             );
         }
 
+        /** @var array<string, mixed> $dump */
+
         $this->loadDispatcherFromArray($dump);
     }
 
@@ -1554,11 +1576,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * scalar `routes` entries (preserving subclass and routeId), restores
      * every index, and marks the indexes clean so handle() skips rebuild.
      *
-     * @param array $dump
+     * @throws \Phalcon\Mvc\Router\Exception
      *
-     * @return void
-     *
-     * @throws Exception
+     * @phpstan-param array<string, mixed> $dump
      */
     public function loadDispatcherFromArray(array $dump): void
     {
@@ -1566,7 +1586,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             throw new Exception("Router cache is missing 'version' field");
         }
 
-        $dumpVersion = (int) $dump["version"];
+        /** @var scalar $dumpedVersion */
+        $dumpedVersion = $dump["version"];
+        $dumpVersion   = (int) $dumpedVersion;
 
         if ($dumpVersion !== 1) {
             throw new Exception(
@@ -1578,6 +1600,12 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         if (!isset($dump["routes"])) {
             throw new Exception("Router cache is missing 'routes' field");
         }
+
+        /**
+         * The two guards above prove the cache holds a dump this build
+         * writes.
+         */
+        /** @var mvc_router_dump $dump */
 
         $rebuiltRoutes = [];
 
@@ -1678,48 +1706,67 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * );
      * ```
      *
-     * @param array|ConfigInterface $config
-     *
      * @return RouterInterface
      * @throws Exception
+     *
+     * @phpstan-return static
      */
-    public function loadFromConfig(array | ConfigInterface $config): static
+    public function loadFromConfig(mixed $config): static
     {
-        if ($config instanceof ConfigInterface) {
+        if (is_object($config)) {
+            if (!($config instanceof ConfigInterface)) {
+                throw new InvalidConfigSource();
+            }
+
             $config = $config->toArray();
         }
 
-        if (isset($config['removeExtraSlashes'])) {
-            $this->removeExtraSlashes((bool) $config['removeExtraSlashes']);
+        if (!is_array($config)) {
+            throw new InvalidConfigSource();
         }
 
-        if (isset($config['defaults'])) {
-            if (!is_array($config['defaults'])) {
+        /** @var array<string, mixed> $configData */
+        $configData = $config;
+
+        if (isset($configData['removeExtraSlashes'])) {
+            $this->removeExtraSlashes((bool) $configData['removeExtraSlashes']);
+        }
+
+        if (isset($configData['defaults'])) {
+            if (!is_array($configData['defaults'])) {
                 throw new ConfigKeyMustBeArray("defaults");
             }
-            $this->setDefaults($config['defaults']);
+            /** @var mvc_router_defaults $configDefaults */
+            $configDefaults = $configData['defaults'];
+            $this->setDefaults($configDefaults);
         }
 
-        if (isset($config['routes'])) {
-            if (!is_array($config['routes'])) {
+        if (isset($configData['routes'])) {
+            if (!is_array($configData['routes'])) {
                 throw new ConfigKeyMustBeArray("routes");
             }
-            foreach ($config['routes'] as $routeData) {
+            /** @var iterable<array<string, mixed>> $configRoutes */
+            $configRoutes = $configData['routes'];
+            foreach ($configRoutes as $routeData) {
                 $this->addRouteFromConfig($routeData);
             }
         }
 
-        if (isset($config['groups'])) {
-            if (!is_array($config['groups'])) {
+        if (isset($configData['groups'])) {
+            if (!is_array($configData['groups'])) {
                 throw new ConfigKeyMustBeArray("groups");
             }
-            foreach ($config['groups'] as $groupData) {
+            /** @var iterable<array<string, mixed>> $configGroups */
+            $configGroups = $configData['groups'];
+            foreach ($configGroups as $groupData) {
                 $this->mountGroupFromConfig($groupData);
             }
         }
 
-        if (isset($config['notFound'])) {
-            $this->notFound($config['notFound']);
+        if (isset($configData['notFound'])) {
+            /** @var mvc_router_paths|string $notFoundConfig */
+            $notFoundConfig = $configData['notFound'];
+            $this->notFound($notFoundConfig);
         }
 
         return $this;
@@ -1728,11 +1775,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Mounts a group of routes in the router
      *
-     * @param GroupInterface $group
-     *
      * @return RouterInterface
      * @throws EventsException
      * @throws Exception
+     *
+     * @phpstan-return static
      */
     public function mount(GroupInterface $group): static
     {
@@ -1775,13 +1822,23 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * Set a group of paths to be returned when none of the defined routes are
      * matched
      *
-     * @param array|string $paths
-     *
      * @return RouterInterface
+     *
+     * @phpstan-return static
      */
-    public function notFound(array | string $paths): static
+    public function notFound(mixed $paths): static
     {
-        $this->notFoundPaths = $paths;
+        if (!is_array($paths) && !is_string($paths)) {
+            throw new InvalidNotFoundPaths();
+        }
+
+        /**
+         * The paths are an array of route paths or a string.
+         */
+        /** @var mvc_router_paths|string $notFoundPaths */
+        $notFoundPaths = $paths;
+
+        $this->notFoundPaths = $notFoundPaths;
 
         return $this;
     }
@@ -1789,9 +1846,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Set whether router must remove the extra slashes in the handled routes
      *
-     * @param bool $remove
-     *
      * @return RouterInterface
+     *
+     * @phpstan-return static
      */
     public function removeExtraSlashes(bool $remove): static
     {
@@ -1803,9 +1860,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Sets the default action name
      *
-     * @param string $actionName
-     *
      * @return RouterInterface
+     *
+     * @phpstan-return static
      */
     public function setDefaultAction(string $actionName): static
     {
@@ -1817,9 +1874,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Sets the default controller name
      *
-     * @param string $controllerName
-     *
      * @return RouterInterface
+     *
+     * @phpstan-return static
      */
     public function setDefaultController(string $controllerName): static
     {
@@ -1831,9 +1888,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Sets the name of the default module
      *
-     * @param string $moduleName
-     *
      * @return RouterInterface
+     *
+     * @phpstan-return static
      */
     public function setDefaultModule(string $moduleName): static
     {
@@ -1845,9 +1902,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Sets the name of the default namespace
      *
-     * @param string $namespaceName
-     *
      * @return RouterInterface
+     *
+     * @phpstan-return static
      */
     public function setDefaultNamespace(string $namespaceName): static
     {
@@ -1870,9 +1927,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * );
      *```
      *
-     * @param array $defaults
-     *
      * @return RouterInterface
+     *
+     * @phpstan-param mvc_router_defaults $defaults
+     *
+     * @phpstan-return static
      */
     public function setDefaults(array $defaults): static
     {
@@ -1898,16 +1957,28 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
         // Set default parameters
         if (isset($defaults['params'])) {
-            $this->defaultParams = $defaults['params'];
+            /** @var mvc_router_params $defaultParams */
+            $defaultParams       = $defaults['params'];
+            $this->defaultParams = $defaultParams;
         }
 
         return $this;
     }
 
     /**
-     * @param array $routeIds
-     *
+     * Sets the events manager
+     */
+    public function setEventsManager(ManagerInterface $eventsManager): void
+    {
+        $this->eventsManager = $eventsManager;
+    }
+
+    /**
      * @return Router
+     *
+     * @phpstan-param array<array-key, int|string> $routeIds
+     *
+     * @phpstan-return static
      */
     public function setKeyRouteIds(array $routeIds): static
     {
@@ -1917,9 +1988,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     }
 
     /**
-     * @param array $routeNames
-     *
      * @return Router
+     *
+     * @phpstan-param array<string, int|string> $routeNames
+     *
+     * @phpstan-return static
      */
     public function setKeyRouteNames(array $routeNames): static
     {
@@ -1950,12 +2023,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      * next handle() completes - at which point buildDispatcherDump() is
      * written to the cache key.
      *
-     * @param CacheAdapterInterface $cache
-     * @param string                $key
-     *
-     * @return void
-     *
-     * @throws Exception
+     * @throws \Phalcon\Mvc\Router\Exception
      */
     public function useCache(
         CacheAdapterInterface $cache,
@@ -1970,6 +2038,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                 );
             }
 
+            /** @var array<string, mixed> $stored */
+
             $this->loadDispatcherFromArray($stored);
 
             return;
@@ -1981,8 +2051,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
     /**
      * Checks if the router matches any of the defined routes
-     *
-     * @return bool
      */
     public function wasMatched(): bool
     {
@@ -1992,10 +2060,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Adds a single route from a config array entry. Used by loadFromConfig.
      *
-     * @param array $routeData
-     *
-     * @return void
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $routeData
      */
     protected function addRouteFromConfig(array $routeData): void
     {
@@ -2006,6 +2073,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         if (!isset($routeData['paths'])) {
             throw new MissingRouteConfigKey("paths");
         }
+
+        /**
+         * The two guards above prove both keys are present.
+         */
+        /** @var mvc_router_config_route $routeData */
 
         $pattern = $routeData['pattern'];
         $paths   = $routeData['paths'];
@@ -2028,7 +2100,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             case 'put':
             case 'trace':
                 $methodCall = 'add' . ucfirst($method);
-                $route      = $this->{$methodCall}($pattern, $paths);
+                /** @var RouteInterface $route */
+                $route = self::weakCallMethod($this, $methodCall, [$pattern, $paths]);
                 break;
             default:
                 throw new UnknownHttpMethod($method);
@@ -2042,11 +2115,6 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         }
     }
 
-    /**
-     * @param string $uri
-     *
-     * @return string
-     */
     protected function extractRealUri(string $uri): string
     {
         $urlParts = explode("?", $uri, 2);
@@ -2057,23 +2125,27 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Builds a Group from a config entry and mounts it. Used by loadFromConfig.
      *
-     * @param array $groupData
-     *
-     * @return void
      * @throws EventsException
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $groupData
      */
     protected function mountGroupFromConfig(array $groupData): void
     {
+        /** @var mvc_router_paths|string|null $paths */
         $paths = $groupData['paths'] ?? null;
         $group = new Group($paths);
 
         if (isset($groupData['prefix'])) {
-            $group->setPrefix((string) $groupData['prefix']);
+            /** @var scalar $groupPrefix */
+            $groupPrefix = $groupData['prefix'];
+            $group->setPrefix((string) $groupPrefix);
         }
 
         if (isset($groupData['hostname'])) {
-            $group->setHostname((string) $groupData['hostname']);
+            /** @var scalar $groupHostname */
+            $groupHostname = $groupData['hostname'];
+            $group->setHostname((string) $groupHostname);
         }
 
         $routes = $groupData['routes'] ?? [];
@@ -2082,6 +2154,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             throw new GroupRoutesMustBeArray();
         }
 
+        /** @var iterable<array<string, mixed>> $routes */
+
         foreach ($routes as $routeData) {
             if (!isset($routeData['pattern'])) {
                 throw new MissingGroupRouteKey("pattern");
@@ -2089,6 +2163,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             if (!isset($routeData['paths'])) {
                 throw new MissingGroupRouteKey("paths");
             }
+
+            /**
+             * The two guards above prove both keys are present.
+             */
+            /** @var mvc_router_config_route $routeData */
 
             $pattern    = $routeData['pattern'];
             $routePaths = $routeData['paths'];
@@ -2111,7 +2190,8 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                 case 'put':
                 case 'trace':
                     $methodCall = 'add' . ucfirst($method);
-                    $route      = $group->{$methodCall}($pattern, $routePaths);
+                    /** @var RouteInterface $route */
+                    $route = self::weakCallMethod($group, $methodCall, [$pattern, $routePaths]);
                     break;
                 default:
                     throw new UnknownHttpMethod($method);
@@ -2131,35 +2211,72 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
      */
     protected function rebuildMethodIndex(): void
     {
-        $index = [];
+        $methodRoutes           = [];
+        $candidatesByMethod     = [];
+        $positionsByMethod      = [];
+        $staticByMethod         = [];
+        $staticShadowedByMethod = [];
 
-        foreach ($this->routes as $route) {
-            $methods = $route->getHttpMethods();
+        /**
+         * One pass over the routes: the methods of each route, the
+         * single-source per-route metadata cache (keyed by the route's
+         * intrinsic id), and the compiled pattern and the host name of each
+         * route by its key in the routes array. The passes below read them
+         * by position, so they do not call the getters again for each method
+         * bucket.
+         */
+        $routeMethods  = [];
+        $starPositions = [];
+        $routeMeta     = [];
+        $routePatterns = [];
+        $routeHosts    = [];
+
+        foreach ($this->routes as $routeIndex => $route) {
+            /**
+             * One call for the data of the route.
+             */
+            $routeData        = $route->getIndexData();
+            $methods          = $routeData[0];
+            $candidatePattern = $routeData[1];
+            $candidateHost    = $routeData[2];
+
+            $routeMeta[$routeData[5]] = [
+                "pattern"     => $candidatePattern,
+                "isRegex"     => str_contains($candidatePattern, "^"),
+                "hostname"    => $candidateHost,
+                "hostRegex"   => $routeData[3],
+                "beforeMatch" => $routeData[4],
+            ];
+
+            $routePatterns[$routeIndex] = $candidatePattern;
+            $routeHosts[$routeIndex]    = $candidateHost;
 
             if (null === $methods) {
-                $index["*"][] = $route;
+                $methodRoutes["*"][] = $route;
+                $starPositions[]     = $routeIndex;
             } else {
+                /**
+                 * Keep the methods of each route that has methods, for the
+                 * method buckets below. A route with no entry has no methods.
+                 */
+                $routeMethods[$routeIndex] = $methods;
+
                 if (is_string($methods)) {
                     $methods = [$methods];
                 }
 
                 foreach ($methods as $method) {
-                    $index[$method][] = $route;
+                    $methodRoutes[$method][] = $route;
                 }
             }
         }
 
-        $this->methodRoutes           = $index;
-        $this->candidatesByMethod     = [];
-        $this->routeMeta              = [];
-        $this->staticByMethod         = [];
-        $this->staticShadowedByMethod = [];
+        $starRoutes = $methodRoutes["*"] ?? [];
 
-        $starRoutes = $this->methodRoutes["*"] ?? [];
-
-        foreach ($this->methodRoutes as $method => $methodSpecific) {
+        foreach ($methodRoutes as $method => $methodSpecific) {
             if ($method === "*") {
-                $this->candidatesByMethod["*"] = $starRoutes;
+                $candidatesByMethod["*"] = $starRoutes;
+                $positionsByMethod["*"]  = $starPositions;
                 continue;
             }
 
@@ -2171,52 +2288,65 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
              * when each was attached, inverting the reverse-iteration
              * priority that route matching relies on (see #17062).
              */
-            $this->candidatesByMethod[$method] = [];
+            $bucket    = [];
+            $positions = [];
 
-            foreach ($this->routes as $route) {
-                $methods = $route->getHttpMethods();
+            foreach ($this->routes as $routeIndex => $route) {
+                $methods = $routeMethods[$routeIndex] ?? null;
 
                 if (null === $methods) {
-                    $this->candidatesByMethod[$method][] = $route;
+                    $bucket[]    = $route;
+                    $positions[] = $routeIndex;
                 } elseif (is_string($methods)) {
                     if ($methods === $method) {
-                        $this->candidatesByMethod[$method][] = $route;
+                        $bucket[]    = $route;
+                        $positions[] = $routeIndex;
                     }
                 } elseif (in_array($method, $methods, true)) {
-                    $this->candidatesByMethod[$method][] = $route;
+                    $bucket[]    = $route;
+                    $positions[] = $routeIndex;
                 }
             }
+
+            $candidatesByMethod[$method] = $bucket;
+            $positionsByMethod[$method]  = $positions;
         }
 
         /**
-         * Single-source per-route metadata cache: one entry per route,
-         * keyed by intrinsic id.
+         * Build the static-route hash + shadow flags. For each method bucket
+         * (already merged with "*" routes), walk in attach order; when a
+         * regex route is encountered, mark any earlier-registered static URI
+         * it would match as shadowed. The fast path consults staticByMethod
+         * only when staticShadowedByMethod has no entry for that URI.
          */
-        foreach ($this->routes as $candidateRoute) {
-            $candidatePattern = $candidateRoute->getCompiledPattern();
+        foreach ($candidatesByMethod as $method => $candidates) {
+            $positions = $positionsByMethod[$method];
 
-            $this->routeMeta[$candidateRoute->getRouteId()] = [
-                "pattern"     => $candidatePattern,
-                "isRegex"     => str_contains($candidatePattern, "^"),
-                "hostname"    => $candidateRoute->getHostname(),
-                "hostRegex"   => $candidateRoute->getCompiledHostName(),
-                "beforeMatch" => $candidateRoute->getBeforeMatch(),
-            ];
-        }
-
-        /**
-         * Build the static-route hash + shadow flags.
-         */
-        foreach ($this->candidatesByMethod as $method => $candidates) {
-            foreach ($candidates as $bucketRoute) {
-                $bucketPattern = $bucketRoute->getCompiledPattern();
+            foreach ($candidates as $bucketIdx => $bucketRoute) {
+                $bucketPattern = $routePatterns[$positions[$bucketIdx]];
 
                 if (!str_contains($bucketPattern, "^")) {
-                    $this->staticByMethod[$method][$bucketPattern][] = $bucketRoute;
-                } elseif (isset($this->staticByMethod[$method])) {
-                    foreach ($this->staticByMethod[$method] as $staticUri => $_unusedList) {
-                        if (preg_match($bucketPattern, $staticUri)) {
-                            $this->staticShadowedByMethod[$method][$staticUri] = true;
+                    $staticByMethod[$method][$bucketPattern][] = $bucketRoute;
+
+                    /**
+                     * A later static route for a URI overrides an earlier regex
+                     * that shadowed it, so clear any stale shadow flag - the
+                     * last-registered route must win. Only a route with no host
+                     * name and no beforeMatch always wins. The fast path can
+                     * skip the other routes, and then go to an earlier static
+                     * route past the regex route.
+                     */
+                    if (
+                        isset($staticShadowedByMethod[$method][$bucketPattern])
+                        && $routeHosts[$positions[$bucketIdx]] === null
+                        && $routeMeta[$bucketRoute->getRouteId()]["beforeMatch"] === null
+                    ) {
+                        unset($staticShadowedByMethod[$method][$bucketPattern]);
+                    }
+                } elseif (isset($staticByMethod[$method])) {
+                    foreach ($staticByMethod[$method] as $staticUri => $_unusedList) {
+                        if (self::weakCallArray('preg_match', [$bucketPattern, $staticUri])) {
+                            $staticShadowedByMethod[$method][$staticUri] = true;
                         }
                     }
                 }
@@ -2225,64 +2355,100 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
         /**
          * Hostname bucketing: split each method bucket into hostname-keyed
-         * sub-buckets and a hostname-less list.
+         * sub-buckets and a hostname-less list. Routes are referenced by
+         * their integer index into candidatesByMethod[method].
          */
-        $this->hostnameByMethod     = [];
-        $this->hostnameLessByMethod = [];
+        $hostnameByMethod     = [];
+        $hostnameLessByMethod = [];
 
-        foreach ($this->candidatesByMethod as $method => $candidates) {
-            $this->hostnameByMethod[$method]     = [];
-            $this->hostnameLessByMethod[$method] = [];
+        foreach ($positionsByMethod as $method => $positions) {
+            $hostnameByMethod[$method]     = [];
+            $hostnameLessByMethod[$method] = [];
 
-            foreach ($candidates as $bucketIdx => $bucketRoute) {
-                $bucketHostname = $bucketRoute->getHostname();
+            foreach ($positions as $bucketIdx => $routeIndex) {
+                $bucketHostname = $routeHosts[$routeIndex];
 
                 if ($bucketHostname === null) {
-                    $this->hostnameLessByMethod[$method][] = $bucketIdx;
+                    $hostnameLessByMethod[$method][] = $bucketIdx;
                 } else {
-                    $this->hostnameByMethod[$method][$bucketHostname][] = $bucketIdx;
+                    $hostnameByMethod[$method][$bucketHostname][] = $bucketIdx;
                 }
             }
         }
 
         /**
          * Combined-regex builder: for each method bucket without hostname
-         * constraints, combine all regex routes into a chunked PCRE pattern
-         * list with (?|...) branch reset and (*:N) mark labels.
+         * constraints, combine all regex routes into a single PCRE pattern
+         * with (?|...) branch reset and (*:N) mark labels. Alternatives
+         * are ordered in reverse-attach so PCRE's left-to-right first-match
+         * yields reverse-iteration semantics.
          */
-        $this->combinedRegexByMethod = [];
-        $this->combinedRegexMarkMap  = [];
-        $this->combinedRegexDisabled = [];
+        $combinedRegexByMethod = [];
+        $combinedRegexMarkMap  = [];
+        $combinedRegexDisabled = [];
 
-        foreach ($this->candidatesByMethod as $method => $candidates) {
-            if (!empty($this->hostnameByMethod[$method])) {
-                $this->combinedRegexDisabled[$method] = true;
+        foreach ($positionsByMethod as $method => $positions) {
+            if (!empty($hostnameByMethod[$method])) {
+                $combinedRegexDisabled[$method] = true;
                 continue;
             }
 
             $combinedAlternatives = [];
             $combinedMark         = [];
 
-            foreach ($candidates as $bucketIdx => $bucketRoute) {
-                $bucketPattern = $bucketRoute->getCompiledPattern();
+            foreach ($positions as $bucketIdx => $routeIndex) {
+                $bucketPattern = $routePatterns[$routeIndex];
 
                 if (!str_contains($bucketPattern, '^')) {
                     continue;
                 }
 
-                $combinedBodyMatch = [];
-                if (!preg_match('/^#\\^(.+)\\$#u$/', $bucketPattern, $combinedBodyMatch)) {
-                    $this->combinedRegexDisabled[$method] = true;
-                    $combinedAlternatives = [];
+                /**
+                 * The pattern must have the shape "#^<body>$#u", the shape of
+                 * the compiled route patterns. Another shape disables the
+                 * bucket.
+                 */
+                if (!str_starts_with($bucketPattern, '#^') || !str_ends_with($bucketPattern, '$#u')) {
+                    $combinedRegexDisabled[$method] = true;
+                    $combinedAlternatives           = [];
                     break;
                 }
 
-                $combinedBody                       = $combinedBodyMatch[1];
+                $combinedBody = substr($bucketPattern, 2, -3);
+
+                /**
+                 * An empty body, a body on more than one line or a named group
+                 * disables the bucket. In a (?|...) group two names on one
+                 * group number do not compile, and a name of one route goes
+                 * into the matches of another route. A named group starts with
+                 * "(?", so the regular expression runs only for such a body.
+                 */
+                if (
+                    $combinedBody === ''
+                    || str_contains($combinedBody, "\n")
+                    || (str_contains($combinedBody, '(?') && preg_match('/\\(\\?(?:P?<[^=!]|\')/', $combinedBody))
+                ) {
+                    $combinedRegexDisabled[$method] = true;
+                    $combinedAlternatives           = [];
+                    break;
+                }
+
+                /**
+                 * A "|" outside a group splits the route into two alternatives
+                 * of the chunk. Both are anchored at the two ends, and only the
+                 * last one has the label. The bucket is not combined.
+                 */
+                if (str_contains($combinedBody, '|') && $this->hasTopLevelAlternation($combinedBody)) {
+                    $combinedRegexDisabled[$method] = true;
+                    $combinedAlternatives           = [];
+                    break;
+                }
+
                 $combinedAlternatives[]             = $combinedBody . '(*:' . $bucketIdx . ')';
                 $combinedMark[(string) $bucketIdx]  = $bucketIdx;
             }
 
-            if (isset($this->combinedRegexDisabled[$method])) {
+            if (isset($combinedRegexDisabled[$method])) {
                 continue;
             }
 
@@ -2291,8 +2457,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             }
 
             /**
-             * Reverse so first-match-wins gives reverse-attach. Chunk into
-             * groups of REGEX_CHUNK_SIZE. chunks[0] holds LATEST-attached.
+             * Reverse alternatives so PCRE's left-to-right first-match
+             * gives reverse-attach-wins. Then chunk into groups of
+             * REGEX_CHUNK_SIZE so each chunk stays below the PCRE
+             * optimizer cliff. chunks[0] holds the LATEST-attached batch
+             * - handle() tries chunks 0..N in order.
              */
             $combinedAlternatives = array_reverse($combinedAlternatives);
             $reversedMarkIds      = array_reverse(array_keys($combinedMark));
@@ -2310,15 +2479,108 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                     $chunkSliceMap[$chunkMarkId] = $combinedMark[$chunkMarkId];
                 }
 
-                $chunkedPatterns[] = '#^(?|' . implode('|', $chunkSlice) . ')$#u';
+                $chunkPattern = '#^(?|' . implode('|', $chunkSlice) . ')$#u';
+
+                /**
+                 * A route pattern that does not compile breaks its chunk, and
+                 * the fast path would go to the next chunk. The per-route loop
+                 * must try the routes of this bucket in order, so the bucket
+                 * is not combined. A chunk that compiles here stays in the
+                 * PCRE cache for handle().
+                 */
+                if (preg_match($chunkPattern, '') === false) {
+                    $combinedRegexDisabled[$method] = true;
+
+                    break;
+                }
+
+                $chunkedPatterns[] = $chunkPattern;
                 $chunkedMarkMaps[] = $chunkSliceMap;
                 $chunkOffset      += self::REGEX_CHUNK_SIZE;
             }
 
-            $this->combinedRegexByMethod[$method] = $chunkedPatterns;
-            $this->combinedRegexMarkMap[$method]  = $chunkedMarkMaps;
+            if (isset($combinedRegexDisabled[$method])) {
+                continue;
+            }
+
+            $combinedRegexByMethod[$method] = $chunkedPatterns;
+            $combinedRegexMarkMap[$method]  = $chunkedMarkMaps;
         }
 
-        $this->methodRoutesDirty = false;
+        $this->methodRoutes           = $methodRoutes;
+        $this->candidatesByMethod     = $candidatesByMethod;
+        $this->routeMeta              = $routeMeta;
+        $this->staticByMethod         = $staticByMethod;
+        $this->staticShadowedByMethod = $staticShadowedByMethod;
+        $this->hostnameByMethod       = $hostnameByMethod;
+        $this->hostnameLessByMethod   = $hostnameLessByMethod;
+        $this->combinedRegexByMethod  = $combinedRegexByMethod;
+        $this->combinedRegexMarkMap   = $combinedRegexMarkMap;
+        $this->combinedRegexDisabled  = $combinedRegexDisabled;
+        $this->methodRoutesDirty      = false;
+    }
+
+    /**
+     * Checks if a regular expression body has a "|" outside a group. The
+     * check skips escaped characters and character classes.
+     */
+    private function hasTopLevelAlternation(string $body): bool
+    {
+        $classLength  = 0;
+        $classNegated = false;
+        $depth        = 0;
+        $escaped      = false;
+        $inClass      = false;
+        $length       = strlen($body);
+
+        for ($index = 0; $index < $length; $index++) {
+            $ch = $body[$index];
+
+            if ($escaped) {
+                $escaped = false;
+
+                if ($inClass) {
+                    $classLength++;
+                }
+
+                continue;
+            }
+
+            if ($ch === '\\') {
+                $escaped = true;
+
+                continue;
+            }
+
+            if ($inClass) {
+                /**
+                 * A "]" directly after "[" or "[^" is a character of the
+                 * class.
+                 */
+                if ($ch === '^' && $classLength === 0 && !$classNegated) {
+                    $classNegated = true;
+                } elseif ($ch === ']' && $classLength > 0) {
+                    $inClass = false;
+                } else {
+                    $classLength++;
+                }
+
+                continue;
+            }
+
+            if ($ch === '[') {
+                $inClass      = true;
+                $classLength  = 0;
+                $classNegated = false;
+            } elseif ($ch === '(') {
+                $depth++;
+            } elseif ($ch === ')') {
+                $depth--;
+            } elseif ($ch === '|' && $depth === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -24,6 +24,7 @@ use Phalcon\Auth\Internal\Options;
 use Phalcon\Contracts\Auth\Adapter\Adapter;
 use Phalcon\Contracts\Auth\Adapter\RememberAdapter;
 use Phalcon\Contracts\Auth\AuthRemember;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Auth\Guard\BasicAuth;
 use Phalcon\Contracts\Auth\Guard\GuardStateful;
@@ -36,13 +37,14 @@ use Phalcon\Time\Clock\ClockInterface;
 use Phalcon\Time\Clock\SystemClock;
 
 /**
- * @phpstan-import-type AuthCredentials from Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
  *
  * @extends AbstractGuard<SessionGuardConfig>
  */
 class Session extends AbstractGuard implements GuardStateful, BasicAuth
 {
     protected ClockInterface $clock;
+
     protected bool $viaRemember = false;
 
     public function __construct(
@@ -50,9 +52,13 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
         protected RequestInterface $request,
         protected CookiesInterface $cookies,
         protected SessionManagerInterface $session,
-        SessionGuardConfig $config = new SessionGuardConfig(),
+        SessionGuardConfig | null $config = null,
         ClockInterface | null $clock = null,
     ) {
+        if (null === $config) {
+            $config = new SessionGuardConfig();
+        }
+
         if (null === $clock) {
             $clock = SystemClock::fromUTC();
         }
@@ -70,11 +76,14 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
         $container,
         array $options
     ): static {
+        $rememberTtl = $options['rememberTtl'] ?? null;
+
         $config = new SessionGuardConfig(
             Options::stringOrNull($options, 'suffix'),
             Options::stringOrNull($options, 'name'),
             Options::stringOrNull($options, 'rememberName'),
-            isset($options['rememberTtl']) ? (int) $options['rememberTtl'] : null,
+            is_scalar($rememberTtl) ? (int) $rememberTtl : null,
+            (bool) ($options['rememberSecure'] ?? true),
         );
 
         return new static(
@@ -108,7 +117,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      *
      * @throws Exception
      */
@@ -154,6 +163,12 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
     {
         $this->fireManagerEvent('auth:beforeLogin', null, false);
 
+        /**
+         * Rotate the session id when the privilege level changes
+         * (anonymous -> authenticated) to defeat session fixation (CWE-384).
+         */
+        $this->session->regenerateId();
+
         $this->session->set($this->getName(), $user->getAuthIdentifier());
 
         if ($remember) {
@@ -174,7 +189,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
     /**
      * @throws Exception
      */
-    public function loginById(int | string $id, bool $remember = false): false | AuthUser
+    public function loginById(int | string $id, bool $remember = false): AuthUser | false
     {
         $resolved = $this->adapter->retrieveById($id);
         if ($resolved === null) {
@@ -193,11 +208,18 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
         $this->fireManagerEvent('auth:beforeLogout', ['user' => $current], false);
 
         $recaller = $this->recaller();
-        if ($recaller !== null && $current instanceof AuthRemember) {
-            $token    = $recaller->getToken();
-            $tokenRow = $current->getRememberToken($token);
-            $tokenRow?->delete();
+        if ($recaller !== null) {
+            if ($current instanceof AuthRemember) {
+                $token    = $recaller->getToken();
+                $tokenRow = $current->getRememberToken($token);
+                $tokenRow?->delete();
+            }
 
+            /**
+             * The cookie can belong to another account (account switch).
+             * Remove it whatever the current user is, so the next request
+             * cannot promote it back into a session.
+             */
             if ($this->cookies->has($this->getRememberName())) {
                 $this->cookies->delete($this->getRememberName());
             }
@@ -205,13 +227,20 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
 
         $this->session->remove($this->getName());
 
+        /**
+         * Rotate the session id on logout so the id that was authenticated
+         * cannot be reused after sign-out (session fixation / reuse). Matches
+         * the rotation done in login().
+         */
+        $this->session->regenerateId();
+
         $this->fireManagerEvent('auth:afterLogout', ['user' => $current], false);
 
         $this->user = null;
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      */
     public function once(array $credentials = []): bool
     {
@@ -233,7 +262,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
     public function onceBasic(
         string $field = 'email',
         array $extraConditions = []
-    ): false | AuthUser {
+    ): AuthUser | false {
         $credentials = $this->basicCredentials($field);
         if ($credentials === null) {
             return false;
@@ -249,7 +278,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
         return false;
     }
 
-    public function user(): ?AuthUser
+    public function user(): AuthUser | null
     {
         if ($this->user !== null) {
             return $this->user;
@@ -265,6 +294,12 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
             $fromRecaller = $this->userFromRecaller($recaller);
             if ($fromRecaller !== null) {
                 $this->user = $fromRecaller;
+
+                /**
+                 * Promotion from the remember cookie is also a privilege
+                 * change, so rotate the session id here too (CWE-384).
+                 */
+                $this->session->regenerateId();
                 $this->session->set($this->getName(), $fromRecaller->getAuthIdentifier());
             }
         }
@@ -273,7 +308,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      *
      * @phpstan-assert-if-true !null $this->lastUserAttempted
      */
@@ -366,14 +401,25 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
             JSON_THROW_ON_ERROR
         );
 
+        /**
+         * The remember cookie is a bearer credential: keep it off JavaScript
+         * (httpOnly) and off plaintext transports (secure) (CWE-1004 /
+         * CWE-614). The Secure flag comes from the configuration, not from
+         * the request scheme, so a TLS-terminating proxy that reports plain
+         * HTTP to the backend cannot downgrade it.
+         */
         $this->cookies->set(
             $this->getRememberName(),
             $payload,
-            $this->clock->now()->getTimestamp() + $this->config->getRememberTtl()
+            $this->clock->now()->getTimestamp() + $this->config->getRememberTtl(),
+            '/',
+            $this->config->getRememberSecure(),
+            '',
+            true
         );
     }
 
-    protected function userFromRecaller(UserRemember $recaller): ?AuthUser
+    protected function userFromRecaller(UserRemember $recaller): AuthUser | null
     {
         if (!($this->adapter instanceof RememberAdapter)) {
             return null;
@@ -384,10 +430,14 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
             return null;
         }
 
+        /**
+         * Compare the stored user agent with the one of the current request,
+         * not with the value carried by the cookie itself.
+         */
         $resolved = $this->adapter->retrieveByToken(
             $id,
             $recaller->getToken(),
-            $recaller->getUserAgent()
+            (string) $this->request->getUserAgent()
         );
 
         $this->viaRemember = $resolved !== null;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,14 +13,17 @@ declare(strict_types=1);
 
 namespace Phalcon\Support;
 
+use ArrayIterator;
 use Countable;
-use Generator;
+use InvalidArgumentException;
 use JsonSerializable;
 use Phalcon\Support\Collection\CollectionInterface;
 use Phalcon\Support\Collection\Exceptions\InvalidValueType;
 use Phalcon\Support\Collection\Traits\ArrayAccessTrait;
 use Phalcon\Support\Collection\Traits\GetSetHasTrait;
 use Phalcon\Support\Helper\Json\Encode;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Traversable;
 
 use function array_key_first;
 use function array_key_last;
@@ -28,8 +31,10 @@ use function array_keys;
 use function array_values;
 use function arsort;
 use function asort;
+use function count;
 use function is_array;
 use function is_bool;
+use function is_callable;
 use function is_float;
 use function is_int;
 use function is_object;
@@ -58,11 +63,13 @@ use const SORT_DESC;
  *
  * @phpstan-template T
  *
- * @property array       $data
- * @property bool        $insensitive
- * @property array       $lowerKeys
- * @property bool        $strictNull
- * @property string|null $type
+ * @implements CollectionInterface<T>
+ *
+ * @property array<string, T>      $data
+ * @property bool                  $insensitive
+ * @property array<string, string> $lowerKeys
+ * @property bool                  $strictNull
+ * @property string|null           $type
  */
 class Collection implements
     CollectionInterface,
@@ -70,25 +77,29 @@ class Collection implements
     JsonSerializable
 {
     use ArrayAccessTrait;
+
+    /** @use GetSetHasTrait<T> */
     use GetSetHasTrait;
 
+    use WeakTypesTrait;
+
     /**
-     * @var array<int|string, mixed>
+     * @var array<string, T>
      */
     protected array $data = [];
 
     /**
-     * @var array<int|string, mixed>
+     * Maps the case-insensitive key back to the original one it was stored
+     * under.
+     *
+     * @var array<string, string>
      */
     protected array $lowerKeys = [];
 
     /**
      * Collection constructor.
      *
-     * @param array<int|string, mixed> $data
-     * @param bool                     $insensitive
-     * @param bool                     $strictNull
-     * @param string|null              $type
+     * @phpstan-param array<array-key, T> $data
      */
     public function __construct(
         array $data = [],
@@ -103,7 +114,7 @@ class Collection implements
      * Returns the state of the collection for serialization, including
      * configuration flags so the round-trip restores full state.
      *
-     * @return array
+     * @return array<string, mixed>
      */
     public function __serialize(): array
     {
@@ -120,16 +131,16 @@ class Collection implements
      * emitted by __serialize() and the legacy flat-array format for BC
      * with previously serialized data.
      *
-     * @param array $data
-     *
-     * @return void
+     * @phpstan-param array<array-key, T> $data
      */
     public function __unserialize(array $data): void
     {
         if (isset($data['data']) && is_array($data['data'])) {
+            $type = $data['type'] ?? null;
+
             $this->insensitive = (bool) ($data['insensitive'] ?? true);
             $this->strictNull  = (bool) ($data['strictNull'] ?? false);
-            $this->type        = $data['type'] ?? null;
+            $this->type        = is_string($type) ? $type : null;
             $this->init($data['data']);
 
             return;
@@ -151,8 +162,6 @@ class Collection implements
      * Returns the values from a single property/method extracted from every
      * item in the collection, keyed by the original collection key.
      *
-     * @param string $propertyOrMethod
-     *
      * @return array<int|string, mixed>
      */
     public function column(string $propertyOrMethod): array
@@ -168,8 +177,6 @@ class Collection implements
 
     /**
      * Count elements of an object
-     *
-     * @return int
      */
     public function count(): int
     {
@@ -181,15 +188,11 @@ class Collection implements
      * collection itself to allow chaining.
      *
      * @phpstan-param callable(T, array-key): mixed $callback
-     *
-     * @param callable $callback
-     *
-     * @return static
      */
-    public function each(callable $callback): static
+    public function each(mixed $callback): static
     {
         foreach ($this->data as $key => $value) {
-            $callback($value, $key);
+            self::weakInvoke($callback, [$value, $key]);
         }
 
         return $this;
@@ -201,17 +204,13 @@ class Collection implements
      *
      * @phpstan-param  callable(T, array-key): bool $callback
      * @phpstan-return static<T>
-     *
-     * @param callable $callback
-     *
-     * @return static
      */
-    public function filter(callable $callback): static
+    public function filter(mixed $callback): static
     {
         $result = [];
 
         foreach ($this->data as $key => $value) {
-            if ($callback($value, $key)) {
+            if (self::weakInvoke($callback, [$value, $key])) {
                 $result[$key] = $value;
             }
         }
@@ -223,8 +222,6 @@ class Collection implements
      * Returns the first value in the collection, or null if empty.
      *
      * @phpstan-return T|null
-     *
-     * @return mixed
      */
     public function first(): mixed
     {
@@ -239,12 +236,6 @@ class Collection implements
      * Get the element from the collection
      *
      * @phpstan-return T|mixed
-     *
-     * @param string      $element
-     * @param mixed|null  $defaultValue
-     * @param string|null $cast
-     *
-     * @return mixed
      */
     public function get(
         string $element,
@@ -271,7 +262,7 @@ class Collection implements
             return $defaultValue;
         }
 
-        if (null !== $cast) {
+        if (!empty($cast)) {
             if (
                 'array' === $cast
                 && is_object($value)
@@ -287,23 +278,17 @@ class Collection implements
     }
 
     /**
-     * Returns the generator of the class
-     *
-     * @return Generator<int|string, mixed>
+     * Returns the iterator of the class
      */
-    public function getIterator(): Generator
+    public function getIterator(): Traversable
     {
-        foreach ($this->data as $key => $value) {
-            yield $key => $value;
-        }
+        return new ArrayIterator($this->data);
     }
 
     /**
      * Returns the keys (insensitive or not) of the collection.
      *
-     * @deprecated Use {@see self::keys()} instead. Will be removed in a future major release.
-     *
-     * @param bool $insensitive Case-insensitive keys (default: true)
+     * @deprecated Use `keys()` instead. Will be removed in a future major release.
      *
      * @return array<int|string, mixed>
      */
@@ -314,8 +299,6 @@ class Collection implements
 
     /**
      * Returns the configured runtime type guard, or null if none.
-     *
-     * @return string|null
      */
     public function getType(): string | null
     {
@@ -325,7 +308,7 @@ class Collection implements
     /**
      * Returns the values of the internal array.
      *
-     * @deprecated Use {@see self::values()} instead. Will be removed in a future major release.
+     * @deprecated Use `values()` instead. Will be removed in a future major release.
      *
      * @return array<int|string, mixed>
      */
@@ -336,10 +319,6 @@ class Collection implements
 
     /**
      * Get the element from the collection
-     *
-     * @param string $element Name of the element
-     *
-     * @return bool
      */
     public function has(string $element): bool
     {
@@ -351,19 +330,17 @@ class Collection implements
     /**
      * Initialize internal array
      *
-     * @param array<int|string, mixed> $data Array to initialize the collection with
+     * @phpstan-param array<array-key, T> $data
      */
     public function init(array $data = []): void
     {
         foreach ($data as $key => $value) {
-            $this->setData($key, $value);
+            $this->setData((string) $key, $value);
         }
     }
 
     /**
      * Return if the collection is empty
-     *
-     * @return bool
      */
     public function isEmpty(): bool
     {
@@ -373,24 +350,28 @@ class Collection implements
     /**
      * Specify data which should be serialized to JSON
      *
-     * @link https://php.net/manual/en/jsonserializable.jsonserialize.php
-     *
      * @return array<int|string, mixed>
      */
     public function jsonSerialize(): array
     {
-        return array_map(
-            function ($value) {
-                return $this->checkSerializable($value);
-            },
-            $this->data
-        );
+        $records = [];
+
+        foreach ($this->data as $key => $value) {
+            if (
+                is_object($value) &&
+                true === method_exists($value, 'jsonSerialize')
+            ) {
+                $records[$key] = $value->jsonSerialize();
+            } else {
+                $records[$key] = $value;
+            }
+        }
+
+        return $records;
     }
 
     /**
      * Returns the keys (insensitive or not) of the collection.
-     *
-     * @param bool $insensitive Case-insensitive keys (default: true)
      *
      * @return array<int|string, mixed>
      */
@@ -407,8 +388,6 @@ class Collection implements
      * Returns the last value in the collection, or null if empty.
      *
      * @phpstan-return T|null
-     *
-     * @return mixed
      */
     public function last(): mixed
     {
@@ -425,17 +404,13 @@ class Collection implements
      *
      * @phpstan-param  callable(T, array-key): mixed $callback
      * @phpstan-return static<mixed>
-     *
-     * @param callable $callback
-     *
-     * @return static
      */
-    public function map(callable $callback): static
+    public function map(mixed $callback): static
     {
         $result = [];
 
         foreach ($this->data as $key => $value) {
-            $result[$key] = $callback($value, $key);
+            $result[$key] = self::weakInvoke($callback, [$value, $key]);
         }
 
         return $this->cloneEmpty($result);
@@ -446,18 +421,13 @@ class Collection implements
      * callback receives `($accumulator, $value, $key)`.
      *
      * @phpstan-param callable(mixed, T, array-key): mixed $callback
-     *
-     * @param callable $callback
-     * @param mixed    $initial
-     *
-     * @return mixed
      */
-    public function reduce(callable $callback, mixed $initial = null): mixed
+    public function reduce(mixed $callback, mixed $initial = null): mixed
     {
         $accumulator = $initial;
 
         foreach ($this->data as $key => $value) {
-            $accumulator = $callback($accumulator, $value, $key);
+            $accumulator = self::weakInvoke($callback, [$accumulator, $value, $key]);
         }
 
         return $accumulator;
@@ -465,14 +435,12 @@ class Collection implements
 
     /**
      * Delete the element from the collection
-     *
-     * @param string $element Name of the element
      */
     public function remove(string $element): void
     {
-        if ($this->has($element)) {
-            $element = $this->processKey($element);
+        $element = $this->processKey($element);
 
+        if (isset($this->lowerKeys[$element])) {
             $value = $this->lowerKeys[$element];
 
             unset($this->lowerKeys[$element]);
@@ -493,8 +461,6 @@ class Collection implements
 
     /**
      * BC - delegate to __serialize()
-     *
-     * @return string|null
      */
     public function serialize(): string | null
     {
@@ -503,11 +469,8 @@ class Collection implements
 
     /**
      * Set an element in the collection
-     *
-     * @param string $element Name of the element
-     * @param mixed  $value   Value to store for the element
      */
-    public function set(string $element, $value): void
+    public function set(string $element, mixed $value): void
     {
         $this->setData($element, $value);
     }
@@ -519,17 +482,18 @@ class Collection implements
      * (`SORT_ASC` or `SORT_DESC`).
      *
      * @phpstan-return static<T>
-     *
-     * @param callable|null $callback
-     * @param int           $order
-     *
-     * @return static
      */
-    public function sort(callable | null $callback = null, int $order = SORT_ASC): static
+    public function sort(mixed $callback = null, int $order = SORT_ASC): static
     {
         $result = $this->data;
 
         if (null !== $callback) {
+            if (true !== is_callable($callback)) {
+                throw new InvalidArgumentException(
+                    "The sort callback must be callable or null"
+                );
+            }
+
             uasort($result, $callback);
         } elseif (SORT_DESC === $order) {
             arsort($result);
@@ -561,10 +525,6 @@ class Collection implements
      * JSON_UNESCAPED_SLASHES, JSON_THROW_ON_ERROR
      *
      * @see https://www.ietf.org/rfc/rfc4627.txt
-     *
-     * @param int $options `
-     *
-     * @return string
      */
     public function toJson(
         int $options = JSON_HEX_TAG |
@@ -581,14 +541,13 @@ class Collection implements
 
     /**
      * BC - delegate to __unserialize()
-     *
-     * @param string $data
-     *
-     * @return void
      */
     public function unserialize(string $data): void
     {
-        $this->__unserialize(unserialize($data));
+        /** @var array<array-key, T> $result */
+        $result = unserialize($data);
+
+        $this->__unserialize($result);
     }
 
     /**
@@ -606,11 +565,6 @@ class Collection implements
      * `propertyOrMethod` strictly equals `$value`.
      *
      * @phpstan-return static<T>
-     *
-     * @param string $propertyOrMethod
-     * @param mixed  $value
-     *
-     * @return static
      */
     public function where(string $propertyOrMethod, mixed $value): static
     {
@@ -629,9 +583,12 @@ class Collection implements
      * Builds a new collection of the same concrete class, carrying over the
      * configuration (insensitivity, strict-null, type) of the current one.
      *
-     * @param array<int|string, mixed> $data
+     * @phpstan-template TNew
      *
-     * @return static
+     * @phpstan-param  array<array-key, TNew> $data
+     * @phpstan-return static<TNew>
+     *
+     * @param array<int|string, mixed> $data
      */
     protected function cloneEmpty(array $data = []): static
     {
@@ -642,11 +599,6 @@ class Collection implements
      * Extracts a single value from an item. For arrays returns the keyed
      * entry; for objects, prefers a callable method, then a readable
      * property. Returns null when nothing matches.
-     *
-     * @param mixed  $item
-     * @param string $propertyOrMethod
-     *
-     * @return mixed
      */
     protected function extractValue(mixed $item, string $propertyOrMethod): mixed
     {
@@ -690,9 +642,28 @@ class Collection implements
      */
     protected function setData(string $element, mixed $value): void
     {
-        $this->validateType($value);
+        /**
+         * validateType() does nothing when there is no type.
+         */
+        if (null !== $this->type) {
+            $this->validateType($value);
+        }
 
-        $key                   = $this->processKey($element);
+        $key = $this->processKey($element);
+
+        /**
+         * If the key already exists under a different original casing, evict
+         * the stale entry first so the `data` and `lowerKeys` stores stay
+         * consistent (otherwise the old-cased entry is orphaned).
+         */
+        if (isset($this->lowerKeys[$key])) {
+            $original = $this->lowerKeys[$key];
+
+            if ($original !== $element) {
+                unset($this->data[$original]);
+            }
+        }
+
         $this->data[$element]  = $value;
         $this->lowerKeys[$key] = $element;
     }
@@ -702,8 +673,6 @@ class Collection implements
      * is null this is a no-op. Scalar tokens (`int`, `string`, `bool`,
      * `float`, `array`, `object`) map to their `is_*` checks; anything else
      * is treated as a class/interface name and tested with `instanceof`.
-     *
-     * @param mixed $value
      *
      * @throws InvalidValueType
      */
@@ -726,20 +695,5 @@ class Collection implements
         if (!$ok) {
             throw new InvalidValueType($this->type, $value);
         }
-    }
-
-    /**
-     * @param mixed $value
-     */
-    private function checkSerializable(mixed $value): mixed
-    {
-        if (
-            is_object($value) &&
-            true === method_exists($value, 'jsonSerialize')
-        ) {
-            return $value->jsonSerialize();
-        }
-
-        return $value;
     }
 }

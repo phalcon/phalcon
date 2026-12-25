@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -39,17 +39,35 @@ use function usleep;
  */
 abstract class AbstractConsumer implements ConsumerInterface
 {
+    /**
+     * Milliseconds slept between poll attempts.
+     */
     protected int $pollInterval = 200;
+
+    /**
+     * The queue this consumer reads from.
+     */
     protected QueueInterface $queue;
 
+    /**
+     * Acknowledges the message; the transport may then discard it.
+     */
     abstract public function acknowledge(MessageInterface $message): void;
 
+    /**
+     * Returns the queue this consumer reads from.
+     */
     public function getQueue(): QueueInterface
     {
         return $this->queue;
     }
 
-    public function receive(int $timeout = 0): ?MessageInterface
+    /**
+     * Receives a message, blocking up to timeout milliseconds (0 = block
+     * until one is available), by polling `receiveNoWait()` every
+     * `pollInterval` milliseconds. Returns null when none arrives in time.
+     */
+    public function receive(int $timeout = 0): MessageInterface | null
     {
         $sleep     = $this->pollInterval * 1000;
         $startTime = (int) (microtime(true) * 1000);
@@ -67,12 +85,23 @@ abstract class AbstractConsumer implements ConsumerInterface
 
             usleep($sleep);
         }
+
+        return null;
     }
 
-    abstract public function receiveNoWait(): ?MessageInterface;
+    /**
+     * Receives a message without blocking, or null when none is ready.
+     */
+    abstract public function receiveNoWait(): MessageInterface | null;
 
+    /**
+     * Rejects the message. When requeue is true the transport redelivers it.
+     */
     abstract public function reject(MessageInterface $message, bool $requeue = false): void;
 
+    /**
+     * Sets the poll interval (in milliseconds) used by `receive()`.
+     */
     public function setPollInterval(int $pollInterval): void
     {
         $this->pollInterval = $pollInterval;

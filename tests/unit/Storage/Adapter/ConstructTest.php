@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,7 +24,6 @@ use Phalcon\Storage\Adapter\Stream;
 use Phalcon\Storage\Adapter\Weak;
 use Phalcon\Storage\Exception as StorageException;
 use Phalcon\Storage\SerializerFactory;
-use Phalcon\Support\Exception as SupportException;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
 use Phalcon\Tests\Unit\Storage\Fake\FakeLibmemcached;
@@ -47,7 +46,7 @@ final class ConstructTest extends AbstractUnitTestCase
             [
                 Libmemcached::class,
                 [
-                    'client' => [],
+                    'client'  => [],
                     'servers' => [
                         Talon::settings()->getServiceOptions('memcached')
                     ]
@@ -156,6 +155,23 @@ final class ConstructTest extends AbstractUnitTestCase
     }
 
     /**
+     * @issue  https://github.com/phalcon/cphalcon/issues/17762
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     */
+    #[RequiresPhpExtension('redis')]
+    public function testStorageAdapterRedisClusterConstructDefaultHosts(): void
+    {
+        $serializer = new SerializerFactory();
+        $adapter    = new RedisCluster($serializer);
+
+        $options  = $this->getProtectedProperty($adapter, 'options');
+        $expected = ['127.0.0.1:6379'];
+        $actual   = $options['hosts'];
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2020-09-09
      */
@@ -168,5 +184,18 @@ final class ConstructTest extends AbstractUnitTestCase
 
         $serializer = new SerializerFactory();
         (new Stream($serializer));
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    public function testStorageAdapterStreamConstructStorageDirInt(): void
+    {
+        $adapter = new Stream(new SerializerFactory(), ['storageDir' => 123]);
+
+        $this->assertSame([], $adapter->getKeys());
     }
 }

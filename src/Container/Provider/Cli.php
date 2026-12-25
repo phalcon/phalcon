@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -34,20 +34,17 @@ declare(strict_types=1);
 namespace Phalcon\Container\Provider;
 
 use Phalcon\Annotations\Adapter\Memory as AnnotationsMemory;
-use Phalcon\Annotations\Annotations;
 use Phalcon\Auth\Access\AccessLocator;
 use Phalcon\Cli\Dispatcher;
 use Phalcon\Cli\DispatcherInterface;
 use Phalcon\Cli\Router;
 use Phalcon\Cli\RouterInterface;
-use Phalcon\Container\Resolver\Lazy\LazyFactory;
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Contracts\Container\Service\Provider;
 use Phalcon\Contracts\Encryption\Security\Security as SecurityContract;
 use Phalcon\Encryption\Security;
 use Phalcon\Events\Manager as EventsManager;
 use Phalcon\Events\ManagerInterface as EventsManagerInterface;
-use Phalcon\Filter\Filter;
 use Phalcon\Filter\FilterFactory;
 use Phalcon\Filter\FilterInterface;
 use Phalcon\Html\Escaper;
@@ -67,10 +64,6 @@ class Cli implements Provider
 {
     /**
      * Provider for commonly used CLI applications
-     *
-     * @param Collection $services
-     *
-     * @return void
      */
     public function provide(Collection $services): void
     {
@@ -85,7 +78,7 @@ class Cli implements Provider
         $services->bind(EventsManagerInterface::class, EventsManager::class);
         $services->setAlias(EventsManagerInterface::class, 'eventsManager');
 
-        $services->set(FilterInterface::class, static function (Collection $c): Filter {
+        $services->set(FilterInterface::class, static function (Collection $c): FilterInterface {
             return (new FilterFactory())->newInstance();
         });
         $services->setAlias(FilterInterface::class, 'filter');
@@ -107,9 +100,6 @@ class Cli implements Provider
         $services->set(AccessLocator::class, static function (Collection $c): AccessLocator {
             return new AccessLocator($c);
         });
-
-        $services->set(Annotations::class, Annotations::class);
-        $services->setAlias(Annotations::class, 'annotations');
 
         $services->set(AnnotationsMemory::class, AnnotationsMemory::class);
         $services->setAlias(AnnotationsMemory::class, 'annotationsMemory');

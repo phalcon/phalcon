@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -23,6 +23,7 @@ declare(strict_types=1);
 namespace Phalcon\Queue\Adapter\Traits;
 
 use Phalcon\Contracts\Queue\Consumer as ConsumerInterface;
+use Phalcon\Contracts\Queue\QueueTypes;
 
 use function call_user_func;
 use function microtime;
@@ -34,15 +35,20 @@ use function usleep;
  * callback returning false stops consumption. The loop relies only on the
  * consumer's `receiveNoWait()`, so it is transport-agnostic. Concrete adapters
  * keep just the constructor that captures their context and poll interval.
+ *
+ * @phpstan-import-type queue_subscriptions from QueueTypes
  */
 trait SubscriptionConsumerTrait
 {
+    /**
+     * Milliseconds slept between poll passes.
+     */
     protected int $pollInterval = 200;
 
     /**
      * Subscriptions keyed by queue name: [consumer, callback].
      *
-     * @var array
+     * @phpstan-var queue_subscriptions
      */
     protected array $subscriptions = [];
 
@@ -85,8 +91,12 @@ trait SubscriptionConsumerTrait
 
     /**
      * Subscribes a consumer; the callback receives each delivered message.
+     * A value that cannot be called fails in consume(), the same as
+     * cphalcon.
+     *
+     * @phpstan-param callable $callback
      */
-    public function subscribe(ConsumerInterface $consumer, callable $callback): void
+    public function subscribe(ConsumerInterface $consumer, mixed $callback): void
     {
         $this->subscriptions[$this->resolveQueueName($consumer)] = [$consumer, $callback];
     }
@@ -108,7 +118,9 @@ trait SubscriptionConsumerTrait
     }
 
     /**
-     * Resolves a consumer's queue name.
+     * Resolves a consumer's queue name. The `consumer` parameter is typed
+     * `var` so the call is dynamic; this avoids Zephir resolving the
+     * Consumer::getQueue() return type's short name in the wrong namespace.
      */
     private function resolveQueueName(ConsumerInterface $consumer): string
     {

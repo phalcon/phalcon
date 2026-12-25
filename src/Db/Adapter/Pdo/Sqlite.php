@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Adapter\Pdo;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Adapter\Pdo\AbstractPdo as PdoAdapter;
 use Phalcon\Db\Column;
 use Phalcon\Db\ColumnInterface;
+use Phalcon\Db\Dialect\Sqlite as SqliteDialect;
 use Phalcon\Db\Enum;
 use Phalcon\Db\Exception;
 use Phalcon\Db\Exceptions\MissingSqliteDatabase;
@@ -24,6 +26,7 @@ use Phalcon\Db\IndexInterface;
 use Phalcon\Db\RawValue;
 use Phalcon\Db\Reference;
 use Phalcon\Db\ReferenceInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function preg_match;
 use function strcasecmp;
@@ -42,23 +45,22 @@ use function trigger_error;
  *     ]
  * );
  * ```
+ *
+ * @phpstan-import-type db_describe_row from DbTypes
+ * @phpstan-import-type db_dsn_defaults from DbTypes
+ * @phpstan-import-type db_index_columns from DbTypes
+ * @phpstan-import-type db_reference_build from DbTypes
  */
 class Sqlite extends PdoAdapter
 {
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
     protected string $dialectType = "sqlite";
 
-    /**
-     * @var string
-     */
     protected string $type = "sqlite";
 
     /**
      * Constructor for Phalcon\Db\Adapter\Pdo\Sqlite
-     *
-     * @param array $descriptor
      */
     public function __construct(array $descriptor)
     {
@@ -75,9 +77,6 @@ class Sqlite extends PdoAdapter
      * This method is automatically called in Phalcon\Db\Adapter\Pdo
      * constructor. Call it when you need to restore a database connection.
      *
-     * @param array $descriptor
-     *
-     * @return void
      * @throws Exception
      */
     public function connect(array $descriptor = []): void
@@ -106,15 +105,14 @@ class Sqlite extends PdoAdapter
      * );
      * ```
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|ColumnInterface[]
      * @throws Exception
      */
     public function describeColumns(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
         $oldColumn   = null;
         $sizePattern = "#\\((\d+)(?:,\\s*(\d+))*\\)#";
@@ -124,13 +122,31 @@ class Sqlite extends PdoAdapter
          * We're using FETCH_NUM to fetch the columns
          */
         $fields = $this->fetchAll(
-            $this->dialect->describeColumns($tableName, $schemaName),
+            $this->dialect->describeColumns($table, $schema),
             Enum::FETCH_NUM
         );
 
+        /**
+         * $field[5] is the position of the column in the primary key (1, 2,
+         * ...). A position above 1 means a composite primary key. SQLite
+         * does not generate the columns of a composite primary key.
+         */
+        $compositeKey = false;
+
+        foreach ($fields as $field) {
+            if ($field[5] > 1) {
+                $compositeKey = true;
+
+                break;
+            }
+        }
+
         foreach ($fields as $field) {
             /**
-             * By default, the bind types is 2 (string)
+             * By default, the bind types is 2 (string). SQLite hands back
+             * native types, so a row value is any scalar.
+             *
+             * @var array<array-key, scalar|null> $field
              */
             $definition = [
                 "bindType" => Column::BIND_PARAM_STR,
@@ -140,6 +156,7 @@ class Sqlite extends PdoAdapter
              * By checking every column type we convert it to a
              * Phalcon\Db\Column
              */
+            /** @var string $columnType */
             $columnType = $field[2];
 
             /**
@@ -166,19 +183,6 @@ class Sqlite extends PdoAdapter
                     $definition["bindType"]  = Column::BIND_PARAM_STR;
 
                     break;
-                case str_contains($lowerType, "int"):
-                    /**
-                     * Smallint/Integers/Int are int
-                     */
-                    $definition["type"]      = Column::TYPE_INTEGER;
-                    $definition["isNumeric"] = true;
-                    $definition["bindType"]  = Column::BIND_PARAM_INT;
-
-                    if ($field[5]) {
-                        $definition["autoIncrement"] = true;
-                    }
-
-                    break;
                 case str_contains($lowerType, "tinyint(1)"):
                     /**
                      * Tinyint(1) is boolean
@@ -188,9 +192,22 @@ class Sqlite extends PdoAdapter
                     $columnType             = "boolean"; // Change column type to skip size check
 
                     break;
-                /**
-                 * ENUM
-                 */
+                case str_contains($lowerType, "int"):
+                    /**
+                     * Smallint/Integers/Int are int
+                     */
+                    $definition["type"]      = Column::TYPE_INTEGER;
+                    $definition["isNumeric"] = true;
+                    $definition["bindType"]  = Column::BIND_PARAM_INT;
+
+                    if (!$compositeKey && $field[5]) {
+                        $definition["autoIncrement"] = true;
+                    }
+
+                    break;
+                    /**
+                     * ENUM
+                     */
                 case str_contains($lowerType, "enum"):
                     /**
                      * Enum are treated as char
@@ -198,9 +215,9 @@ class Sqlite extends PdoAdapter
                     $definition["type"] = Column::TYPE_CHAR;
 
                     break;
-                /**
-                 * DATE/DATETIME
-                 */
+                    /**
+                     * DATE/DATETIME
+                     */
                 case str_contains($lowerType, "datetime"):
                     /**
                      * Special type for datetime
@@ -208,9 +225,9 @@ class Sqlite extends PdoAdapter
                     $definition["type"] = Column::TYPE_DATETIME;
 
                     break;
-                /**
-                 * ENUM
-                 */
+                    /**
+                     * ENUM
+                     */
                 case str_contains($lowerType, "date"):
                     /**
                      * Date/Datetime are varchars
@@ -218,9 +235,9 @@ class Sqlite extends PdoAdapter
                     $definition["type"] = Column::TYPE_DATE;
 
                     break;
-                /**
-                 * FLOAT/DECIMAL/DOUBLE
-                 */
+                    /**
+                     * FLOAT/DECIMAL/DOUBLE
+                     */
                 case str_contains($lowerType, "decimal"):
                     /**
                      * Decimals are floats
@@ -236,7 +253,7 @@ class Sqlite extends PdoAdapter
                      */
                     $definition["type"]      = Column::TYPE_FLOAT;
                     $definition["isNumeric"] = true;
-                    $definition["bindType"]  = Column::TYPE_DECIMAL;
+                    $definition["bindType"]  = Column::BIND_PARAM_DECIMAL;
 
                     break;
                 case str_contains($lowerType, "real"):
@@ -248,9 +265,9 @@ class Sqlite extends PdoAdapter
                     $definition["bindType"]  = Column::BIND_PARAM_DECIMAL;
 
                     break;
-                /**
-                 * TIMESTAMP
-                 */
+                    /**
+                     * TIMESTAMP
+                     */
                 case str_contains($lowerType, "timestamp"):
                     /**
                      * Timestamp as date
@@ -258,9 +275,9 @@ class Sqlite extends PdoAdapter
                     $definition["type"] = Column::TYPE_TIMESTAMP;
 
                     break;
-                /**
-                 * TEXT/VARCHAR/CHAR
-                 */
+                    /**
+                     * TEXT/VARCHAR/CHAR
+                     */
                 case str_contains($lowerType, "varchar"):
                     /**
                      * Varchar are varchars
@@ -275,11 +292,32 @@ class Sqlite extends PdoAdapter
                     $definition["type"] = Column::TYPE_CHAR;
 
                     break;
-                /**
-                 * TEXT
-                 */
+                    /**
+                     * TEXT
+                     */
                 case str_contains($lowerType, "text"):
                     $definition["type"] = Column::TYPE_TEXT;
+
+                    break;
+                    /**
+                     * TINYBLOB/MEDIUMBLOB/LONGBLOB/BLOB
+                     *
+                     * The `blob` check must be last because the other names contain it.
+                     */
+                case str_contains($lowerType, "tinyblob"):
+                    $definition["type"] = Column::TYPE_TINYBLOB;
+
+                    break;
+                case str_contains($lowerType, "mediumblob"):
+                    $definition["type"] = Column::TYPE_MEDIUMBLOB;
+
+                    break;
+                case str_contains($lowerType, "longblob"):
+                    $definition["type"] = Column::TYPE_LONGBLOB;
+
+                    break;
+                case str_contains($lowerType, "blob"):
+                    $definition["type"] = Column::TYPE_BLOB;
 
                     break;
                 default:
@@ -353,14 +391,17 @@ class Sqlite extends PdoAdapter
                  * Check if the column is default values
                  * When field is empty default value is null
                  */
+                /** @var string $rawDefault */
+                $rawDefault = $field[4] ?? '';
+
                 if (
-                    !empty($field[4]) &&
-                    0 !== strcasecmp($field[4], "null")
+                    '' !== $rawDefault &&
+                    0 !== strcasecmp($rawDefault, "null")
                 ) {
                     $definition["default"] = preg_replace(
                         "/(?:^')|(?:'$)/",
                         "",
-                        $field[4]
+                        $rawDefault
                     );
                 }
             }
@@ -368,6 +409,7 @@ class Sqlite extends PdoAdapter
             /**
              * Every route is stored as a Phalcon\Db\Column
              */
+            /** @var string $columnName */
             $columnName = $field[1];
             $columns[]  = new Column($columnName, $definition);
             $oldColumn  = $columnName;
@@ -385,19 +427,23 @@ class Sqlite extends PdoAdapter
      * );
      * ```
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|IndexInterface[]
      */
     public function describeIndexes(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
+        /** @var array<string, array{columns: db_index_columns, type: string}> $indexes */
         $indexes = [];
 
-        foreach ($this->fetchAll($this->dialect->describeIndexes($tableName, $schemaName)) as $index) {
-            $keyName = $index["name"];
+        /** @var SqliteDialect $dialect */
+        $dialect = $this->dialect;
+
+        foreach ($this->fetchAll($dialect->describeIndexes($table, $schema)) as $index) {
+            /** @var db_describe_row $index */
+            $keyName = (string) $index["name"];
 
             if (!isset($indexes[$keyName])) {
                 $indexes[$keyName] = [];
@@ -406,23 +452,24 @@ class Sqlite extends PdoAdapter
             $columns = $indexes[$keyName]["columns"] ?? [];
 
             $describeIndexes = $this->fetchAll(
-                $this->dialect->describeIndex($keyName),
+                $dialect->describeIndex($keyName),
                 Enum::FETCH_ASSOC
             );
 
             foreach ($describeIndexes as $describeIndex) {
-                $columns[] = $describeIndex["name"];
+                /** @var db_describe_row $describeIndex */
+                $columns[] = (string) $describeIndex["name"];
             }
 
             $indexes[$keyName]["columns"] = $columns;
 
             $indexSql = $this->fetchColumn(
-                $this->dialect->listIndexesSql($tableName, $schemaName, $keyName)
+                $dialect->listIndexesSql($table, $schema, $keyName)
             );
 
             $indexes[$keyName]["type"] = "";
             if ($index["unique"]) {
-                if (preg_match("# UNIQUE #i", $indexSql)) {
+                if (preg_match("# UNIQUE #i", (string) $indexSql)) {
                     $indexes[$keyName]["type"] = "UNIQUE";
                 } else {
                     $indexes[$keyName]["type"] = "PRIMARY";
@@ -432,11 +479,14 @@ class Sqlite extends PdoAdapter
 
         $indexObjects = [];
         foreach ($indexes as $name => $index) {
-            $indexObjects[$name] = new Index(
+            /** @var array{columns: db_index_columns, type: string} $index */
+            /** @var Index $indexObject */
+            $indexObject         = self::weakNew(Index::class, [
                 $name,
                 $index["columns"],
-                $index["type"]
-            );
+                $index["type"],
+            ]);
+            $indexObjects[$name] = $indexObject;
         }
 
         return $indexObjects;
@@ -445,32 +495,70 @@ class Sqlite extends PdoAdapter
     /**
      * Lists table references
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|ReferenceInterface[]
      * @throws Exception
      */
     public function describeReferences(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
-        $references = [];
-        $records    = $this->fetchAll(
-            $this->dialect->describeReferences($tableName, $schemaName),
+        /** @var array<string, db_reference_build> $references */
+        $references  = [];
+        $primaryKeys = [];
+        $records     = $this->fetchAll(
+            $this->dialect->describeReferences($table, $schema),
             Enum::FETCH_NUM
         );
 
-        foreach ($records as $number => $reference) {
-            $constraintName = "foreign_key_" . $number;
+        /**
+         * PRAGMA foreign_key_list gives one row for each column of a key. The
+         * rows of one key have the same id (column 0), in the order of the
+         * key columns (column 1).
+         */
+        foreach ($records as $reference) {
+            /** @var db_describe_row $reference */
+            $constraintName = "foreign_key_" . $reference[0];
 
             $referencedSchema  = $references[$constraintName]["referencedSchema"] ?? null;
             $referencedTable   = $references[$constraintName]["referencedTable"] ?? $reference[2];
             $columns           = $references[$constraintName]["columns"] ?? [];
             $referencedColumns = $references[$constraintName]["referencedColumns"] ?? [];
 
+            $referencedColumn = $reference[4];
+
+            /**
+             * A key with no referenced columns references the primary key of
+             * the referenced table, and its rows have null in column 4. The
+             * primary key columns come in the order of pk (column 5 of
+             * PRAGMA table_xinfo), and match the key columns by position.
+             */
+            if (null === $referencedColumn) {
+                if (!isset($primaryKeys[$referencedTable])) {
+                    $primaryKey = [];
+                    $rows       = $this->fetchAll(
+                        $this->dialect->describeColumns((string) $referencedTable),
+                        Enum::FETCH_NUM
+                    );
+
+                    foreach ($rows as $column) {
+                        /** @var db_describe_row $column */
+                        $position = (int) $column[5];
+
+                        if ($position > 0) {
+                            $primaryKey[$position - 1] = $column[1];
+                        }
+                    }
+
+                    $primaryKeys[$referencedTable] = $primaryKey;
+                }
+
+                $referencedColumn = $primaryKeys[$referencedTable][(int) $reference[1]] ?? null;
+            }
+
             $columns[]           = $reference[3];
-            $referencedColumns[] = $reference[4];
+            $referencedColumns[] = $referencedColumn;
 
             $references[$constraintName] = [
                 "referencedSchema"  => $referencedSchema,
@@ -482,8 +570,9 @@ class Sqlite extends PdoAdapter
 
         $referenceObjects = [];
         foreach ($references as $name => $arrayReference) {
+            /** @var db_reference_build $arrayReference */
             $referenceObjects[$name] = new Reference(
-                $name,
+                (string) $name,
                 [
                     "referencedSchema"  => $arrayReference["referencedSchema"],
                     "referencedTable"   => $arrayReference["referencedTable"],
@@ -514,8 +603,6 @@ class Sqlite extends PdoAdapter
      *     ]
      * );
      *```
-     *
-     * @return RawValue
      */
     public function getDefaultValue(): RawValue
     {
@@ -525,9 +612,7 @@ class Sqlite extends PdoAdapter
     /**
      * SQLite does not support the DEFAULT keyword
      *
-     * @return bool
      * @deprecated Will re removed in the next version
-     *
      */
     public function supportsDefaultValue(): bool
     {
@@ -537,8 +622,6 @@ class Sqlite extends PdoAdapter
     /**
      * Check whether the database system requires an explicit value for identity
      * columns
-     *
-     * @return bool
      */
     public function useExplicitIdValue(): bool
     {
@@ -548,7 +631,7 @@ class Sqlite extends PdoAdapter
     /**
      * Returns PDO adapter DSN defaults as a key-value map.
      *
-     * @return array
+     * @phpstan-return db_dsn_defaults
      */
     protected function getDsnDefaults(): array
     {

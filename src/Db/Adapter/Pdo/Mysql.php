@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,22 +15,27 @@ namespace Phalcon\Db\Adapter\Pdo;
 
 use PDO;
 use PDOException;
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Adapter\Pdo\AbstractPdo as PdoAdapter;
 use Phalcon\Db\Column;
 use Phalcon\Db\ColumnInterface;
+use Phalcon\Db\Dialect\Mysql as MysqlDialect;
 use Phalcon\Db\Enum;
 use Phalcon\Db\Exception;
 use Phalcon\Db\Exceptions\MissingForeignKeyChecks;
 use Phalcon\Db\Index;
 use Phalcon\Db\IndexInterface;
-use Phalcon\Db\Reference;
 use Phalcon\Db\ReferenceInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Throwable;
 
 use function preg_match;
 use function str_contains;
+use function str_ends_with;
+use function str_replace;
 use function str_starts_with;
-use function strtolower;
+use function stripcslashes;
+use function strlen;
 use function substr;
 
 /**
@@ -49,27 +54,24 @@ use function substr;
  *
  * $connection = new Mysql($config);
  *```
+ *
+ * @phpstan-import-type db_column_names from DbTypes
+ * @phpstan-import-type db_describe_row from DbTypes
+ * @phpstan-import-type db_error_info from DbTypes
+ * @phpstan-import-type db_dsn_defaults from DbTypes
+ * @phpstan-import-type db_index_build from DbTypes
  */
 class Mysql extends PdoAdapter
 {
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
     protected string $dialectType = "mysql";
 
-    /**
-     * @var string
-     */
     protected string $type = "mysql";
 
     /**
      * Adds a foreign key to a table
      *
-     * @param string             $tableName
-     * @param string             $schemaName
-     * @param ReferenceInterface $reference
-     *
-     * @return bool
      * @throws Exception
      */
     public function addForeignKey(
@@ -77,7 +79,10 @@ class Mysql extends PdoAdapter
         string $schemaName,
         ReferenceInterface $reference
     ): bool {
-        $foreignKeyCheck = $this->prepare($this->dialect->getForeignKeyChecks());
+        /** @var MysqlDialect $dialect */
+        $dialect = $this->dialect;
+
+        $foreignKeyCheck = $this->prepare($dialect->getForeignKeyChecks());
 
         if (true !== $foreignKeyCheck->execute()) {
             throw new MissingForeignKeyChecks();
@@ -93,45 +98,6 @@ class Mysql extends PdoAdapter
     }
 
     /**
-     * Constructor for Phalcon\Db\Adapter\Pdo
-     *
-     * @param array $descriptor = [
-     *                          'host' => 'localhost',
-     *                          'port' => '3306',
-     *                          'dbname' => 'blog',
-     *                          'username' => 'sigma'
-     *                          'password' => 'secret'
-     *                          'dialectClass' => null,
-     *                          'options' => [],
-     *                          'dsn' => null,
-     *                          'charset' => 'utf8mb4'
-     *                          ]
-     */
-    /**
-     * @param array $descriptor
-     *
-     * @return void
-     */
-    public function connect(array $descriptor = []): void
-    {
-        $descriptor = !empty($descriptor) ? $descriptor : $this->descriptor;
-
-        /**
-         * Returning numbers as numbers and not strings. If the user already
-         * set this option in the descriptor["options"], we do not have to set
-         * anything
-         */
-        if (!isset($descriptor["options"][PDO::ATTR_EMULATE_PREPARES])) {
-            $descriptor["options"][PDO::ATTR_EMULATE_PREPARES] = false;
-        }
-        if (!isset($descriptor["options"][PDO::ATTR_STRINGIFY_FETCHES])) {
-            $descriptor["options"][PDO::ATTR_STRINGIFY_FETCHES] = false;
-        }
-
-        parent::connect($descriptor);
-    }
-
-    /**
      * Returns an array of Phalcon\Db\Column objects describing a table
      *
      * ```php
@@ -140,23 +106,34 @@ class Mysql extends PdoAdapter
      * );
      * ```
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|ColumnInterface[]
      * @throws Exception
      */
     public function describeColumns(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
         $oldColumn   = null;
         $sizePattern = "#\\((\d+)(?:,\\s*(\d+))*\\)#";
 
         $columns = [];
         $fields  = $this->fetchAll(
-            $this->dialect->describeColumns($tableName, $schemaName),
+            $this->dialect->describeColumns($table, $schema),
             Enum::FETCH_NUM
+        );
+
+        /**
+         * MariaDB stores `COLUMN_DEFAULT` as the DDL source rather than the
+         * resolved literal, so its string defaults arrive quoted. MySQL
+         * resolves them, and a MySQL default may legitimately contain quotes,
+         * so the unquoting below must only run for MariaDB. Both engines report
+         * `mysql` as the PDO driver name; only the version tells them apart.
+         */
+        $isMariaDb = str_contains(
+            (string) $this->pdo->getAttribute(PDO::ATTR_SERVER_VERSION),
+            'MariaDB'
         );
 
         /**
@@ -168,6 +145,8 @@ class Mysql extends PdoAdapter
         foreach ($fields as $field) {
             /**
              * By default, the bind types is 2
+             *
+             * @var db_describe_row $field
              */
             $definition = [
                 "bindType" => Column::BIND_PARAM_STR,
@@ -182,6 +161,7 @@ class Mysql extends PdoAdapter
              * case already, so the str_starts_with checks below still match,
              * while preserving the case of ENUM values (e.g. 'A','I','X').
              */
+            /** @var string $columnType */
             $columnType = $field[1];
 
             /**
@@ -206,9 +186,9 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * MEDIUMINT
-                 */
+                    /**
+                     * MEDIUMINT
+                     */
                 case str_starts_with($columnType, "mediumint"):
                     $definition["type"]      = Column::TYPE_MEDIUMINTEGER;
                     $definition["isNumeric"] = true;
@@ -216,9 +196,9 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * SMALLINT
-                 */
+                    /**
+                     * SMALLINT
+                     */
                 case str_starts_with($columnType, "smallint"):
                     $definition["type"]      = Column::TYPE_SMALLINTEGER;
                     $definition["isNumeric"] = true;
@@ -226,9 +206,9 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * TINYINT
-                 */
+                    /**
+                     * TINYINT
+                     */
                 case str_starts_with($columnType, "tinyint"):
                     /**
                      * Smallint/Bigint/Integers/Int are int
@@ -239,9 +219,9 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * INT
-                 */
+                    /**
+                     * INT
+                     */
                 case str_starts_with($columnType, "int"):
                     $definition["type"]      = Column::TYPE_INTEGER;
                     $definition["isNumeric"] = true;
@@ -249,52 +229,52 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * BIT
-                 */
+                    /**
+                     * BIT
+                     */
                 case str_starts_with($columnType, "bit"):
                     $definition["type"]     = Column::TYPE_BIT;
                     $definition["bindType"] = Column::BIND_PARAM_INT;
 
                     break;
 
-                /**
-                 * ENUM
-                 */
+                    /**
+                     * ENUM
+                     */
                 case str_starts_with($columnType, "enum"):
                     $definition["type"] = Column::TYPE_ENUM;
 
                     break;
 
-                /**
-                 * DATE
-                 */
+                    /**
+                     * DATE
+                     */
                 case str_starts_with($columnType, "datetime"):
                     $definition["type"] = Column::TYPE_DATETIME;
 
                     break;
 
-                /**
-                 * DATETIME
-                 */
+                    /**
+                     * DATETIME
+                     */
                 case str_starts_with($columnType, "date"):
                     $definition["type"] = Column::TYPE_DATE;
 
                     break;
 
-                /**
-                 * DECIMAL - This will need to be a string so as not to lose
-                 * the decimals
-                 */
+                    /**
+                     * DECIMAL - This will need to be a string so as not to lose
+                     * the decimals
+                     */
                 case str_starts_with($columnType, "decimal"):
                     $definition["type"]      = Column::TYPE_DECIMAL;
                     $definition["isNumeric"] = true;
 
                     break;
 
-                /**
-                 * DOUBLE
-                 */
+                    /**
+                     * DOUBLE
+                     */
                 case str_starts_with($columnType, "double"):
                     $definition["type"]      = Column::TYPE_DOUBLE;
                     $definition["isNumeric"] = true;
@@ -302,9 +282,9 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * FLOAT
-                 */
+                    /**
+                     * FLOAT
+                     */
                 case str_starts_with($columnType, "float"):
                     $definition["type"]      = Column::TYPE_FLOAT;
                     $definition["isNumeric"] = true;
@@ -312,130 +292,130 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * MEDIUMBLOB
-                 */
+                    /**
+                     * MEDIUMBLOB
+                     */
                 case str_starts_with($columnType, "mediumblob"):
                     $definition["type"] = Column::TYPE_MEDIUMBLOB;
 
                     break;
 
-                /**
-                 * LONGBLOB
-                 */
+                    /**
+                     * LONGBLOB
+                     */
                 case str_starts_with($columnType, "longblob"):
                     $definition["type"] = Column::TYPE_LONGBLOB;
 
                     break;
 
-                /**
-                 * TINYBLOB
-                 */
+                    /**
+                     * TINYBLOB
+                     */
                 case str_starts_with($columnType, "tinyblob"):
                     $definition["type"] = Column::TYPE_TINYBLOB;
 
                     break;
 
-                /**
-                 * BLOB
-                 */
+                    /**
+                     * BLOB
+                     */
                 case str_starts_with($columnType, "blob"):
                     $definition["type"] = Column::TYPE_BLOB;
 
                     break;
 
-                /**
-                 * TIMESTAMP
-                 */
+                    /**
+                     * TIMESTAMP
+                     */
                 case str_starts_with($columnType, "timestamp"):
                     $definition["type"] = Column::TYPE_TIMESTAMP;
 
                     break;
 
-                /**
-                 * TIME
-                 */
+                    /**
+                     * TIME
+                     */
                 case str_starts_with($columnType, "time"):
                     $definition["type"] = Column::TYPE_TIME;
 
                     break;
 
-                /**
-                 * JSON
-                 */
+                    /**
+                     * JSON
+                     */
                 case str_starts_with($columnType, "json"):
                     $definition["type"] = Column::TYPE_JSON;
 
                     break;
 
-                /**
-                 * LONGTEXT
-                 */
+                    /**
+                     * LONGTEXT
+                     */
                 case str_starts_with($columnType, "longtext"):
                     $definition["type"] = Column::TYPE_LONGTEXT;
 
                     break;
 
-                /**
-                 * MEDIUMTEXT
-                 */
+                    /**
+                     * MEDIUMTEXT
+                     */
                 case str_starts_with($columnType, "mediumtext"):
                     $definition["type"] = Column::TYPE_MEDIUMTEXT;
 
                     break;
 
-                /**
-                 * TINYTEXT
-                 */
+                    /**
+                     * TINYTEXT
+                     */
                 case str_starts_with($columnType, "tinytext"):
                     $definition["type"] = Column::TYPE_TINYTEXT;
 
                     break;
 
-                /**
-                 * TEXT
-                 */
+                    /**
+                     * TEXT
+                     */
                 case str_starts_with($columnType, "text"):
                     $definition["type"] = Column::TYPE_TEXT;
 
                     break;
 
-                /**
-                 * VARCHAR
-                 */
+                    /**
+                     * VARCHAR
+                     */
                 case str_starts_with($columnType, "varchar"):
                     $definition["type"] = Column::TYPE_VARCHAR;
 
                     break;
 
-                /**
-                 * CHAR
-                 */
+                    /**
+                     * CHAR
+                     */
                 case str_starts_with($columnType, "char"):
                     $definition["type"] = Column::TYPE_CHAR;
 
                     break;
 
-                /**
-                 * VARBINARY
-                 */
+                    /**
+                     * VARBINARY
+                     */
                 case str_starts_with($columnType, "varbinary"):
                     $definition["type"] = Column::TYPE_VARBINARY;
 
                     break;
 
-                /**
-                 * BINARY
-                 */
+                    /**
+                     * BINARY
+                     */
                 case str_starts_with($columnType, "binary"):
                     $definition["type"] = Column::TYPE_BINARY;
 
                     break;
 
-                /**
-                 * Spatial types - order matters: detect the multi-* and
-                 * geometrycollection variants before the bare names.
-                 */
+                    /**
+                     * Spatial types - order matters: detect the multi-* and
+                     * geometrycollection variants before the bare names.
+                     */
                 case str_starts_with($columnType, "multipoint"):
                     $definition["type"] = Column::TYPE_MULTIPOINT;
 
@@ -476,9 +456,9 @@ class Mysql extends PdoAdapter
 
                     break;
 
-                /**
-                 * Default
-                 */
+                    /**
+                     * Default
+                     */
                 default:
                     $definition["type"] = Column::TYPE_VARCHAR;
 
@@ -568,13 +548,23 @@ class Mysql extends PdoAdapter
                 }
 
                 /**
-                 * Check if the column has default value
+                 * Check if the column has default value.
+                 *
+                 * MariaDB reports a column declared `DEFAULT NULL` as the
+                 * literal string "NULL"; treat that sentinel as "no default"
+                 * so a nullable column is not given the string "NULL" as its
+                 * default, which would later be written back onto the model
+                 * attribute on save.
                  */
-                if (null !== $field[5]) {
+                if (null !== $field[5] && "NULL" !== $field[5]) {
+                    $defaultValue = $isMariaDb
+                        ? $this->unquoteDefault((string) $field[5])
+                        : $field[5];
+
                     if (str_contains((string) $extraValue, "on update")) {
-                        $definition["default"] = $field[5] . " " . $extraValue;
+                        $definition["default"] = $defaultValue . " " . $extraValue;
                     } else {
-                        $definition["default"] = $field[5];
+                        $definition["default"] = $defaultValue;
                     }
                 } elseif (str_contains((string) $extraValue, "on update")) {
                     $definition["default"] = "NULL " . $extraValue;
@@ -595,6 +585,7 @@ class Mysql extends PdoAdapter
             /**
              * Every route is stored as a Phalcon\Db\Column
              */
+            /** @var string $columnName */
             $columnName = $field[0];
             $columns[]  = new Column($columnName, $definition);
             $oldColumn  = $columnName;
@@ -611,18 +602,19 @@ class Mysql extends PdoAdapter
      * );
      * ```
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|IndexInterface[]
      */
     public function describeIndexes(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
+        /** @var array<string, db_index_build> $indexes */
         $indexes = [];
 
-        foreach ($this->fetchAll($this->dialect->describeIndexes($tableName, $schemaName)) as $index) {
+        foreach ($this->fetchAll($this->dialect->describeIndexes($table, $schema)) as $index) {
+            /** @var db_column_names $index */
             $keyName   = $index["Key_name"];
             $indexType = $index["Index_type"];
 
@@ -667,6 +659,7 @@ class Mysql extends PdoAdapter
 
         $indexObjects = [];
         foreach ($indexes as $name => $index) {
+            /** @var db_index_build $index */
             $invisible = false;
             if (isset($index["invisible"])) {
                 $invisible = (bool) $index["invisible"];
@@ -685,15 +678,17 @@ class Mysql extends PdoAdapter
                 $directions = [];
             }
 
-            $indexObjects[$name] = new Index(
+            /** @var Index $indexObject */
+            $indexObject         = self::weakNew(Index::class, [
                 $name,
                 [
                     "columns"    => $index["columns"],
                     "type"       => $index["type"],
                     "invisible"  => $invisible,
                     "directions" => $directions,
-                ]
-            );
+                ],
+            ]);
+            $indexObjects[$name] = $indexObject;
         }
 
         return $indexObjects;
@@ -708,66 +703,27 @@ class Mysql extends PdoAdapter
      * );
      *```
      *
-     * @param string $tableName
-     * @param string $schemaName
+     * @param string $schema
      *
      * @return array|ReferenceInterface[]
      * @throws Exception
      */
     public function describeReferences(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): array {
-        $references = [];
-        $records    = $this->fetchAll(
-            $this->dialect->describeReferences($tableName, $schemaName),
-            Enum::FETCH_NUM
+        return $this->buildReferences(
+            $this->fetchAll(
+                $this->dialect->describeReferences($table, $schema),
+                Enum::FETCH_NUM
+            )
         );
-
-        foreach ($records as $reference) {
-            $constraintName    = $reference[2];
-            $columns           = $references[$constraintName]["columns"] ?? [];
-            $referenceDelete   = $references[$constraintName]["onDelete"] ?? $reference[7];
-            $referenceUpdate   = $references[$constraintName]["onUpdate"] ?? $reference[6];
-            $referencedSchema  = $references[$constraintName]["referencedSchema"] ?? $reference[3];
-            $referencedColumns = $references[$constraintName]["referencedColumns"] ?? [];
-            $referencedTable   = $references[$constraintName]["referencedTable"] ?? $reference[4];
-
-            $columns[]           = $reference[1];
-            $referencedColumns[] = $reference[5];
-
-            $references[$constraintName] = [
-                "referencedSchema"  => $referencedSchema,
-                "referencedTable"   => $referencedTable,
-                "columns"           => $columns,
-                "referencedColumns" => $referencedColumns,
-                "onUpdate"          => $referenceUpdate,
-                "onDelete"          => $referenceDelete,
-            ];
-        }
-
-        $referenceObjects = [];
-        foreach ($references as $name => $arrayReference) {
-            $referenceObjects[$name] = new Reference(
-                $name,
-                [
-                    "referencedSchema"  => $arrayReference["referencedSchema"],
-                    "referencedTable"   => $arrayReference["referencedTable"],
-                    "columns"           => $arrayReference["columns"],
-                    "referencedColumns" => $arrayReference["referencedColumns"],
-                    "onUpdate"          => $arrayReference["onUpdate"],
-                    "onDelete"          => $arrayReference["onDelete"],
-                ]
-            );
-        }
-
-        return $referenceObjects;
     }
 
     /**
      * Returns PDO adapter DSN defaults as a key-value map.
      *
-     * @return string[]
+     * @phpstan-return db_dsn_defaults
      */
     protected function getDsnDefaults(): array
     {
@@ -780,14 +736,11 @@ class Mysql extends PdoAdapter
     /**
      * Recognizes a MySQL "server has gone away" / "Lost connection" failure
      * by the driver error code (2006 / 2013) with a message fallback.
-     *
-     * @param Throwable $exception
-     *
-     * @return bool
      */
     protected function isConnectionError(Throwable $exception): bool
     {
         if ($exception instanceof PDOException) {
+            /** @var db_error_info|null $errorInfo */
             $errorInfo = $exception->errorInfo;
             if (isset($errorInfo[1])) {
                 $driverCode = (int)$errorInfo[1];
@@ -802,5 +755,27 @@ class Mysql extends PdoAdapter
 
         return str_contains($message, "server has gone away")
             || str_contains($message, "Lost connection");
+    }
+
+    /**
+     * Resolves a MariaDB `COLUMN_DEFAULT` literal to the value it represents.
+     *
+     * MariaDB quotes literal defaults to tell them apart from the expression
+     * defaults it has supported since 10.2. Expression defaults arrive
+     * unquoted, so an unmatched pair leaves the value untouched.
+     */
+    private function unquoteDefault(string $value): string
+    {
+        if (
+            strlen($value) < 2 ||
+            !str_starts_with($value, "'") ||
+            !str_ends_with($value, "'")
+        ) {
+            return $value;
+        }
+
+        return stripcslashes(
+            str_replace("''", "'", substr($value, 1, -1))
+        );
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,58 +13,48 @@ declare(strict_types=1);
 
 namespace Phalcon\Di;
 
+use Phalcon\Contracts\Di\DiTypes;
+
 /**
  * Represents a service in the services container
+ *
+ * @phpstan-import-type di_parameters from DiTypes
+ * @phpstan-import-type di_service_argument from DiTypes
  */
 interface ServiceInterface
 {
     /**
      * Returns the service definition
-     *
-     * @return mixed
      */
     public function getDefinition(): mixed;
 
     /**
      * Returns a parameter in a specific position
-     *
-     * @param int $position
-     *
-     * @return mixed
      */
     public function getParameter(int $position): mixed;
 
     /**
      * Returns true if the service was resolved
-     *
-     * @return bool
      */
     public function isResolved(): bool;
 
     /**
      * Check whether the service is shared or not
-     *
-     * @return bool
      */
     public function isShared(): bool;
 
     /**
      * Resolves the service
      *
-     * @param array|null       $parameters
-     * @param DiInterface|null $container
-     *
-     * @return mixed
+     * @phpstan-param di_parameters|null $parameters
      */
     public function resolve(
-        array | null $parameters = null,
+        mixed $parameters = null,
         DiInterface | null $container = null
     ): mixed;
 
     /**
      * Set the service definition
-     *
-     * @param mixed $definition
      *
      * @return mixed
      */
@@ -73,17 +63,12 @@ interface ServiceInterface
     /**
      * Changes a parameter in the definition without resolve the service
      *
-     * @param int   $position
-     * @param array $parameter
-     *
-     * @return ServiceInterface
+     * @phpstan-param di_service_argument $parameter
      */
     public function setParameter(int $position, array $parameter): ServiceInterface;
 
     /**
      * Sets if the service is shared or not
-     *
-     * @param bool $shared
      *
      * @return mixed
      */

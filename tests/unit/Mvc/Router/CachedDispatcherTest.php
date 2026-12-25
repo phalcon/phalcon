@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -114,7 +114,7 @@ final class CachedDispatcherTest extends AbstractUnitTestCase
     {
         $router = $this->getRouter(false);
         $router->add('/admin', ['controller' => 'admin'])
-            ->beforeMatch(static fn(): bool => false);
+            ->beforeMatch(static fn (): bool => false);
 
         $this->expectException(Exception::class);
         $this->expectExceptionMessageMatches('/Closure beforeMatch/i');
@@ -130,7 +130,7 @@ final class CachedDispatcherTest extends AbstractUnitTestCase
     {
         $router = $this->getRouter(false);
         $router->add('/users/{id}', ['controller' => 'users'])
-            ->convert('id', static fn(string $v): int => (int) $v);
+            ->convert('id', static fn (string $v): int => (int) $v);
 
         $this->expectException(Exception::class);
         $this->expectExceptionMessageMatches('/Closure converter/i');

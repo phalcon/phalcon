@@ -5,20 +5,22 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by Nyholm/psr7 and Laminas
  *
  * @link    https://github.com/Nyholm/psr7
  * @license https://github.com/Nyholm/psr7/blob/master/LICENSE
- * @link    https://github.com/laminas/laminas-diactoros
+ * @link    https://github.com/zendframework/zend-diactoros
  * @license https://github.com/zendframework/zend-diactoros/blob/master/LICENSE.md
  */
 
+declare(strict_types=1);
+
 namespace Phalcon\Http\Traits;
 
-use Phalcon\Http\Message\Interfaces\ResponseStatusCodeInterface as RSCI;
+use Phalcon\Http\Message\ResponseStatusCodeInterface as RSCI;
 
 /**
  * Status Phrases trait

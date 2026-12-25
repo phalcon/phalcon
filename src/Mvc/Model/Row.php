@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,13 +24,15 @@ use stdClass;
 /**
  * This component allows Phalcon\Mvc\Model to return rows without an associated entity.
  * This objects implements the ArrayAccess interface to allow access the object as object->x or array[x].
+ *
+ * @phpstan-implements ArrayAccess<array-key, mixed>
  */
 class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAccess, JsonSerializable
 {
     /**
      * Serializes the object for json_encode
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function jsonSerialize(): array
     {
@@ -38,28 +40,27 @@ class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAcc
     }
 
     /**
-     * Checks whether offset exists in the row
+     * Checks whether offset exists in the row. Returns true when the property
+     * is present on the row, regardless of whether its value is null - column
+     * presence is the contract, not value truthiness.
      *
-     * @param mixed $offset
-     *
-     * @return bool
+     * @phpstan-param array-key $index
      */
-    public function offsetExists(mixed $offset): bool
+    public function offsetExists(mixed $index): bool
     {
-        return property_exists($this, (string) $offset);
+        return property_exists($this, (string) $index);
     }
 
     /**
      * Gets a record in a specific position of the row
      *
-     * @param mixed $offset
-     *
-     * @return mixed
      * @throws Exception
+     *
+     * @phpstan-param array-key $index
      */
-    public function offsetGet(mixed $offset): mixed
+    public function offsetGet(mixed $index): mixed
     {
-        $key = (string) $offset;
+        $key = (string) $index;
 
         if (!property_exists($this, $key)) {
             throw new IndexNotInRow();
@@ -72,10 +73,6 @@ class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAcc
      * Rows cannot be changed. It has only been implemented to meet the
      * definition of the ArrayAccess interface
      *
-     * @param mixed $offset
-     * @param mixed $value
-     *
-     * @return void
      * @throws Exception
      */
     public function offsetSet(mixed $offset, mixed $value): void
@@ -87,9 +84,6 @@ class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAcc
      * Rows cannot be changed. It has only been implemented to meet the
      * definition of the ArrayAccess interface
      *
-     * @param mixed $offset
-     *
-     * @return void
      * @throws Exception
      */
     public function offsetUnset(mixed $offset): void
@@ -104,23 +98,17 @@ class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAcc
      * echo $invoice->readAttribute("inv_title");
      *```
      *
-     * @param string $attribute
-     *
      * @return mixed
      */
-    public function readAttribute(string $attribute): mixed
+    public function readAttribute(string $attribute)
     {
         return $this->$attribute ?? null;
     }
 
     /**
      * Set the current object's state
-     *
-     * @param int $dirtyState
-     *
-     * @return ModelInterface|bool
      */
-    public function setDirtyState(int $dirtyState): ModelInterface | bool
+    public function setDirtyState(int $dirtyState): bool | ModelInterface
     {
         return false;
     }
@@ -128,7 +116,7 @@ class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAcc
     /**
      * Returns the instance as an array representation
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function toArray(): array
     {
@@ -141,11 +129,6 @@ class Row extends stdClass implements EntityInterface, ResultInterface, ArrayAcc
      *```php
      * $invoice->writeAttribute("inv_title", "Test Invoice");
      *```
-     *
-     * @param string $attribute
-     * @param mixed  $value
-     *
-     * @return void
      */
     public function writeAttribute(string $attribute, mixed $value): void
     {

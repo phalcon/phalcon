@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,8 +26,6 @@ interface EvolvableLinkProviderInterface extends LinkProviderInterface
      * to a link object already in the collection.
      *
      * @param LinkInterface $link A link object that should be included in this collection.
-     *
-     * @return EvolvableLinkProviderInterface
      */
     public function withLink(LinkInterface $link): EvolvableLinkProviderInterface;
 
@@ -39,8 +37,6 @@ interface EvolvableLinkProviderInterface extends LinkProviderInterface
      * object already in the collection.
      *
      * @param LinkInterface $link The link to remove.
-     *
-     * @return EvolvableLinkProviderInterface
      */
     public function withoutLink(LinkInterface $link): EvolvableLinkProviderInterface;
 }

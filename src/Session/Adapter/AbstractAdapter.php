@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,28 +16,23 @@ namespace Phalcon\Session\Adapter;
 use Phalcon\Storage\Adapter\AdapterInterface;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
 use SessionHandlerInterface;
+use SessionIdInterface;
 use SessionUpdateTimestampHandlerInterface;
 
-/**
- * Class AbstractAdapter
- *
- * @package Phalcon\Session\Adapter
- *
- * @property AdapterInterface $adapter
- */
-abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+use function bin2hex;
+use function random_bytes;
+
+abstract class AbstractAdapter implements
+    SessionHandlerInterface,
+    SessionIdInterface,
+    SessionUpdateTimestampHandlerInterface
 {
     use GetTrait;
 
-    /**
-     * @var AdapterInterface
-     */
     protected AdapterInterface $adapter;
 
     /**
      * Close
-     *
-     * @return bool
      */
     public function close(): bool
     {
@@ -45,11 +40,15 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
     }
 
     /**
+     * Create a new session id
+     */
+    public function create_sid(): string // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    /**
      * Destroy
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     public function destroy(string $id): bool
     {
@@ -62,10 +61,6 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
 
     /**
      * Garbage Collector
-     *
-     * @param int $max_lifetime
-     *
-     * @return false|int
      */
     public function gc(int $max_lifetime): false | int
     {
@@ -74,11 +69,6 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
 
     /**
      * Open
-     *
-     * @param string $path
-     * @param string $name
-     *
-     * @return bool
      */
     public function open(string $path, string $name): bool
     {
@@ -87,13 +77,10 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
 
     /**
      * Read
-     *
-     * @param string $id
-     *
-     * @return string
      */
     public function read(string $id): string
     {
+        /** @var string|null $data */
         $data = $this->adapter->get($id);
 
         return null === $data ? '' : $data;
@@ -101,11 +88,6 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
 
     /**
      * Refresh the session lifetime without changing the session data
-     *
-     * @param string $id
-     * @param string $data
-     *
-     * @return bool
      */
     public function updateTimestamp(string $id, string $data): bool
     {
@@ -114,10 +96,6 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
 
     /**
      * Validate the session id (used when strict mode is enabled)
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     public function validateId(string $id): bool
     {
@@ -126,12 +104,6 @@ abstract class AbstractAdapter implements SessionHandlerInterface, SessionUpdate
 
     /**
      * Write
-     *
-     *
-     * @param string $id
-     * @param string $data
-     *
-     * @return bool
      */
     public function write(string $id, string $data): bool
     {

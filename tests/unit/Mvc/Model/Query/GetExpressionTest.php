@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,8 +20,11 @@ use ReflectionClass;
 final class GetExpressionTest extends AbstractUnitTestCase
 {
     private int $PHQL_T_AND         = 266;
+
     private int $PHQL_T_BETWEEN     = 331;
+
     private int $PHQL_T_BETWEEN_NOT = 332;
+
     private int $PHQL_T_OR          = 267;
 
     /**

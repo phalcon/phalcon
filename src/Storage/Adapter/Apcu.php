@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,8 +14,8 @@ declare(strict_types=1);
 namespace Phalcon\Storage\Adapter;
 
 use APCUIterator;
-use DateInterval;
 use Exception;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Storage\SerializerFactory;
 use Phalcon\Traits\Php\ApcuTrait;
 
@@ -30,22 +30,21 @@ use function is_int;
  * - getKeys(): APCUIterator regex scan over the shared APCu store.
  * - Serializers: Phalcon-side only; no backend-native serializer.
  *
- * @property array $options
+ * @phpstan-import-type storage_adapter_options from StorageTypes
+ * @phpstan-import-type storage_keys from StorageTypes
+ *
+ * @phpstan-property storage_adapter_options $options
  */
 class Apcu extends AbstractAdapter
 {
     use ApcuTrait;
 
-    /**
-     * @var string
-     */
     protected string $prefix = 'ph-apcu-';
 
     /**
      * Apcu constructor.
      *
-     * @param SerializerFactory $factory
-     * @param array             $options
+     * @phpstan-param storage_adapter_options $options
      *
      * @throws Exception
      */
@@ -78,9 +77,7 @@ class Apcu extends AbstractAdapter
     /**
      * Stores data in the adapter
      *
-     * @param string $prefix
-     *
-     * @return array
+     * @phpstan-return storage_keys
      */
     public function getKeys(string $prefix = ''): array
     {
@@ -92,6 +89,7 @@ class Apcu extends AbstractAdapter
             return $results;
         }
 
+        /** @var array{key: string} $item */
         foreach ($apc as $item) {
             $results[] = $item['key'];
         }
@@ -102,11 +100,6 @@ class Apcu extends AbstractAdapter
     /**
      * Stores data in the adapter forever. The key needs to manually deleted
      * from the adapter.
-     *
-     * @param string $key
-     * @param mixed  $data
-     *
-     * @return bool
      */
     public function setForever(string $key, mixed $data): bool
     {
@@ -120,23 +113,16 @@ class Apcu extends AbstractAdapter
 
     /**
      * Decrements a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     protected function doDecrement(string $key, int $value = 1): false | int
     {
-        return $this->phpApcuDec($this->getPrefixedKey($key), $value);
+        $result = $this->phpApcuDec($this->getPrefixedKey($key), $value);
+
+        return is_int($result) ? $result : false;
     }
 
     /**
-     * Reads data from the adapter
-     *
-     * @param string $key
-     *
-     * @return bool
+     * Deletes data from the adapter
      */
     protected function doDelete(string $key): bool
     {
@@ -146,24 +132,17 @@ class Apcu extends AbstractAdapter
     /**
      * Deletes multiple keys from APCu in a single call
      *
-     * @param array $keys
-     *
-     * @return bool
+     * @phpstan-param storage_keys $keys
      */
     protected function doDeleteMultiple(array $keys): bool
     {
-        $prefixedKeys = array_map(fn($key) => $this->getPrefixedKey($key), $keys);
+        $prefixedKeys = array_map(fn ($key) => $this->getPrefixedKey($key), $keys);
         $result       = $this->phpApcuDelete($prefixedKeys);
 
         // apcu_delete with array returns array of keys that could NOT be deleted
-        return is_array($result) && count($result) === 0;
+        return is_array($result) && empty($result);
     }
 
-    /**
-     * @param string $key
-     *
-     * @return mixed
-     */
     protected function doGetData(string $key): mixed
     {
         return $this->phpApcuFetch($this->getPrefixedKey($key));
@@ -171,10 +150,6 @@ class Apcu extends AbstractAdapter
 
     /**
      * Checks if an element exists in the cache
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     protected function doHas(string $key): bool
     {
@@ -185,15 +160,12 @@ class Apcu extends AbstractAdapter
 
     /**
      * Increments a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     protected function doIncrement(string $key, int $value = 1): false | int
     {
-        return $this->phpApcuInc($this->getPrefixedKey($key), $value);
+        $result = $this->phpApcuInc($this->getPrefixedKey($key), $value);
+
+        return is_int($result) ? $result : false;
     }
 
     /**
@@ -203,11 +175,6 @@ class Apcu extends AbstractAdapter
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
      *
-     * @param string                $key
-     * @param mixed                 $value
-     * @param DateInterval|int|null $ttl
-     *
-     * @return bool
      * @throws Exception
      */
     protected function doSet(string $key, mixed $value, mixed $ttl = null): bool

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,8 +25,27 @@ final class WkbParserTest extends AbstractUnitTestCase
 {
     // little-endian IEEE-754 doubles
     private const D0 = "0000000000000000"; // 0.0
+
     private const D1 = "000000000000F03F"; // 1.0
+
     private const D2 = "0000000000000040"; // 2.0
+
+    /**
+     * A GeometryCollection nested past the depth cap must fail loudly instead
+     * of exhausting the native C stack and crashing the worker (CWE-674).
+     */
+    public function testDeeplyNestedCollectionThrows(): void
+    {
+        // 40 nested GeometryCollections (byteorder + type 7 + count 1), then a
+        // terminal POINT - deeper than the supported nesting cap.
+        $point  = "01" . "01000000" . self::D1 . self::D2;
+        $nested = str_repeat("01" . "07000000" . "01000000", 40) . $point;
+        $raw    = hex2bin("00000000" . $nested);
+
+        $this->expectException(InvalidWkb::class);
+
+        (new WkbParser())->parse($raw);
+    }
 
     public function testInvalidThrows(): void
     {

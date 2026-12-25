@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,12 +14,14 @@ declare(strict_types=1);
 namespace Phalcon\Filter\Validation\Validator;
 
 use Closure;
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidator;
 use Phalcon\Filter\Validation\Exceptions\InvalidCallbackReturn;
 use Phalcon\Filter\Validation\ValidatorInterface;
+use ReflectionFunction;
 
-use function call_user_func;
+use function call_user_func_array;
 use function is_bool;
 use function is_callable;
 
@@ -66,18 +68,17 @@ use function is_callable;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class Callback extends AbstractValidator
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field must match the callback function";
+    protected $template = "Field :field must match the callback function";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -86,13 +87,8 @@ class Callback extends AbstractValidator
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
         $callback = $this->getOption("callback");
 
@@ -105,19 +101,31 @@ class Callback extends AbstractValidator
 
             /**
              * Snapshot the message state so a setTemplate()/setTemplates()
-             * call inside the bound closure cannot leak into later
-             * validations that reuse this validator instance. Restored below
-             * once the failure message (if any) has been built.
+             * call inside the callback cannot leak into later validations
+             * that reuse this validator instance. Restored below once the
+             * failure message (if any) has been built.
              */
             $savedTemplate  = $this->template;
             $savedChanged   = $this->templateChanged;
             $savedTemplates = $this->templates;
 
+            /**
+             * Send this validator to the closure as a second argument, but
+             * only if the closure accepts it. The `$this` of the closure does
+             * not change. Thus a closure that you write in a class keeps the
+             * object that made it.
+             */
+            $arguments = [$data];
+
             if ($callback instanceof Closure) {
-                $callback = Closure::bind($callback, $this);
+                $reflection = new ReflectionFunction($callback);
+
+                if ($reflection->getNumberOfParameters() > 1) {
+                    $arguments[] = $this;
+                }
             }
 
-            $returnedValue = call_user_func($callback, $data);
+            $returnedValue = call_user_func_array($callback, $arguments);
 
             if (is_bool($returnedValue) && !$returnedValue) {
                 $validation->appendMessage(

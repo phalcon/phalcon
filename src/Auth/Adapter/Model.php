@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -19,18 +19,22 @@ namespace Phalcon\Auth\Adapter;
 use Phalcon\Auth\Adapter\Config\ModelAdapterConfig;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Exceptions\DoesNotImplement;
+use Phalcon\Auth\Exceptions\InvalidCredentialKey;
 use Phalcon\Auth\Internal\Options;
 use Phalcon\Contracts\Auth\Adapter\RememberAdapter;
 use Phalcon\Contracts\Auth\AuthRemember;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Auth\RememberToken;
 use Phalcon\Contracts\Encryption\Security\Security;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Mvc\ModelInterface;
 
 /**
  * Phalcon Model-backed adapter.
  *
- * @phpstan-import-type AuthCredentials from \Phalcon\Contracts\Auth\Adapter\Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
+ * @phpstan-import-type mvc_model_find_parameters from MvcTypes
  *
  * @extends AbstractAdapter<ModelAdapterConfig>
  */
@@ -72,7 +76,7 @@ class Model extends AbstractAdapter implements RememberAdapter
     /**
      * Find a user matching the given credentials (excluding 'password' key).
      *
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      */
     public function retrieveByCredentials(array $credentials): ?AuthUser
     {
@@ -82,6 +86,15 @@ class Model extends AbstractAdapter implements RememberAdapter
         foreach ($credentials as $key => $value) {
             if ($key === 'password') {
                 continue;
+            }
+
+            /**
+             * The key becomes a PHQL column and a placeholder name, so it
+             * must be a plain identifier. The "D" modifier stops "$" from
+             * matching before a newline at the end.
+             */
+            if (!preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', (string) $key)) {
+                throw new InvalidCredentialKey((string) $key);
             }
 
             $conditions[] = '[' . $key . '] = :' . $key . ':';
@@ -106,7 +119,10 @@ class Model extends AbstractAdapter implements RememberAdapter
         return $found;
     }
 
-    public function retrieveById(int | string $id): ?AuthUser
+    /**
+     * @param int|string $id
+     */
+    public function retrieveById(mixed $id): ?AuthUser
     {
         return $this->findFirstAsAuthUser(
             [
@@ -118,9 +134,11 @@ class Model extends AbstractAdapter implements RememberAdapter
 
     /**
      * Retrieve a user by the remember-me cookie payload.
+     *
+     * @param int|string $id
      */
     public function retrieveByToken(
-        int | string $id,
+        mixed $id,
         string $token,
         ?string $userAgent = null
     ): ?AuthUser {
@@ -134,7 +152,7 @@ class Model extends AbstractAdapter implements RememberAdapter
             return null;
         }
 
-        /** @var AuthUser&AuthRemember $user */
+        /** @var AuthRemember&AuthUser $user */
         $tokenRow = $user->getRememberToken($token);
 
         if ($tokenRow === null) {
@@ -153,7 +171,7 @@ class Model extends AbstractAdapter implements RememberAdapter
      * an ?AuthUser: a missing record yields null, a record that is not an
      * AuthUser throws.
      *
-     * @param array{conditions: string, bind: array<string, mixed>} $parameters
+     * @phpstan-param mvc_model_find_parameters $parameters
      *
      * @throws DoesNotImplement
      */

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -34,10 +34,6 @@ use function unpack;
  * Each concrete context (`HtmlEscaper`, `AttributeEscaper`, `CssEscaper`,
  * `JsEscaper`, `UrlEscaper`) extends this so that callers can configure
  * one context without affecting the others.
- *
- * @property bool   $doubleEncode
- * @property string $encoding
- * @property int    $flags
  */
 abstract class AbstractEscaper
 {
@@ -50,8 +46,6 @@ abstract class AbstractEscaper
      * @param string $escapeChar  Escape prefix (e.g. '\' for CSS, '\x' for JS)
      * @param string $escapeExtra Character appended after hex (e.g. ' ' for CSS)
      * @param bool   $whitelist   Whether to allow a JS-specific whitelist through
-     *
-     * @return string
      */
     protected function escapeMulti(
         string $input,
@@ -84,6 +78,7 @@ abstract class AbstractEscaper
         $result = '';
 
         for ($i = $offset; $i < $len; $i += 4) {
+            /** @phpstan-var array<int, int<0, max>> $unpacked */
             $unpacked = unpack($format, substr($input, $i, 4));
             $value    = $unpacked[1];
 

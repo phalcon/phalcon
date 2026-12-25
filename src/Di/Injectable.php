@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,7 +17,7 @@ use Phalcon\Annotations\Adapter\AdapterInterface as AnnotationsAdapterInterface;
 use Phalcon\Annotations\Adapter\Memory as AnnotationsMemory;
 use Phalcon\Assets\Manager as AssetsManager;
 use Phalcon\Db\Adapter\AdapterInterface as DbAdapterInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
+use Phalcon\Di\Exceptions\ContainerRequired;
 use Phalcon\Encryption\Crypt;
 use Phalcon\Encryption\Crypt\CryptInterface;
 use Phalcon\Encryption\Security;
@@ -52,7 +52,7 @@ use stdClass;
  * This class allows to access services in the services container by just only
  * accessing a public property with the same name of a registered service
  *
- * @property AnnotationsMemory|AnnotationsAdapterInterface $annotations
+ * @property AnnotationsAdapterInterface|AnnotationsMemory $annotations
  * @property AssetsManager                                 $assets
  * @property DiInterface|null                              $container
  * @property DbAdapterInterface                            $db
@@ -81,12 +81,15 @@ use stdClass;
  */
 abstract class Injectable extends stdClass implements InjectionAwareInterface
 {
-    use InjectionAwareTrait;
+    /**
+     * Dependency Injector
+     *
+     * @var DiInterface|null
+     */
+    protected $container = null;
 
     /**
      * Magic method __get
-     *
-     * @param string $propertyName
      *
      * @return mixed
      */
@@ -104,13 +107,16 @@ abstract class Injectable extends stdClass implements InjectionAwareInterface
          * Accessing the persistent property will create a session bag on any class
          */
         if ('persistent' === $propertyName) {
-            $this->persistent = $container->get(
+            /** @var BagInterface $persistent */
+            $persistent = $container->get(
                 'sessionBag',
                 [
                     get_class($this),
                     $container,
                 ]
             );
+
+            $this->persistent = $persistent;
 
             return $this->persistent;
         }
@@ -151,12 +157,31 @@ abstract class Injectable extends stdClass implements InjectionAwareInterface
     /**
      * Returns the internal dependency injector
      */
-    public function getDI(): DiInterface | null
+    public function getDI(): DiInterface
     {
-        if (null === $this->container) {
-            $this->container = Di::getDefault();
+        $container = $this->container;
+
+        if (null === $container) {
+            $container = Di::getDefault();
+
+            if (!is_object($container)) {
+                throw new ContainerRequired();
+            }
+
+            /**
+             * Set container for future reuse on next `getDI()` calls.
+             */
+            $this->setDI($container);
         }
 
-        return $this->container;
+        return $container;
+    }
+
+    /**
+     * Sets the dependency injector
+     */
+    public function setDI(DiInterface $container): void
+    {
+        $this->container = $container;
     }
 }

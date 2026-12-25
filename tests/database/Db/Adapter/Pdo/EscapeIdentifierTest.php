@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -44,7 +44,7 @@ final class EscapeIdentifierTest extends AbstractDatabaseTestCase
             'mysql'  => '`foo`',
             'pgsql'  => '"foo"',
             'sqlite' => '"foo"',
-        ][self::getDatabaseDriver()];
+        ][self::getDatabaseDialect()];
 
         $this->assertSame($expected, $db->escapeIdentifier('foo'));
     }

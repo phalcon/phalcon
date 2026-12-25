@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -43,7 +43,7 @@ class AuthDispatcherListener extends AbstractAuthDispatcherListener
                 'module'  => $dispatcher->getModuleName(),
                 'params'  => $dispatcher->getParams(),
             ],
-            fn (array $target) => $dispatcher->forward($target),
+            fn ($target) => $dispatcher->forward($target),
         );
     }
 

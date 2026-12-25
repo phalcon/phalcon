@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -30,15 +30,18 @@ final class FakeRequest implements RequestInterface
      * @var array<string, string>
      */
     private array $headers = [];
+
     /**
      * @var array<string, mixed>
      */
     private array $query = [];
 
+    private bool $secure = false;
+
     private string $userAgent = '';
 
     // -------------------------------------------------------------------------
-    // RequestInterface - methods with real behaviour
+    // RequestInterface - methods with real behavior
     // -------------------------------------------------------------------------
 
     public function get(
@@ -84,7 +87,7 @@ final class FakeRequest implements RequestInterface
         throw new \LogicException('not implemented in test fake');
     }
 
-    public function getClientAddress(bool $trustForwardedHeader = false): string|bool
+    public function getClientAddress(bool $trustForwardedHeader = false): bool | string
     {
         throw new \LogicException('not implemented in test fake');
     }
@@ -124,7 +127,7 @@ final class FakeRequest implements RequestInterface
         throw new \LogicException('not implemented in test fake');
     }
 
-    public function getJsonRawBody(bool $associative = false): \stdClass|array|bool
+    public function getJsonRawBody(bool $associative = false): array | bool | \stdClass
     {
         throw new \LogicException('not implemented in test fake');
     }
@@ -304,7 +307,7 @@ final class FakeRequest implements RequestInterface
 
     public function isSecure(): bool
     {
-        throw new \LogicException('not implemented in test fake');
+        return $this->secure;
     }
 
     public function isSoap(): bool
@@ -339,6 +342,11 @@ final class FakeRequest implements RequestInterface
     public function setQueryFake(string $key, mixed $value): void
     {
         $this->query[$key] = $value;
+    }
+
+    public function setSecureFake(bool $value): void
+    {
+        $this->secure = $value;
     }
 
     public function setUserAgentFake(string $value): void

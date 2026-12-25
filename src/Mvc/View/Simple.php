@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,11 +14,14 @@ declare(strict_types=1);
 namespace Phalcon\Mvc\View;
 
 use Closure;
+use Phalcon\Contracts\View\Renderer;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\Injectable;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
+use Phalcon\Events\ManagerInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Mvc\View\Engine\AbstractEngine;
 use Phalcon\Mvc\View\Engine\EngineInterface;
 use Phalcon\Mvc\View\Engine\Php as PhpEngine;
 use Phalcon\Mvc\View\Exceptions\InvalidEngineRegistration;
@@ -26,11 +29,12 @@ use Phalcon\Mvc\View\Exceptions\SimpleViewNotFound;
 use Phalcon\Mvc\View\Exceptions\SimpleViewServicesUnavailable;
 use Phalcon\Mvc\View\Traits\ViewParamsTrait;
 use Phalcon\Mvc\ViewBaseInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Phalcon\Traits\Php\FileTrait;
 use Phalcon\Traits\Support\Helper\Str\DirSeparatorTrait;
 
 use function array_merge;
 use function call_user_func;
-use function file_exists;
 use function is_array;
 use function is_object;
 use function is_string;
@@ -62,31 +66,29 @@ use function ob_start;
  * );
  *```
  */
-class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterface
+class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterface, Renderer
 {
     use DirSeparatorTrait;
     use EventsAwareTrait;
+    use FileTrait;
     use ViewParamsTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var string
-     */
     protected string $activeRenderPath;
 
     /**
      * @var EngineInterface[]|false
+     *
+     * @phpstan-var array<string, EngineInterface>|false
      */
     protected array | false $engines = false; // TODO: Change to default null or empty array
 
-    /**
-     * @var string
-     */
     protected string $viewsDir;
 
     /**
      * Phalcon\Mvc\View\Simple constructor
      *
-     * @param array $options
+     * @phpstan-param array<string, mixed> $options
      */
     public function __construct(
         protected array $options = []
@@ -100,13 +102,11 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      * echo $this->view->products;
      *```
      *
-     * @param string $propertyName
-     *
      * @return mixed
      */
-    public function __get(string $propertyName): mixed
+    public function __get(string $key)
     {
-        return $this->viewParams[$propertyName] ?? null;
+        return $this->viewParams[$key] ?? null;
     }
 
     /**
@@ -115,11 +115,6 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      *```php
      * $this->view->products = $products;
      *```
-     *
-     * @param string $key
-     * @param mixed  $value
-     *
-     * @return void
      */
     public function __set(string $key, mixed $value): void
     {
@@ -128,8 +123,6 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
 
     /**
      * Returns the path of the view that is currently rendered
-     *
-     * @return string
      */
     public function getActiveRenderPath(): string
     {
@@ -138,8 +131,6 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
 
     /**
      * Gets views directory
-     *
-     * @return string
      */
     public function getViewsDir(): string
     {
@@ -164,10 +155,6 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      * );
      * ```
      *
-     * @param string     $partialPath
-     * @param mixed|null $params
-     *
-     * @return void
      * @throws EventsException
      * @throws Exception
      */
@@ -189,8 +176,14 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
              * Merge or assign the new params as parameters
              */
             $mergedParams = array_merge($viewParams, $params);
+
+            /**
+             * Start a new scope for the partial
+             */
+            $scopes = $this->newScope(false === $this->engines ? [] : $this->engines);
         } else {
             $mergedParams = $params;
+            $scopes       = [];
         }
 
         /**
@@ -203,9 +196,10 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
          */
         if (is_array($params)) {
             /**
-             * Restore the original view params
+             * Restore the original view params and scope
              */
             $this->viewParams = $viewParams;
+            $this->restoreScope($scopes);
         }
 
         ob_end_clean();
@@ -229,9 +223,7 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      * );
      *```
      *
-     * @param array $engines
-     *
-     * @return void
+     * @phpstan-param array<string, mixed> $engines
      */
     public function registerEngines(array $engines): void
     {
@@ -241,15 +233,19 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
     /**
      * Renders a view
      *
-     * @param string $path
-     * @param array  $params
-     *
-     * @return string
      * @throws EventsException
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $params
      */
     public function render(string $path, array $params = []): string
     {
+        /**
+         * Start a new scope for the templates, the same as the new symbol
+         * table in cphalcon
+         */
+        $scopes = $this->newScope(false === $this->engines ? [] : $this->engines);
+
         ob_start();
 
         /**
@@ -264,7 +260,17 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
 
         ob_end_clean();
 
+        $this->restoreScope($scopes);
+
         return $this->content;
+    }
+
+    /**
+     * Sets the events manager
+     */
+    public function setEventsManager(ManagerInterface $eventsManager): void
+    {
+        $this->eventsManager = $eventsManager;
     }
 
     /**
@@ -274,10 +280,9 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      * $this->view->setParamToView("products", $products);
      *```
      *
-     * @param string $key
-     * @param mixed  $value
-     *
      * @return Simple
+     *
+     * @phpstan-return static
      */
     public function setParamToView(string $key, mixed $value): static
     {
@@ -295,10 +300,9 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      * );
      *```
      *
-     * @param array $params
-     * @param bool  $merge
-     *
      * @return $this
+     *
+     * @phpstan-param array<string, mixed> $params
      */
     public function setVars(array $params, bool $merge = true): static
     {
@@ -313,10 +317,6 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
 
     /**
      * Sets views directory
-     *
-     * @param string $viewsDir
-     *
-     * @return void
      */
     public function setViewsDir(string $viewsDir): void
     {
@@ -326,10 +326,6 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
     /**
      * Tries to render the view with every engine registered in the component
      *
-     * @param string $path
-     * @param mixed  $params
-     *
-     * @return void
      * @throws Exception
      * @throws EventsException
      */
@@ -348,6 +344,33 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
 
         $notExists    = true;
         $mustClean    = true;
+        /**
+         * Resolve "." and ".." path segments so a crafted view path cannot
+         * climb out of the views directory, while still allowing
+         * sub-directories and absolute paths (CWE-22). A ".." removes the
+         * previous segment. At the top level, or at the root of an absolute
+         * path, the ".." is dropped. Backslashes are separators on Windows,
+         * so they are normalized first.
+         */
+        $segments = [];
+        foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
+            if ($segment === '.') {
+                continue;
+            }
+
+            if ($segment === '..') {
+                if (count($segments) > 0 && $segments[count($segments) - 1] !== '') {
+                    array_pop($segments);
+                }
+
+                continue;
+            }
+
+            $segments[] = $segment;
+        }
+
+        $path = implode('/', $segments);
+
         $viewsDirPath = $this->viewsDir . $path;
 
         /**
@@ -359,11 +382,11 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
          * Views are rendered in each engine
          */
         foreach ($engines as $extension => $engine) {
-            if (file_exists($viewsDirPath . $extension)) {
+            if ($this->phpFileExists($viewsDirPath . $extension)) {
                 $viewEnginePath = $viewsDirPath . $extension;
             } elseif (
-                str_ends_with($viewsDirPath, $extension) &&
-                file_exists($viewsDirPath)
+                self::weakCallArray('str_ends_with', [$viewsDirPath, $extension]) &&
+                $this->phpFileExists($viewsDirPath)
             ) {
                 /**
                  * if passed filename with engine extension
@@ -412,6 +435,8 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
      *
      * @return array|EngineInterface[]
      * @throws Exception
+     *
+     * @phpstan-return array<string, EngineInterface>
      */
     protected function loadTemplateEngines(): array
     {
@@ -427,10 +452,9 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
                  */
                 $engines[".phtml"] = new PhpEngine($this, $this->container);
             } else {
-                $this->checkContainer(
-                    SimpleViewServicesUnavailable::class,
-                    'the application services'
-                );
+                if (!is_object($this->container)) {
+                    throw new SimpleViewServicesUnavailable();
+                }
 
                 foreach ($this->registeredEngines as $extension => $engineService) {
                     if (is_object($engineService)) {
@@ -470,16 +494,61 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
                             );
                         }
                     } else {
-                        throw new InvalidEngineRegistration($extension);
+                        /** @var InvalidEngineRegistration $exception */
+                        $exception = self::weakNew(InvalidEngineRegistration::class, [$extension]);
+                        throw $exception;
                     }
 
                     $engines[$extension] = $engineObject;
                 }
             }
 
+            /** @var array<string, EngineInterface> $engines */
             $this->engines = $engines;
         }
 
-        return $this->engines;
+        /** @var array<string, EngineInterface> $loadedEngines */
+        $loadedEngines = $this->engines;
+
+        return $loadedEngines;
+    }
+
+    /**
+     * Gives each engine a new, empty scope, the same as a new symbol table in
+     * cphalcon. Returns the engines with their old scopes, for
+     * restoreScope().
+     *
+     * @phpstan-param array<array-key, mixed> $engines
+     *
+     * @phpstan-return array<int, array{0: AbstractEngine, 1: array<string, mixed>}>
+     */
+    private function newScope(array $engines): array
+    {
+        $scopes = [];
+        foreach ($engines as $engine) {
+            /**
+             * The same engine can be registered for more than one extension
+             */
+            if ($engine instanceof AbstractEngine && !isset($scopes[spl_object_id($engine)])) {
+                $scopes[spl_object_id($engine)] = [$engine, $engine->getScope()];
+                $engine->setScope([]);
+            }
+        }
+
+        return $scopes;
+    }
+
+    /**
+     * Gives each engine the scope that it had before newScope(). The engines
+     * of a view share one scope, so the first saved scope must be the last
+     * one to go back.
+     *
+     * @phpstan-param array<int, array{0: AbstractEngine, 1: array<string, mixed>}> $scopes
+     */
+    private function restoreScope(array $scopes): void
+    {
+        foreach (array_reverse($scopes) as [$engine, $scope]) {
+            $engine->setScope($scope);
+        }
     }
 }

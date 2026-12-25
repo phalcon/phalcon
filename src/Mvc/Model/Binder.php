@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,6 +21,8 @@ use Phalcon\Mvc\Model\Exceptions\HandlerMustImplementBindable;
 use Phalcon\Mvc\Model\Exceptions\InvalidGetModelNameReturn;
 use Phalcon\Mvc\Model\Exceptions\MissingMethodName;
 use Phalcon\Mvc\Model\Exceptions\MissingModelClassName;
+use Phalcon\Mvc\ModelInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionException;
 use ReflectionFunction;
 use ReflectionMethod;
@@ -37,29 +39,31 @@ use function is_subclass_of;
  */
 class Binder implements BinderInterface
 {
+    use WeakTypesTrait;
+
     /**
      * Array for storing active bound models
      *
-     * @var array
+     * @phpstan-var array<array-key, ModelInterface>
      */
     protected array $boundModels = [];
 
     /**
      * Internal cache for caching parameters for model binding during request
      *
-     * @var array
+     * @phpstan-var array<string, array<array-key, string>>
      */
     protected array $internalCache = [];
 
     /**
      * Array for original values
      *
-     * @var array
+     * @phpstan-var array<array-key, mixed>
      */
     protected array $originalValues = [];
 
     /**
-     * @param AdapterInterface|null $cache
+     * Phalcon\Mvc\Model\Binder constructor
      */
     public function __construct(
         protected AdapterInterface | null $cache = null
@@ -69,14 +73,11 @@ class Binder implements BinderInterface
     /**
      * Bind models into params in proper handler
      *
-     * @param object      $handler
-     * @param array       $params
-     * @param string      $cacheKey
-     * @param string|null $methodName
-     *
-     * @return array
      * @throws Exception
      * @throws ReflectionException
+     *
+     * @phpstan-param array<array-key, mixed> $params
+     * @phpstan-return array<array-key, mixed>
      */
     public function bindToHandler(
         object $handler,
@@ -95,7 +96,8 @@ class Binder implements BinderInterface
 
         if (is_array($paramsCache)) {
             foreach ($paramsCache as $paramKey => $className) {
-                $paramValue                      = $params[$paramKey];
+                $paramValue = $params[$paramKey];
+                /** @var ModelInterface $boundModel */
                 $boundModel                      = $this->findBoundModel($paramValue, $className);
                 $this->originalValues[$paramKey] = $paramValue;
                 $params[$paramKey]               = $boundModel;
@@ -105,6 +107,7 @@ class Binder implements BinderInterface
             return $params;
         }
 
+        /** @var string $methodName */
         return $this->getParamsFromReflection(
             $handler,
             $params,
@@ -116,7 +119,7 @@ class Binder implements BinderInterface
     /**
      * Return the active bound models
      *
-     * @return array
+     * @phpstan-return array<array-key, ModelInterface>
      */
     public function getBoundModels(): array
     {
@@ -125,18 +128,19 @@ class Binder implements BinderInterface
 
     /**
      * Sets cache instance
-     *
-     * @return AdapterInterface
      */
     public function getCache(): AdapterInterface
     {
-        return $this->cache;
+        /** @var AdapterInterface $cache */
+        $cache = $this->cache;
+
+        return $cache;
     }
 
     /**
      * Return the array for original values
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function getOriginalValues(): array
     {
@@ -145,10 +149,6 @@ class Binder implements BinderInterface
 
     /**
      * Gets cache instance
-     *
-     * @param AdapterInterface $cache
-     *
-     * @return BinderInterface
      */
     public function setCache(AdapterInterface $cache): BinderInterface
     {
@@ -160,9 +160,6 @@ class Binder implements BinderInterface
     /**
      * Find the model by param value.
      *
-     * @param mixed  $paramValue
-     * @param string $className
-     *
      * @return mixed|null
      */
     protected function findBoundModel(mixed $paramValue, string $className)
@@ -173,9 +170,7 @@ class Binder implements BinderInterface
     /**
      * Get params classes from cache by key
      *
-     * @param string $cacheKey
-     *
-     * @return array|null
+     * @phpstan-return array<array-key, string>|null
      */
     protected function getParamsFromCache(string $cacheKey): array | null
     {
@@ -187,6 +182,7 @@ class Binder implements BinderInterface
             return null;
         }
 
+        /** @var array<array-key, string> $internalParams */
         $internalParams                 = $this->cache->get($cacheKey);
         $this->internalCache[$cacheKey] = $internalParams;
 
@@ -196,14 +192,11 @@ class Binder implements BinderInterface
     /**
      * Get modified params for handler using reflection
      *
-     * @param object $handler
-     * @param array  $params
-     * @param string $cacheKey
-     * @param string $methodName
-     *
-     * @return array
      * @throws Exception
      * @throws ReflectionException
+     *
+     * @phpstan-param array<array-key, mixed> $params
+     * @phpstan-return array<array-key, mixed>
      */
     protected function getParamsFromReflection(
         object $handler,
@@ -217,6 +210,11 @@ class Binder implements BinderInterface
         if (null !== $methodName) {
             $reflection = new ReflectionMethod($handler, $methodName);
         } else {
+            /**
+             * bindToHandler() rejects a handler that is not a closure when
+             * no method name is given.
+             */
+            /** @var Closure $handler */
             $reflection = new ReflectionFunction($handler);
         }
 
@@ -252,7 +250,9 @@ class Binder implements BinderInterface
 
                 if (is_array($realClasses)) {
                     if (!isset($realClasses[$paramKey])) {
-                        throw new MissingModelClassName($paramKey);
+                        /** @var MissingModelClassName $exception */
+                        $exception = self::weakNew(MissingModelClassName::class, [$paramKey]);
+                        throw $exception;
                     }
                     $className  = $realClasses[$paramKey];
                     $boundModel = $this->findBoundModel($paramValue, $className);
@@ -267,6 +267,7 @@ class Binder implements BinderInterface
             }
 
             if (null !== $boundModel) {
+                /** @var ModelInterface $boundModel */
                 $this->originalValues[$paramKey] = $paramValue;
                 $params[$paramKey]               = $boundModel;
                 $this->boundModels[$paramKey]    = $boundModel;

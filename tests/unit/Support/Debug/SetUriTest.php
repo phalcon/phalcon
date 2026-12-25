@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,7 +25,7 @@ final class SetUriTest extends AbstractUnitTestCase
     public function testSupportDebugSetUri(): void
     {
         $debug = new Debug();
-        $uri = 'https://something.com/test/';
+        $uri   = 'https://something.com/test/';
 
         $expected = "
     <link href='" . $uri . "debug.css'

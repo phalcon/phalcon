@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -24,17 +24,21 @@ namespace Phalcon\Queue;
 
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Queue\Context as ContextInterface;
+use Phalcon\Contracts\Queue\QueueTypes;
+use Phalcon\Factory\AbstractConfigFactory;
 use Phalcon\Queue\Exceptions\Exception;
-use Phalcon\Support\Traits\ConfigTrait;
+
+use function is_array;
+use function is_scalar;
 
 /**
  * Builds a queue Context from the standard Phalcon config shape. Mirrors
  * Phalcon\Cache\CacheFactory.
+ *
+ * @phpstan-import-type queue_connection_options from QueueTypes
  */
-class QueueFactory
+class QueueFactory extends AbstractConfigFactory
 {
-    use ConfigTrait;
-
     protected AdapterFactory $adapterFactory;
 
     /**
@@ -50,20 +54,34 @@ class QueueFactory
      * Builds a Context from a config array/object.
      *
      * @param array<string, mixed>|ConfigInterface $config = [
-     *     'adapter' => 'memory',
-     *     'options' => [],
-     * ]
+     *                                                     'adapter' => 'memory',
+     *                                                     'options' => [],
+     *                                                     ]
      */
-    public function load(array | ConfigInterface $config): ContextInterface
+    public function load(mixed $config): ContextInterface
     {
         $config  = $this->checkConfig($config);
         $config  = $this->checkConfigElement($config, "adapter");
         $name    = $config["adapter"];
         $options = $config["options"] ?? [];
 
-        return $this->newInstance($name, $options);
+        if (!is_array($options)) {
+            $options = [];
+        }
+
+        /** @phpstan-var queue_connection_options $options */
+
+        return $this->newInstance(
+            is_scalar($name) ? (string) $name : "",
+            $options
+        );
     }
 
+    /**
+     * Builds a Context for the named adapter.
+     *
+     * @phpstan-param queue_connection_options $options
+     */
     public function newInstance(string $name, array $options = []): ContextInterface
     {
         $connectionFactory = $this->adapterFactory->newInstance($name, $options);
@@ -71,6 +89,11 @@ class QueueFactory
         return $connectionFactory->createContext();
     }
 
+    /**
+     * Returns the exception class for the factory
+     *
+     * @return class-string<\Exception>
+     */
     protected function getExceptionClass(): string
     {
         return Exception::class;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -19,35 +19,38 @@ namespace Phalcon\Auth\Internal;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Exceptions\OptionRequiresArray;
 use Phalcon\Auth\Exceptions\OptionRequiresString;
+use Phalcon\Contracts\Auth\AuthTypes;
 
 /**
  * Internal option-parsing helpers shared by adapter / guard fromOptions()
  * implementations. Not part of the public API.
+ *
+ * @phpstan-import-type auth_user_row from AuthTypes
  */
 final class Options
 {
     /**
-     * @param array<string, mixed>                              $options
-     * @param list<array{id?: int|string}&array<string, mixed>> $default
+     * @phpstan-param array<string, mixed> $options
+     * @phpstan-param list<auth_user_row>  $defaultValue
      *
-     * @return list<array{id?: int|string}&array<string, mixed>>
+     * @phpstan-return list<auth_user_row>
      */
-    public static function arrayOption(array $options, string $key, array $default): array
+    public static function arrayOption(array $options, string $key, array $defaultValue): array
     {
-        $value = $options[$key] ?? $default;
+        $value = $options[$key] ?? $defaultValue;
 
         if (!is_array($value)) {
-            return $default;
+            return $defaultValue;
         }
 
-        /** @var list<array{id?: int|string}&array<string, mixed>> */
+        /** @var list<auth_user_row> */
         return array_values($value);
     }
 
     /**
-     * @param array<string, mixed> $options
+     * @phpstan-param array<string, mixed> $options
      *
-     * @return array<string, mixed>
+     * @phpstan-return array<string, mixed>
      * @throws Exception
      */
     public static function requireArray(array $options, string $key, string $context): array
@@ -58,11 +61,12 @@ final class Options
             throw new OptionRequiresArray($context, $key);
         }
 
+        /** @var array<string, mixed> $value */
         return $value;
     }
 
     /**
-     * @param array<string, mixed> $options
+     * @phpstan-param array<string, mixed> $options
      *
      * @throws Exception
      */
@@ -76,7 +80,6 @@ final class Options
 
         return $value;
     }
-
 
     /**
      * @param array<string, mixed> $options

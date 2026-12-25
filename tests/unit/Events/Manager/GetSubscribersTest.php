@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -35,6 +35,7 @@ final class GetSubscribersTest extends AbstractUnitTestCase
         $this->assertCount(1, $registered);
         $this->assertSame($multiSubscriber, $registered[0]);
     }
+
     public function testGetSubscribersReturnsRegisteredInstances(): void
     {
         $manager = new Manager();

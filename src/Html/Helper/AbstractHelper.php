@@ -17,12 +17,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper;
 
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Html\Escaper\EscaperInterface;
 
 use function array_intersect_key;
 use function array_merge;
 use function call_user_func_array;
 use function is_string;
+use function preg_replace;
 use function rtrim;
 use function str_repeat;
 use function trim;
@@ -30,32 +32,19 @@ use function trim;
 use const PHP_EOL;
 
 /**
- * @property string           $delimiter
- * @property EscaperInterface $escaper
- * @property string           $indent
- * @property int              $indentLevel
+ * @phpstan-import-type html_attributes from HtmlTypes
+ * @phpstan-import-type html_element_store from HtmlTypes
  */
 abstract class AbstractHelper
 {
-    /**
-     * @var string
-     */
     protected string $delimiter = PHP_EOL;
 
-    /**
-     * @var string
-     */
-    protected string $indent = '    ';
+    protected string $indent    = '    ';
 
-    /**
-     * @var int
-     */
-    protected int $indentLevel = 1;
+    protected int $indentLevel  = 1;
 
     /**
      * AbstractHelper constructor.
-     *
-     * @param EscaperInterface $escaper
      */
     public function __construct(
         protected EscaperInterface $escaper,
@@ -65,23 +54,28 @@ abstract class AbstractHelper
 
     /**
      * Produces a closing tag
-     *
-     * @param string $tag
-     * @param bool   $raw
-     *
-     * @return string
      */
     protected function close(string $tag, bool $raw = false): string
     {
-        $tag = $raw ? $tag : $this->escaper->html($tag);
+        $tag = $raw ? $tag : $this->escapeName($tag);
 
         return '</' . $tag . '>';
     }
 
     /**
+     * Removes the characters that end a tag or attribute name (white space,
+     * "/", "=") and escapes the rest, so a crafted name cannot break out of
+     * its position.
+     */
+    protected function escapeName(string $name): string
+    {
+        return $this->escaper->html(
+            (string) preg_replace('~[\s/=]~', '', $name)
+        );
+    }
+
+    /**
      * Replicates the indent x times as per indentLevel
-     *
-     * @return string
      */
     protected function indent(): string
     {
@@ -93,11 +87,9 @@ abstract class AbstractHelper
      * removing any existing entry for that key. This guarantees the
      * attribute is always present and appears first in the rendered output.
      *
-     * @param string $key
-     * @param string $value
-     * @param array  $attributes
+     * @phpstan-param html_attributes $attributes
      *
-     * @return array
+     * @phpstan-return html_attributes
      */
     protected function injectAttribute(
         string $key,
@@ -112,10 +104,10 @@ abstract class AbstractHelper
     /**
      * Keeps all the attributes sorted - same order all the time
      *
-     * @param array $overrides
-     * @param array $attributes
+     * @phpstan-param html_attributes $overrides
+     * @phpstan-param html_attributes $attributes
      *
-     * @return array
+     * @phpstan-return html_attributes
      */
     protected function orderAttributes(
         array $overrides,
@@ -150,10 +142,7 @@ abstract class AbstractHelper
      * Traverses an array and calls the method defined in the first element
      * with attributes as the second, returning the resulting string
      *
-     * @param array  $elements
-     * @param string $delimiter
-     *
-     * @return string
+     * @phpstan-param html_element_store $elements
      */
     protected function renderArrayElements(
         array $elements,
@@ -172,15 +161,15 @@ abstract class AbstractHelper
     /**
      * Renders all the attributes
      *
-     * @param array $attributes
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     protected function renderAttributes(array $attributes): string
     {
         $result = '';
         foreach ($attributes as $key => $value) {
             if (is_string($key) && null !== $value) {
+                $key = $this->escapeName($key);
+
                 if (true === $value) {
                     $result .= $key . ' ';
                 } else {
@@ -198,10 +187,7 @@ abstract class AbstractHelper
     /**
      * Renders an element
      *
-     * @param string $tag
-     * @param array  $attributes
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     protected function renderElement(
         string $tag,
@@ -213,12 +199,7 @@ abstract class AbstractHelper
     /**
      * Renders an element
      *
-     * @param string $tag
-     * @param string $text
-     * @param array  $attributes
-     * @param bool   $raw
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     protected function renderFullElement(
         string $tag,
@@ -236,11 +217,7 @@ abstract class AbstractHelper
     /**
      * Renders a tag
      *
-     * @param string $tag
-     * @param array  $attributes
-     * @param string $close
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     protected function renderTag(
         string $tag,
@@ -253,18 +230,15 @@ abstract class AbstractHelper
             $escapedAttrs = ' ' . rtrim($this->renderAttributes($attrs));
         }
 
-        $close = empty(trim($close)) ? '' : ' ' . trim($close);
+        $localClose = empty(trim($close)) ? '' : ' ' . trim($close);
 
-        return '<' . $tag . $escapedAttrs . $close . '>';
+        return '<' . $this->escapeName($tag) . $escapedAttrs . $localClose . '>';
     }
 
     /**
      * Produces a self close tag i.e. <img />
      *
-     * @param string $tag
-     * @param array  $attributes
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     protected function selfClose(string $tag, array $attributes = []): string
     {

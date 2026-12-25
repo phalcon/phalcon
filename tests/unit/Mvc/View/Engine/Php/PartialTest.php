@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -46,5 +46,43 @@ class PartialTest extends AbstractUnitTestCase
             'Hey, this is a partial, also FooBar',
             $view->getContent()
         );
+    }
+
+    /**
+     * A template that passes its variables as the scope makes them visible
+     * in the partial.
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/810
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-17
+     */
+    public function testMvcViewEnginePhpPartialInheritsScope(): void
+    {
+        $this->newDi();
+        $this->setDiService('viewSimple');
+
+        /** @var Simple $view */
+        $view = $this->container->get('viewSimple');
+
+        $this->assertSame('upper', $view->render('scope/php-partial'));
+    }
+
+    /**
+     * A template that extracts the scope after a partial gets the variables
+     * that the partial set.
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/810
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-17
+     */
+    public function testMvcViewEnginePhpPartialSetsVariablesForCaller(): void
+    {
+        $this->newDi();
+        $this->setDiService('viewSimple');
+
+        /** @var Simple $view */
+        $view = $this->container->get('viewSimple');
+
+        $this->assertSame('upper', $view->render('scope/php-caller'));
     }
 }

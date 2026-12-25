@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Filter\Sanitize;
 
 use Phalcon\Contracts\Filter\Sanitizer;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function preg_replace;
 
@@ -22,18 +23,21 @@ use function preg_replace;
  */
 class Regex implements Sanitizer
 {
+    use WeakTypesTrait;
+
     /**
-     * @param string[]|string $input
-     * @param string[]|string $pattern
-     * @param string[]|string $replace
+     * @param string|string[] $input
+     * @param string|string[] $pattern
+     * @param string|string[] $replace
      *
      * @return string|string[]|null
      */
     public function __invoke(
-        array | string $input,
-        array | string $pattern,
-        array | string $replace
+        mixed $input,
+        mixed $pattern,
+        mixed $replace
     ) {
-        return preg_replace($pattern, $replace, $input);
+        /** @var string|string[]|null */
+        return self::weakCallArray('preg_replace', [$pattern, $replace, $input]);
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -34,20 +34,17 @@ declare(strict_types=1);
 namespace Phalcon\Container\Provider;
 
 use Phalcon\Annotations\Adapter\Memory as AnnotationsMemory;
-use Phalcon\Annotations\Annotations;
 use Phalcon\Assets\Manager as AssetsManager;
 use Phalcon\Auth\Access\AccessLocator;
 use Phalcon\Container\Resolver\Lazy\LazyFactory;
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Contracts\Container\Service\Provider;
 use Phalcon\Contracts\Encryption\Security\Security as SecurityContract;
-use Phalcon\Db\Event\Factory as DbEventFactory;
 use Phalcon\Encryption\Crypt;
 use Phalcon\Encryption\Crypt\CryptInterface;
 use Phalcon\Encryption\Security;
 use Phalcon\Events\Manager as EventsManager;
 use Phalcon\Events\ManagerInterface as EventsManagerInterface;
-use Phalcon\Filter\Filter;
 use Phalcon\Filter\FilterFactory;
 use Phalcon\Filter\FilterInterface;
 use Phalcon\Flash\Direct;
@@ -81,10 +78,6 @@ class Web implements Provider
 {
     /**
      * Provider for commonly used Web applications
-     *
-     * @param Collection $services
-     *
-     * @return void
      */
     public function provide(Collection $services): void
     {
@@ -105,7 +98,7 @@ class Web implements Provider
         $services->bind(EventsManagerInterface::class, EventsManager::class);
         $services->setAlias(EventsManagerInterface::class, 'eventsManager');
 
-        $services->set(FilterInterface::class, static function (Collection $c): Filter {
+        $services->set(FilterInterface::class, static function (Collection $c): FilterInterface {
             return (new FilterFactory())->newInstance();
         });
         $services->setAlias(FilterInterface::class, 'filter');
@@ -137,19 +130,12 @@ class Web implements Provider
             return new AccessLocator($c);
         });
 
-        $services->set(Annotations::class, Annotations::class);
-        $services->setAlias(Annotations::class, 'annotations');
-
-        $services->set(AnnotationsMemory::class, AnnotationsMemory::class)
-                 ->setArgument(0, LazyFactory::get(SerializerFactory::class));
+        $services->set(AnnotationsMemory::class, AnnotationsMemory::class);
         $services->setAlias(AnnotationsMemory::class, 'annotationsMemory');
 
         $services->set(AssetsManager::class, AssetsManager::class)
                  ->setArgument(0, LazyFactory::get(TagFactory::class));
         $services->setAlias(AssetsManager::class, 'assets');
-
-        $services->set(DbEventFactory::class, DbEventFactory::class);
-        $services->setAlias(DbEventFactory::class, 'modelsEventFactory');
 
         $services->set(Direct::class, Direct::class);
         $services->setAlias(Direct::class, 'flash');

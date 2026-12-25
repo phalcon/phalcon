@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,7 +18,6 @@ use Phalcon\Mvc\Router;
 use Phalcon\Mvc\Router\Exception;
 use Phalcon\Mvc\Router\RouterFactory;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
-use TypeError;
 
 final class LoadTest extends AbstractUnitTestCase
 {
@@ -45,6 +44,7 @@ final class LoadTest extends AbstractUnitTestCase
 
         $this->assertCount(3, $router->getRoutes());
     }
+
     public function testLoadFromArrayWithoutDefaultRoutes(): void
     {
         $router = (new RouterFactory())->load([
@@ -61,7 +61,7 @@ final class LoadTest extends AbstractUnitTestCase
 
     public function testLoadRejectsNonArrayNonConfig(): void
     {
-        $this->expectException(TypeError::class);
+        $this->expectException(Exception::class);
         (new RouterFactory())->load('whatever');
     }
 }

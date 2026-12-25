@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,9 @@ namespace Phalcon\Annotations\Models\MetaData;
 
 use Attribute;
 
+/**
+ * Marks a property as the identity column. It is the attribute form of `@Identity`.
+ */
 #[Attribute(Attribute::TARGET_PROPERTY)]
 class Identity
 {

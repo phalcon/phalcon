@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -22,9 +22,6 @@ class FunctionCallTest extends AbstractUnitTestCase
 {
     use DiTrait;
 
-    /**
-     * @return array
-     */
     public static function getExamples(): array
     {
         return [
@@ -38,7 +35,7 @@ class FunctionCallTest extends AbstractUnitTestCase
             ],
             [
                 '{{ partial("abc.volt") }}',
-                '<?= $this->partial(\'abc.volt\') ?>',
+                '<?php $this->withScope(get_defined_vars())->partial(\'abc.volt\'); extract($this->getScope()); ?>',
             ],
             // Phalcon\Tag
             [
@@ -458,5 +455,31 @@ class FunctionCallTest extends AbstractUnitTestCase
         $actual = $volt->compileString($source);
 
         $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * Before a compile there are no extended blocks, thus super() gives an
+     * empty string, as in cphalcon.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/838
+     */
+    public function testMvcViewEngineVoltCompilerFunctionCallSuperBeforeCompile(): void
+    {
+        $volt = new Compiler();
+
+        // 265 is the identifier type of the Volt parser
+        $actual = $volt->functionCall(
+            [
+                'name' => [
+                    'type'  => 265,
+                    'value' => 'super',
+                ],
+            ]
+        );
+
+        $this->assertSame("''", $actual);
     }
 }

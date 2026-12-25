@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Paginator\Adapter;
 
-use Phalcon\Paginator\Exception;
 use Phalcon\Paginator\Exceptions\PaginatorDataNotArray;
 use Phalcon\Paginator\RepositoryInterface;
 
@@ -45,9 +44,6 @@ class NativeArray extends AbstractAdapter
 {
     /**
      * Returns a slice of the resultset to show in the pagination
-     *
-     * @return RepositoryInterface
-     * @throws Exception
      */
     public function paginate(): RepositoryInterface
     {

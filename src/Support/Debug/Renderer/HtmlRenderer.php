@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,11 +14,13 @@ declare(strict_types=1);
 namespace Phalcon\Support\Debug\Renderer;
 
 use Phalcon\Contracts\Support\Debug\Renderer;
+use Phalcon\Contracts\Support\SupportTypes;
 use Phalcon\Support\Debug\Report\BacktraceItem;
 use Phalcon\Support\Debug\Report\ExceptionReport;
 use Phalcon\Support\Debug\Traits\TemplateAwareTrait;
 use Phalcon\Support\Version;
 use Phalcon\Traits\Support\Helper\Str\InterpolateTrait;
+use ReflectionMethod;
 
 use function count;
 use function get_class;
@@ -35,7 +37,8 @@ use function rtrim;
 use function str_replace;
 use function strpos;
 
-use const ENT_COMPAT;
+use const ENT_QUOTES;
+use const ENT_SUBSTITUTE;
 use const PHP_VERSION;
 
 /**
@@ -43,17 +46,19 @@ use const PHP_VERSION;
  * template strings filled by the interpolator. All styling and interactivity
  * (theme, tabs, syntax highlighting, copy/editor links) are provided by the
  * external debug.css / debug.js assets.
+ *
+ * @phpstan-import-type support_debug_args from SupportTypes
+ * @phpstan-import-type support_debug_fragment from SupportTypes
+ * @phpstan-import-type support_debug_included_files from SupportTypes
+ * @phpstan-import-type support_debug_previous from SupportTypes
+ * @phpstan-import-type support_debug_superglobal from SupportTypes
+ * @phpstan-import-type support_debug_variables from SupportTypes
  */
 class HtmlRenderer implements Renderer
 {
     use InterpolateTrait;
     use TemplateAwareTrait;
 
-    /**
-     * @param string $uri
-     *
-     * @return string
-     */
     public function getCssSources(string $uri): string
     {
         return $this->toInterpolate(
@@ -62,11 +67,6 @@ class HtmlRenderer implements Renderer
         );
     }
 
-    /**
-     * @param string $uri
-     *
-     * @return string
-     */
     public function getJsSources(string $uri): string
     {
         return $this->toInterpolate(
@@ -75,9 +75,6 @@ class HtmlRenderer implements Renderer
         );
     }
 
-    /**
-     * @return string
-     */
     public function getVersion(): string
     {
         $version = new Version();
@@ -96,14 +93,9 @@ class HtmlRenderer implements Renderer
         );
     }
 
-    /**
-     * @param ExceptionReport $report
-     *
-     * @return string
-     */
     public function render(ExceptionReport $report): string
     {
-        $className      = $report->getClassName();
+        $className      = $this->escapeString($report->getClassName());
         $escapedMessage = $this->escapeString($report->getMessage());
 
         $html = $this->toInterpolate(
@@ -125,9 +117,10 @@ class HtmlRenderer implements Renderer
             [
                 'className'      => $className,
                 'escapedMessage' => $escapedMessage,
-                'file'           => $report->getFile(),
+                'file'           => $this->escapeString($report->getFile()),
                 'line'           => (string)$report->getLine(),
                 'phpVersion'     => PHP_VERSION,
+                'previous'       => $this->renderPreviousExceptions($report->getPreviousExceptions()),
             ]
         );
 
@@ -149,10 +142,6 @@ class HtmlRenderer implements Renderer
 
     /**
      * Returns the embedded default template for the given name.
-     *
-     * @param string $name
-     *
-     * @return string
      */
     protected function defaultTemplate(string $name): string
     {
@@ -191,8 +180,13 @@ class HtmlRenderer implements Renderer
         <div class='meta'>
             <span class='item'><code>%file%</code> : <code>%line%</code></span>
             <span class='sep'>|</span><span class='item'>PHP <code>%phpVersion%</code></span>
-        </div>
+        </div>%previous%
     </div>",
+            'previousException' => "
+        <div class='meta'>
+            <span class='item'>Previous: <code>%className%</code> %escapedMessage%</span>
+            <span class='sep'>|</span><span class='item'><code>%file%</code> : <code>%line%</code></span>
+        </div>",
             'tabs'           => "
     <div class='tabs' role='tablist'>
         <button class='tab is-active' data-tab='backtrace'>Backtrace "
@@ -254,24 +248,21 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param string $value
-     *
-     * @return string
+     * Escapes a string with htmlentities
      */
     protected function escapeString(string $value): string
     {
         return htmlentities(
             str_replace("\n", "\\n", $value),
-            ENT_COMPAT,
+            ENT_QUOTES | ENT_SUBSTITUTE,
             'utf-8'
         );
     }
 
     /**
-     * @param array $arguments
-     * @param int   $number
+     * Produces a recursive representation of an array
      *
-     * @return string|null
+     * @phpstan-param support_debug_args $arguments
      */
     protected function getArrayDump(array $arguments, int $number = 0): string | null
     {
@@ -292,23 +283,27 @@ class HtmlRenderer implements Renderer
             } elseif (is_array($argument)) {
                 $varDump = 'Array(' . $this->getArrayDump($argument, $number + 1) . ')';
             } elseif (is_object($argument)) {
-                $varDump = 'Object(' . get_class($argument) . ')';
+                $varDump = 'Object(' . $this->escapeString(get_class($argument)) . ')';
             } elseif (null === $argument) {
                 $varDump = 'null';
             } else {
-                $varDump = $argument;
+                /**
+                 * Only resources reach this point; open and closed
+                 * resources stringify to "Resource id #n".
+                 *
+                 * @var resource $argument
+                 */
+                $varDump = (string) $argument;
             }
 
-            $dump[] = '[' . $index . '] =&gt; ' . $varDump;
+            $dump[] = '[' . $this->escapeString((string) $index) . '] =&gt; ' . $varDump;
         }
 
         return implode(', ', $dump);
     }
 
     /**
-     * @param mixed $variable
-     *
-     * @return string
+     * Produces a string representation of a variable
      */
     protected function getVarDump(mixed $variable): string
     {
@@ -329,15 +324,7 @@ class HtmlRenderer implements Renderer
         }
 
         if (is_object($variable)) {
-            $className = get_class($variable);
-
-            if (true === method_exists($variable, 'dump')) {
-                $dumpedObject = $variable->dump();
-
-                return 'Object(' . $className . ': ' . $this->getArrayDump($dumpedObject) . ')';
-            }
-
-            return 'Object(' . $className . ')';
+            return $this->dumpObject($variable);
         }
 
         if (is_array($variable)) {
@@ -352,10 +339,37 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param int $bytes
-     *
-     * @return string
+     * Returns true when the dump() method of the object is public, is not
+     * static, and has no required parameters
      */
+    private function canCallDump(object $variable): bool
+    {
+        $method = new ReflectionMethod($variable, 'dump');
+
+        return true === $method->isPublic() &&
+            true !== $method->isStatic() &&
+            0 === $method->getNumberOfRequiredParameters();
+    }
+
+    /**
+     * Uses the result of dump() only if it is an array
+     */
+    private function dumpObject(object $variable): string
+    {
+        $className = $this->escapeString(get_class($variable));
+
+        if (true === method_exists($variable, 'dump') && true === $this->canCallDump($variable)) {
+            $dumpedObject = $variable->dump();
+
+            if (is_array($dumpedObject)) {
+                /** @var support_debug_args $dumpedObject */
+                return 'Object(' . $className . ': ' . $this->getArrayDump($dumpedObject) . ')';
+            }
+        }
+
+        return 'Object(' . $className . ')';
+    }
+
     private function formatBytes(int $bytes): string
     {
         return number_format($bytes / 1048576, 1);
@@ -363,20 +377,17 @@ class HtmlRenderer implements Renderer
 
     /**
      * Frames whose file lives outside a vendor directory are application code.
-     *
-     * @param string|null $file
-     *
-     * @return bool
+     * The check also finds the Windows form, `\vendor\`.
      */
     private function isApp(string | null $file): bool
     {
-        return null !== $file && false === strpos($file, '/vendor/');
+        return null !== $file
+            && false === strpos($file, '/vendor/')
+            && false === strpos($file, '\\vendor\\');
     }
 
     /**
      * @param BacktraceItem[] $backtrace
-     *
-     * @return string
      */
     private function renderBacktrace(array $backtrace): string
     {
@@ -389,9 +400,7 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param array $fragment
-     *
-     * @return string
+     * @phpstan-param support_debug_fragment $fragment
      */
     private function renderFragment(array $fragment): string
     {
@@ -412,7 +421,7 @@ class HtmlRenderer implements Renderer
                     'num'     => (string)$counter,
                     'src'     => htmlentities(
                         str_replace("\t", '  ', $currentLine),
-                        ENT_COMPAT,
+                        ENT_QUOTES | ENT_SUBSTITUTE,
                         'UTF-8'
                     ),
                 ]
@@ -425,9 +434,7 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param array $files
-     *
-     * @return string
+     * @phpstan-param support_debug_included_files $files
      */
     private function renderIncludedFiles(array $files): string
     {
@@ -450,11 +457,6 @@ class HtmlRenderer implements Renderer
         return $html . $this->getTemplate('tableClose') . $this->getTemplate('panelClose');
     }
 
-    /**
-     * @param ExceptionReport $report
-     *
-     * @return string
-     */
     private function renderMemory(ExceptionReport $report): string
     {
         return $this->toInterpolate($this->getTemplate('panelOpen'), ['id' => 'memory'])
@@ -469,17 +471,33 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param BacktraceItem $item
-     *
-     * @return string
+     * @phpstan-param list<support_debug_previous> $previousExceptions
      */
+    private function renderPreviousExceptions(array $previousExceptions): string
+    {
+        $html = '';
+        foreach ($previousExceptions as $previous) {
+            $html .= $this->toInterpolate(
+                $this->getTemplate('previousException'),
+                [
+                    'className'      => $this->escapeString($previous['className']),
+                    'escapedMessage' => $this->escapeString($previous['message']),
+                    'file'           => $this->escapeString($previous['file']),
+                    'line'           => (string)$previous['line'],
+                ]
+            );
+        }
+
+        return $html;
+    }
+
     private function renderSignature(BacktraceItem $item): string
     {
         $html = '';
 
         if (null !== $item->getClassName()) {
-            $name = $this->escapeString($item->getClassName());
-            $link = $item->getClassLink();
+            $name      = $this->escapeString($item->getClassName());
+            $link      = $item->getClassLink();
             $classHtml = (null !== $link)
                 ? $this->toInterpolate($this->getTemplate('link'), ['url' => $link, 'name' => $name])
                 : $name;
@@ -488,8 +506,8 @@ class HtmlRenderer implements Renderer
             $html .= "<span class='op'>" . (string)$item->getType() . "</span>";
         }
 
-        $fnName = $this->escapeString($item->getFunctionName());
-        $fnLink = $item->getFunctionLink();
+        $fnName       = $this->escapeString($item->getFunctionName());
+        $fnLink       = $item->getFunctionLink();
         $functionHtml = (null !== $fnLink)
             ? $this->toInterpolate($this->getTemplate('link'), ['url' => $fnLink, 'name' => $fnName])
             : $fnName;
@@ -509,10 +527,7 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param string $div
-     * @param array  $source
-     *
-     * @return string
+     * @phpstan-param support_debug_superglobal $source
      */
     private function renderSuperglobal(string $div, array $source): string
     {
@@ -535,11 +550,6 @@ class HtmlRenderer implements Renderer
         return $html . $this->getTemplate('tableClose') . $this->getTemplate('panelClose');
     }
 
-    /**
-     * @param ExceptionReport $report
-     *
-     * @return string
-     */
     private function renderTabs(ExceptionReport $report): string
     {
         $variablesTab = '';
@@ -562,12 +572,6 @@ class HtmlRenderer implements Renderer
         );
     }
 
-    /**
-     * @param int           $index
-     * @param BacktraceItem $item
-     *
-     * @return string
-     */
     private function renderTraceItem(int $index, BacktraceItem $item): string
     {
         $isApp = $this->isApp($item->getFile());
@@ -587,7 +591,7 @@ class HtmlRenderer implements Renderer
             $html .= $this->toInterpolate(
                 $this->getTemplate('frameFile'),
                 [
-                    'file' => $item->getFile(),
+                    'file' => $this->escapeString($item->getFile()),
                     'line' => (string)$item->getLine(),
                 ]
             );
@@ -602,9 +606,7 @@ class HtmlRenderer implements Renderer
     }
 
     /**
-     * @param array $variables
-     *
-     * @return string
+     * @phpstan-param support_debug_variables $variables
      */
     private function renderVariables(array $variables): string
     {

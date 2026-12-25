@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,6 +25,8 @@ class Version
      * echo (new Phalcon\Support\Version())
      *          ->getPart(Phalcon\Support\Version::VERSION_MAJOR);
      * ```
+     *
+     * @var int
      */
     public const VERSION_MAJOR = 0;
 
@@ -35,6 +37,8 @@ class Version
      * echo (new Phalcon\Support\Version())
      *          ->getPart(Phalcon\Support\Version::VERSION_MEDIUM);
      * ```
+     *
+     * @var int
      */
     public const VERSION_MEDIUM = 1;
 
@@ -45,6 +49,8 @@ class Version
      * echo (new Phalcon\Support\Version())
      *          ->getPart(Phalcon\Support\Version::VERSION_MINOR);
      * ```
+     *
+     * @var int
      */
     public const VERSION_MINOR = 2;
 
@@ -55,6 +61,8 @@ class Version
      * echo (new Phalcon\Support\Version())
      *          ->getPart(Phalcon\Support\Version::VERSION_SPECIAL);
      * ```
+     *
+     * @var int
      */
     public const VERSION_SPECIAL = 3;
 
@@ -65,6 +73,8 @@ class Version
      * echo (new Phalcon\Support\Version())
      *          ->getPart(Phalcon\Support\Version::VERSION_SPECIAL_NUMBER);
      * ```
+     *
+     * @var int
      */
     public const VERSION_SPECIAL_NUMBER = 4;
 
@@ -74,8 +84,6 @@ class Version
      * ```php
      * echo (new Phalcon\Version())->get();
      * ```
-     *
-     * @return string
      */
     public function get(): string
     {
@@ -112,8 +120,6 @@ class Version
      * ```php
      * echo (new Phalcon\Version())->getId();
      * ```
-     *
-     * @return string
      */
     public function getId(): string
     {
@@ -139,10 +145,6 @@ class Version
      * ```php
      * echo (new Phalcon\Version())->getPart(Phalcon\Version::VERSION_MAJOR);
      * ```
-     *
-     * @param int $part
-     *
-     * @return string
      */
     public function getPart(int $part): string
     {
@@ -160,10 +162,6 @@ class Version
 
     /**
      * Translates a number to a special release.
-     *
-     * @param int $special
-     *
-     * @return string
      */
     final protected function getSpecial(int $special): string
     {
@@ -190,6 +188,6 @@ class Version
      */
     protected function getVersion(): array
     {
-        return [6, 0, 0, 1, 1];
+        return [6, 1, 0, 4, 0];
     }
 }

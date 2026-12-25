@@ -25,7 +25,6 @@ class Flatten
 {
     /**
      * @param array<array-key, mixed> $collection
-     * @param bool                    $deep
      *
      * @return array<array-key, mixed>
      */
@@ -44,12 +43,10 @@ class Flatten
 
     /**
      * @param array<array-key, mixed> $data
-     * @param mixed                   $item
-     * @param bool                    $deep
      *
      * @return array<array-key, mixed>
      */
-    private function processArray(array $data, $item, bool $deep): array
+    private function processArray(array $data, mixed $item, bool $deep): array
     {
         if (is_array($item) && true !== $deep) {
             $data = array_merge($data, array_values($item));
@@ -60,12 +57,10 @@ class Flatten
 
     /**
      * @param array<array-key, mixed> $data
-     * @param mixed                   $item
-     * @param bool                    $deep
      *
      * @return array<array-key, mixed>
      */
-    private function processArrayDeep(array $data, $item, bool $deep): array
+    private function processArrayDeep(array $data, mixed $item, bool $deep): array
     {
         if (is_array($item) && true === $deep) {
             $data = array_merge($data, $this->__invoke($item, true));
@@ -76,11 +71,10 @@ class Flatten
 
     /**
      * @param array<array-key, mixed> $data
-     * @param mixed                   $item
      *
      * @return array<array-key, mixed>
      */
-    private function processNotArray(array $data, $item): array
+    private function processNotArray(array $data, mixed $item): array
     {
         if (!is_array($item)) {
             $data[] = $item;

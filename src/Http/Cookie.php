@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,19 +13,18 @@ declare(strict_types=1);
 
 namespace Phalcon\Http;
 
+use Phalcon\Contracts\Encryption\Crypt\Crypt as CryptContract;
+use Phalcon\Contracts\Http\HttpTypes;
 use Phalcon\Di\AbstractInjectionAware;
-use Phalcon\Di\DiInterface;
-use Phalcon\Encryption\Crypt\CryptInterface;
 use Phalcon\Filter\FilterInterface;
 use Phalcon\Http\Cookie\CookieInterface;
-use Phalcon\Http\Cookie\Exception as CookieException;
 use Phalcon\Http\Cookie\Exceptions\CookieKeyTooShort;
 use Phalcon\Http\Cookie\Exceptions\CryptInterfaceRequired;
 use Phalcon\Http\Cookie\Exceptions\CryptServiceUnavailable;
 use Phalcon\Http\Cookie\Exceptions\FilterServiceUnavailable;
-use Phalcon\Http\Response\Exception;
 use Phalcon\Http\Traits\EncryptionAwareTrait;
 use Phalcon\Session\ManagerInterface as SessionManagerInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
 use Stringable;
 
@@ -36,45 +35,34 @@ use function time;
 
 /**
  * Provide OO wrappers to manage a HTTP cookie.
+ *
+ * @phpstan-import-type http_cookie_definition from HttpTypes
+ * @phpstan-import-type http_cookie_options from HttpTypes
+ * @phpstan-import-type http_setcookie_options from HttpTypes
  */
-class Cookie extends AbstractInjectionAware implements
-    CookieInterface,
-    Stringable
+class Cookie extends AbstractInjectionAware implements CookieInterface, Stringable
 {
     use EncryptionAwareTrait;
     use GetTrait;
+    use WeakTypesTrait;
 
-    private const COOKIE_PREFIX = '_PHCOOKIE_';
-
-    /**
-     * @var FilterInterface|null
-     */
     protected FilterInterface | null $filter = null;
 
-    /**
-     * @var bool
-     */
-    protected bool $isRead = false;
+    protected bool $isRead                   = false;
 
-    /**
-     * @var bool
-     */
-    protected bool $isRestored = false;
+    protected bool $isRestored               = false;
 
     /**
      * The cookie's sign key.
-     *
-     * @var string|null
      */
     protected string | null $signKey = null;
 
-    /**
-     * @var mixed|null
-     */
-    protected mixed $value = null;
+    protected mixed $value           = null;
 
     /**
      * Phalcon\Http\Cookie constructor.
+     *
+     * @phpstan-param http_cookie_options $options
      */
     public function __construct(
         protected string $name,
@@ -96,19 +84,20 @@ class Cookie extends AbstractInjectionAware implements
      */
     public function __toString(): string
     {
-        return (string)$this->getValue();
+        /** @var scalar|Stringable|null $value */
+        $value = $this->getValue();
+
+        return (string)$value;
     }
 
     /**
      * Deletes the cookie by setting an expiration time in the past
-     *
-     * @return void
      */
     public function delete(): void
     {
         $session = $this->getStartedSession();
         if (null !== $session) {
-            $session->remove(self::COOKIE_PREFIX . $this->name);
+            $session->remove($this->getSessionKey());
         }
 
         $this->value = null;
@@ -119,8 +108,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Returns the domain that the cookie is available to
-     *
-     * @return string
      */
     public function getDomain(): string
     {
@@ -131,8 +118,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Returns the current expiration time
-     *
-     * @return int
      */
     public function getExpiration(): int
     {
@@ -143,8 +128,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Returns if the cookie is accessible only through the HTTP protocol
-     *
-     * @return bool
      */
     public function getHttpOnly(): bool
     {
@@ -155,8 +138,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Returns the current cookie's name
-     *
-     * @return string
      */
     public function getName(): string
     {
@@ -166,7 +147,7 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Returns the current cookie's options
      *
-     * @return array
+     * @phpstan-return http_cookie_options
      */
     public function getOptions(): array
     {
@@ -175,8 +156,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Returns the current cookie's path
-     *
-     * @return string
      */
     public function getPath(): string
     {
@@ -188,8 +167,6 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Returns whether the cookie must only be sent when the connection is
      * secure (HTTPS)
-     *
-     * @return bool
      */
     public function getSecure(): bool
     {
@@ -201,11 +178,6 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Returns the cookie's value.
      *
-     * @param mixed|null $filters
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
-     * @throws Exception
      * @todo filters needs to be array/string
      */
     public function getValue(
@@ -219,6 +191,7 @@ class Cookie extends AbstractInjectionAware implements
                 return $defaultValue;
             }
 
+            /** @var string $value */
             $value          = $_COOKIE[$this->name];
             $decryptedValue = $value;
             if (true === $this->useEncryption) {
@@ -226,16 +199,14 @@ class Cookie extends AbstractInjectionAware implements
                     throw new CryptServiceUnavailable();
                 }
 
-                /** @var CryptInterface $crypt */
-                if ($this->container instanceof DiInterface) {
-                    $crypt = $this->container->getShared('crypt');
-                } else {
-                    $crypt = $this->container->get('crypt');
-                }
+                $crypt = $this->container->getShared("crypt");
 
                 if (!is_object($crypt)) {
                     throw new CryptInterfaceRequired();
                 }
+
+                /** @var CryptContract $cryptService */
+                $cryptService = $crypt;
 
                 /**
                  * Verify the cookie's value if the sign key was set
@@ -244,7 +215,7 @@ class Cookie extends AbstractInjectionAware implements
                     /**
                      * Decrypt the value also decoding it with base64
                      */
-                    $decryptedValue = $crypt->decryptBase64(
+                    $decryptedValue = $cryptService->decryptBase64(
                         $value,
                         $this->signKey
                     );
@@ -252,7 +223,7 @@ class Cookie extends AbstractInjectionAware implements
                     /**
                      * Decrypt the value also decoding it with base64
                      */
-                    $decryptedValue = $crypt->decryptBase64($value);
+                    $decryptedValue = $cryptService->decryptBase64($value);
                 }
             }
 
@@ -268,15 +239,14 @@ class Cookie extends AbstractInjectionAware implements
                     }
 
                     /** @var FilterInterface $filter */
-                    if ($this->container instanceof DiInterface) {
-                        $filter = $this->container->getShared('filter');
-                    } else {
-                        $filter = $this->container->get('filter');
-                    }
+                    $filter       = $this->container->getShared('filter');
                     $this->filter = $filter;
                 }
 
-                return $this->filter->sanitize($decryptedValue, $filters);
+                /** @var array<array-key, array<array-key, mixed>|string>|string $sanitizers */
+                $sanitizers = $filters;
+
+                return $this->filter->sanitize($decryptedValue, $sanitizers);
             }
 
             /**
@@ -294,17 +264,14 @@ class Cookie extends AbstractInjectionAware implements
      *
      * This method is automatically called internally so normally you don't
      * need to call it.
-     *
-     * @return CookieInterface
      */
     public function restore(): CookieInterface
     {
         if (true !== $this->isRestored) {
             $session = $this->getStartedSession();
             if (null !== $session) {
-                $definition = $session->get(
-                    self::COOKIE_PREFIX . $this->name
-                );
+                /** @var http_cookie_definition $definition */
+                $definition = $session->get($this->getSessionKEy());
 
                 $this->expire   = $definition['expire'] ?? $this->expire;
                 $this->domain   = $definition['domain'] ?? $this->domain;
@@ -324,9 +291,6 @@ class Cookie extends AbstractInjectionAware implements
      * Sends the cookie to the HTTP client.
      *
      * Stores the cookie definition in session.
-     *
-     * @return CookieInterface
-     * @throws Exception
      */
     public function send(): CookieInterface
     {
@@ -349,38 +313,40 @@ class Cookie extends AbstractInjectionAware implements
         if (!empty($definition)) {
             $session = $this->getStartedSession();
             if (null !== $session) {
-                $session->set(self::COOKIE_PREFIX . $this->name, $definition);
+                $session->set($this->getSessionKey(), $definition);
             }
         }
 
-        $encryptValue = $this->value;
+        /** @var scalar|Stringable|null $rawValue */
+        $rawValue = $this->value;
+
+        /** @var string $encryptValue */
+        $encryptValue = $rawValue;
         if (true === $this->useEncryption && !empty($this->value)) {
             if (null === $this->container) {
                 throw new FilterServiceUnavailable();
             }
 
-            /** @var CryptInterface $crypt */
-            if ($this->container instanceof DiInterface) {
-                $crypt = $this->container->getShared('crypt');
-            } else {
-                $crypt = $this->container->get('crypt');
-            }
+            $crypt = $this->container->getShared("crypt");
 
             if (!is_object($crypt)) {
                 throw new CryptInterfaceRequired();
             }
+
+            /** @var CryptContract $cryptService */
+            $cryptService = $crypt;
 
             /**
              * Encrypt the value also coding it with base64.
              * Sign the cookie's value if the sign key was set
              */
             if (is_string($this->signKey)) {
-                $encryptValue = $crypt->encryptBase64(
-                    (string)$this->value,
+                $encryptValue = $cryptService->encryptBase64(
+                    (string)$rawValue,
                     $this->signKey
                 );
             } else {
-                $encryptValue = $crypt->encryptBase64((string)$this->value);
+                $encryptValue = $cryptService->encryptBase64((string)$rawValue);
             }
         }
 
@@ -389,17 +355,13 @@ class Cookie extends AbstractInjectionAware implements
          */
         $options = $this->getCookieOptions($this->expire);
 
-        setcookie($this->name, $encryptValue, $options);
+        self::weakCallArray('setcookie', [$this->name, $encryptValue, $options]);
 
         return $this;
     }
 
     /**
      * Sets the domain that the cookie is available to
-     *
-     * @param string $domain
-     *
-     * @return CookieInterface
      */
     public function setDomain(string $domain): CookieInterface
     {
@@ -412,10 +374,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Sets the cookie's expiration time
-     *
-     * @param int $expire
-     *
-     * @return CookieInterface
      */
     public function setExpiration(int $expire): CookieInterface
     {
@@ -428,10 +386,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Sets if the cookie is accessible only through the HTTP protocol
-     *
-     * @param bool $httpOnly
-     *
-     * @return CookieInterface
      */
     public function setHttpOnly(bool $httpOnly): CookieInterface
     {
@@ -445,9 +399,7 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Sets the cookie's options
      *
-     * @param array $options
-     *
-     * @return CookieInterface
+     * @phpstan-param http_cookie_options $options
      */
     public function setOptions(array $options): CookieInterface
     {
@@ -458,10 +410,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Sets the cookie's path
-     *
-     * @param string $path
-     *
-     * @return CookieInterface
      */
     public function setPath(string $path): CookieInterface
     {
@@ -475,10 +423,6 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Sets if the cookie must only be sent when the connection is secure
      * (HTTPS)
-     *
-     * @param bool $secure
-     *
-     * @return CookieInterface
      */
     public function setSecure(bool $secure): CookieInterface
     {
@@ -492,15 +436,11 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Sets the cookie's sign key.
      *
-     * The `$signKey' MUST be at least 32 characters long
+     * The `$signKey` MUST be at least 32 characters long
      * and generated using a cryptographically secure pseudo random generator.
      *
      * Use NULL to disable cookie signing.
      *
-     * @param string|null $signKey
-     *
-     * @return CookieInterface
-     * @throws CookieException
      * @see \Phalcon\Encryption\Security\Random
      */
     public function setSignKey(string | null $signKey = null): CookieInterface
@@ -516,10 +456,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Sets the cookie's value
-     *
-     * @param mixed $value
-     *
-     * @return CookieInterface
      */
     public function setValue(mixed $value): CookieInterface
     {
@@ -531,10 +467,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Sets if the cookie must be encrypted/decrypted automatically
-     *
-     * @param bool $useEncryption
-     *
-     * @return CookieInterface
      */
     public function useEncryption(bool $useEncryption): CookieInterface
     {
@@ -546,10 +478,7 @@ class Cookie extends AbstractInjectionAware implements
     /**
      * Assert the cookie's key is enough long.
      *
-     * @param string $signKey
-     *
-     * @return void
-     * @throws CookieException
+     * @throws \Phalcon\Http\Cookie\Exception
      */
     protected function assertSignKeyIsLongEnough(string $signKey): void
     {
@@ -562,8 +491,6 @@ class Cookie extends AbstractInjectionAware implements
 
     /**
      * Check if the cookie is restored and restore it if not
-     *
-     * @return void
      */
     private function checkRestored(): void
     {
@@ -573,9 +500,7 @@ class Cookie extends AbstractInjectionAware implements
     }
 
     /**
-     * @param int $expiresDefault
-     *
-     * @return array
+     * @phpstan-return http_setcookie_options
      */
     private function getCookieOptions(int $expiresDefault): array
     {
@@ -586,14 +511,23 @@ class Cookie extends AbstractInjectionAware implements
         $options['secure']   = $this->getArrVal($options, 'secure', $this->secure);
         $options['httponly'] = $this->getArrVal($options, 'httponly', $this->httpOnly);
 
-        return $options;
+        /** @var http_setcookie_options $cookieOptions */
+        $cookieOptions = $options;
+
+        return $cookieOptions;
+    }
+
+    /**
+     * The session key under which this cookie's definition is stored
+     */
+    private function getSessionKey(): string
+    {
+        return "_PHCOOKIE_" . $this->name;
     }
 
     /**
      * Returns the session manager from the container when the service is
      * available and the session has been started; `null` otherwise
-     *
-     * @return SessionManagerInterface|null
      */
     private function getStartedSession(): SessionManagerInterface | null
     {
@@ -605,11 +539,7 @@ class Cookie extends AbstractInjectionAware implements
         }
 
         /** @var SessionManagerInterface $session */
-        if ($this->container instanceof DiInterface) {
-            $session = $this->container->getShared('session');
-        } else {
-            $session = $this->container->get('session');
-        }
+        $session = $this->container->getShared("session");
 
         if (true !== $session->exists()) {
             return null;

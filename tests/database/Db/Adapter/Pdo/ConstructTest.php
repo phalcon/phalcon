@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -44,10 +44,10 @@ final class ConstructTest extends AbstractDatabaseTestCase
     #[Group('sqlite')]
     public function testDbAdapterPdoConstruct(): void
     {
-        $driver = self::getDatabaseDriver();
+        $driver = self::getDatabaseDialect();
 
         $adapter = match ($driver) {
-            'mysql'  => new Mysql(Talon::settings()->getDatabaseOptions('mysql')),
+            'mysql'  => new Mysql(self::getDatabaseOptions()),
             'pgsql'  => new Postgresql(Talon::settings()->getDatabaseOptions('pgsql')),
             'sqlite' => new Sqlite(Talon::settings()->getDatabaseOptions('sqlite')),
         };

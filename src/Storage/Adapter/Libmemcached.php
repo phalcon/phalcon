@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,14 +16,15 @@ namespace Phalcon\Storage\Adapter;
 use DateInterval;
 use Exception as BaseException;
 use Memcached;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Storage\Exception as StorageException;
 use Phalcon\Storage\Exceptions\ConnectionFailed;
 use Phalcon\Storage\Exceptions\InvalidConfiguration;
 use Phalcon\Storage\SerializerFactory;
 use Phalcon\Support\Exception as SupportException;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
-use function array_merge;
-use function is_bool;
+use function array_replace;
 use function is_int;
 use function strtolower;
 
@@ -35,19 +36,27 @@ use function strtolower;
  * - getKeys(): Memcached::getAllKeys(), which is server-dependent and may be
  *   incomplete or unavailable on modern memcached builds.
  * - Serializers: Phalcon-side plus libmemcached's own options.
+ *
+ * @phpstan-import-type storage_keys from StorageTypes
+ * @phpstan-import-type storage_libmemcached_client from StorageTypes
+ * @phpstan-import-type storage_libmemcached_options from StorageTypes
+ * @phpstan-import-type storage_libmemcached_sasl from StorageTypes
+ * @phpstan-import-type storage_libmemcached_servers from StorageTypes
+ * @phpstan-import-type storage_libmemcached_settings from StorageTypes
+ *
+ * @phpstan-property Memcached|null $adapter
+ * @phpstan-property storage_libmemcached_settings $options
  */
 class Libmemcached extends AbstractAdapter
 {
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
     protected string $prefix = 'ph-memc-';
 
     /**
      * Libmemcached constructor.
      *
-     * @param SerializerFactory $factory
-     * @param array             $options
+     * @phpstan-param storage_libmemcached_options $options
      */
     public function __construct(
         SerializerFactory $factory,
@@ -71,57 +80,57 @@ class Libmemcached extends AbstractAdapter
     /**
      * Flushes/clears the cache
      *
-     * @return bool
      * @throws StorageException
      */
     public function clear(): bool
     {
-        return $this->getAdapter()
-                    ->flush()
-        ;
+        return $this->getAdapter()->flush();
     }
 
     /**
      * Returns the already connected adapter or connects to the Memcached
      * server(s)
      *
-     * @return Memcached|mixed
+     * @return Memcached
      * @throws StorageException
      */
     public function getAdapter(): mixed
     {
         if (null === $this->adapter) {
             $persistentId = $this->options['persistentId'] ?? 'ph-mcid-';
-            /** @var array $sasl */
+            /** @var storage_libmemcached_sasl $sasl */
             $sasl       = $this->options['saslAuthData'] ?? [];
-            $connection = new Memcached($persistentId);
+            /** @var Memcached $connection */
+            $connection = self::weakNew(Memcached::class, [$persistentId]);
             $serverList = $connection->getServerList();
 
             $connection->setOption(Memcached::OPT_PREFIX_KEY, $this->prefix);
 
-            if (count($serverList) < 1) {
-                /** @var array $servers */
+            if (empty($serverList)) {
+                /** @var storage_libmemcached_servers $servers */
                 $servers = $this->options['servers'] ?? [];
-                /** @var array $client */
-                $client = $this->options['client'] ?? [];
-                /** @var string $saslUser */
+                /** @var storage_libmemcached_client $client */
+                $client   = $this->options['client'] ?? [];
                 $saslUser = $sasl['user'] ?? '';
-                /** @var string $saslPass */
                 $saslPass = $sasl['pass'] ?? '';
                 $failover = [
-                    Memcached::OPT_CONNECT_TIMEOUT       => 10,
+                    Memcached::OPT_CONNECT_TIMEOUT       => 50,
                     Memcached::OPT_DISTRIBUTION          => Memcached::DISTRIBUTION_CONSISTENT,
                     Memcached::OPT_SERVER_FAILURE_LIMIT  => 2,
                     Memcached::OPT_REMOVE_FAILED_SERVERS => true,
                     Memcached::OPT_RETRY_TIMEOUT         => 1,
                 ];
-                $client   = array_merge($failover, $client);
+                $client   = array_replace($failover, $client);
 
                 $this
                     ->setOptions($connection, $client)
                     ->setServers($connection, $servers)
-                    ->setSasl($connection, $saslUser, $saslPass)
                 ;
+                self::weakCallMethod(
+                    $this,
+                    'setSasl',
+                    [$connection, $saslUser, $saslPass]
+                );
             }
 
             $this->setSerializer($connection);
@@ -135,78 +144,58 @@ class Libmemcached extends AbstractAdapter
     /**
      * Stores data in the adapter
      *
-     * @param string $prefix
+     * @phpstan-return storage_keys
      *
-     * @return array
      * @throws StorageException
      */
     public function getKeys(string $prefix = ''): array
     {
-        return $this->getFilteredKeys(
-            $this->getAdapter()
-                 ->getAllKeys(),
-            $prefix
-        );
+        /** @var false|storage_keys $keys */
+        $keys = $this->getAdapter()->getAllKeys();
+
+        return $this->getFilteredKeys($keys, $prefix);
     }
 
     /**
      * Stores data in the adapter forever. The key needs to be manually deleted
      * from the adapter.
      *
-     * @param string $key
-     * @param mixed  $data
-     *
-     * @return bool
      * @throws StorageException
      */
     public function setForever(string $key, mixed $data): bool
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $result = $this->getAdapter()
-                       ->set($key, $this->getSerializedData($data), 0)
+        return $this->getAdapter()
+                    ->set($key, $this->getSerializedData($data), 0)
         ;
-
-        return is_bool($result) ? $result : false;
     }
 
     /**
      * Decrements a stored number
      *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      * @throws StorageException
      */
     protected function doDecrement(string $key, int $value = 1): false | int
     {
-        return $this->getAdapter()
-                    ->decrement($key, $value)
-        ;
+        return $this->getAdapter()->decrement($key, $value);
     }
 
     /**
-     * Reads data from the adapter
+     * Deletes data from the adapter
      *
-     * @param string $key
-     *
-     * @return bool
      * @throws StorageException
      */
     protected function doDelete(string $key): bool
     {
-        return $this->getAdapter()
-                    ->delete($key, 0)
-        ;
+        return $this->getAdapter()->delete($key, 0);
     }
 
     /**
      * Deletes multiple keys from Memcached using a single deleteMulti call
      *
-     * @param array $keys
+     * @phpstan-param storage_keys $keys
      *
-     * @return bool
      * @throws StorageException
      */
     protected function doDeleteMultiple(array $keys): bool
@@ -219,15 +208,12 @@ class Libmemcached extends AbstractAdapter
 
         // deleteMulti returns [key => true] on success, [key => result_code] on failure
         // all values must be true for a complete success
-        return [] === array_filter($result, fn($v) => $v !== true);
+        return [] === array_filter($result, fn ($v) => $v !== true);
     }
 
     /**
      * Checks if an element exists in the cache
      *
-     * @param string $key
-     *
-     * @return bool
      * @throws StorageException
      */
     protected function doHas(string $key): bool
@@ -241,10 +227,6 @@ class Libmemcached extends AbstractAdapter
     /**
      * Increments a stored number
      *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      * @throws StorageException
      */
     protected function doIncrement(string $key, int $value = 1): false | int
@@ -259,11 +241,8 @@ class Libmemcached extends AbstractAdapter
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
      *
-     * @param string                $key
-     * @param mixed                 $value
      * @param DateInterval|int|null $ttl
      *
-     * @return bool
      * @throws BaseException
      * @throws StorageException
      */
@@ -273,22 +252,18 @@ class Libmemcached extends AbstractAdapter
             return $this->delete($key);
         }
 
-        $result = $this->getAdapter()
-                       ->set(
-                           $key,
-                           $this->getSerializedData($value),
-                           $this->getTtl($ttl)
-                       )
+        return $this->getAdapter()
+                    ->set(
+                        $key,
+                        $this->getSerializedData($value),
+                        $this->getTtl($ttl)
+                    )
         ;
-
-        return is_bool($result) ? $result : false;
     }
 
     /**
-     * @param Memcached $connection
-     * @param array     $client
+     * @phpstan-param storage_libmemcached_client $client
      *
-     * @return Libmemcached
      * @throws InvalidConfiguration
      */
     private function setOptions(Memcached $connection, array $client): static
@@ -302,15 +277,11 @@ class Libmemcached extends AbstractAdapter
         return $this;
     }
 
-    /**
-     * @param Memcached $connection
-     * @param string    $saslUser
-     * @param string    $saslPass
-     *
-     * @return Libmemcached
-     */
-    private function setSasl(Memcached $connection, string $saslUser, string $saslPass): static
-    {
+    private function setSasl(
+        Memcached $connection,
+        string $saslUser,
+        string $saslPass
+    ): static {
         if (!empty($saslUser)) {
             $connection->setSaslAuthData($saslUser, $saslPass);
         }
@@ -322,17 +293,14 @@ class Libmemcached extends AbstractAdapter
      * Checks the serializer. If it is a supported one it is set, otherwise
      * the custom one is set.
      *
-     * @param Memcached $connection
-     *
-     * @return void
      * @throws SupportException
      */
     private function setSerializer(Memcached $connection): void
     {
         $map = [
-            'memcached_php'      => Memcached::SERIALIZER_PHP,
-            'memcached_json'     => Memcached::SERIALIZER_JSON,
             'memcached_igbinary' => Memcached::SERIALIZER_IGBINARY,
+            'memcached_json'     => Memcached::SERIALIZER_JSON,
+            'memcached_php'      => Memcached::SERIALIZER_PHP,
         ];
 
         $serializer = strtolower($this->defaultSerializer);
@@ -346,10 +314,8 @@ class Libmemcached extends AbstractAdapter
     }
 
     /**
-     * @param Memcached $connection
-     * @param array     $servers
+     * @phpstan-param storage_libmemcached_servers $servers
      *
-     * @return Libmemcached
      * @throws ConnectionFailed
      */
     private function setServers(Memcached $connection, array $servers): static

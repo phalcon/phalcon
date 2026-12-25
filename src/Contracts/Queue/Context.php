@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -25,6 +25,9 @@ namespace Phalcon\Contracts\Queue;
 /**
  * A session with the transport. Factory for messages, destinations,
  * producers and consumers.
+ *
+ * @phpstan-import-type queue_message_headers from QueueTypes
+ * @phpstan-import-type queue_message_properties from QueueTypes
  */
 interface Context
 {
@@ -40,6 +43,9 @@ interface Context
 
     /**
      * Creates a message with an optional body, properties and headers.
+     *
+     * @phpstan-param queue_message_properties $properties
+     * @phpstan-param queue_message_headers    $headers
      */
     public function createMessage(string $body = "", array $properties = [], array $headers = []): Message;
 

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -28,6 +28,18 @@ final class ConstructTest extends AbstractUnitTestCase
         $role = new Role('Administrator');
 
         $this->assertInstanceOf(Role::class, $role);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-25
+     */
+    public function testAclRoleConstructWithDelimiterThrowsException(): void
+    {
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage("The role name cannot contain '!'");
+
+        (new Role('low!admin'));
     }
 
     /**

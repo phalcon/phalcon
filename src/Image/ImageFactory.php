@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,22 +15,27 @@ namespace Phalcon\Image;
 
 use Exception as BaseException;
 use Phalcon\Config\ConfigInterface;
+use Phalcon\Contracts\Image\ImageTypes;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Image\Adapter\AdapterInterface;
 use Phalcon\Image\Adapter\Gd;
 use Phalcon\Image\Adapter\Imagick;
-use Phalcon\Support\Traits\ConfigTrait;
-use Phalcon\Traits\Factory\FactoryTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Factory to create adapters for image manipulation
+ *
+ * @phpstan-import-type image_factory_config from ImageTypes
+ * @phpstan-import-type image_factory_services from ImageTypes
  */
-class ImageFactory
+class ImageFactory extends AbstractFactory
 {
-    use ConfigTrait;
-    use FactoryTrait;
+    use WeakTypesTrait;
 
     /**
      * Constructor
+     *
+     * @phpstan-param image_factory_services $services
      */
     public function __construct(array $services = [])
     {
@@ -40,19 +45,21 @@ class ImageFactory
     /**
      * Factory to create an instance from a Config object
      *
-     * @param array|ConfigInterface $config        = [
-     *                                             'adapter' => 'gd',
-     *                                             'file'    => 'image.jpg',
-     *                                             'height'  => null,
-     *                                             'width'   => null
-     *                                             ]
+     * @phpstan-param ConfigInterface|image_factory_config $config
      *
-     * @throws BaseException
+     * @param array|ConfigInterface $config = [
+     *                                      'adapter' => 'gd',
+     *                                      'file'    => 'image.jpg',
+     *                                      'height'  => null,
+     *                                      'width'   => null
+     *                                      ]
      */
-    public function load(array | ConfigInterface $config): AdapterInterface
+    public function load(mixed $config): AdapterInterface
     {
         $config = $this->checkConfig($config);
         $config = $this->checkConfigElement($config, "adapter");
+
+        /** @phpstan-var image_factory_config $config */
         $config = $this->checkConfigElement($config, "file");
 
         $name = $config["adapter"];
@@ -63,18 +70,17 @@ class ImageFactory
         $height = $config["height"] ?? null;
         $width  = $config["width"] ?? null;
 
-        return $this->newInstance($name, $file, $width, $height);
+        /** @var AdapterInterface */
+        return self::weakCallMethod(
+            $this,
+            'newInstance',
+            [$name, $file, $width, $height]
+        );
     }
 
     /**
      * Creates a new instance
      *
-     * @param string   $name
-     * @param string   $file
-     * @param int|null $width
-     * @param int|null $height
-     *
-     * @return AdapterInterface
      * @throws BaseException
      */
     public function newInstance(
@@ -85,11 +91,14 @@ class ImageFactory
     ): AdapterInterface {
         $definition = $this->getService($name);
 
-        return new $definition($file, $width, $height);
+        /** @var AdapterInterface $adapter */
+        $adapter = new $definition($file, $width, $height);
+
+        return $adapter;
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -98,6 +107,8 @@ class ImageFactory
 
     /**
      * Returns the available adapters
+     *
+     * @phpstan-return image_factory_services
      *
      * @return string[]
      */

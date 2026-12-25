@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -102,7 +102,6 @@ abstract class AbstractHttpBase extends AbstractUnitTestCase
         return $cookie;
     }
 
-
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2014-10-05
@@ -121,18 +120,12 @@ abstract class AbstractHttpBase extends AbstractUnitTestCase
         return $this->container->get('response');
     }
 
-    /**
-     * @return void
-     */
     protected function registerStream(): void
     {
         stream_wrapper_unregister(Http::STREAM_NAME);
         stream_wrapper_register(Http::STREAM_NAME, FakePhpStream::class);
     }
 
-    /**
-     * @return void
-     */
     protected function unregisterStream(): void
     {
         stream_wrapper_restore(Http::STREAM_NAME);

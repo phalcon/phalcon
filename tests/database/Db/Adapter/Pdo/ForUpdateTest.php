@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -44,7 +44,7 @@ final class ForUpdateTest extends AbstractDatabaseTestCase
             'mysql'  => 'SELECT 1 FOR UPDATE',
             'pgsql'  => 'SELECT 1 FOR UPDATE',
             'sqlite' => 'SELECT 1',
-        ][self::getDatabaseDriver()];
+        ][self::getDatabaseDialect()];
 
         $this->assertSame($expected, $db->forUpdate('SELECT 1'));
     }

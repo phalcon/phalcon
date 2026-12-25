@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,8 +24,6 @@ interface InterpolatorInterface
      * Replaces placeholders by the values passed
      *
      * @phpstan-param array<string, string> $placeholders
-     *
-     * @return string
      */
     public function replacePlaceholders(
         string $translation,

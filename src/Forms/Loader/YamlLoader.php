@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -41,12 +41,12 @@ class YamlLoader implements Schema
      * @param string $source YAML string or path to a YAML file
      */
     public function __construct(
-        private readonly string $source
+        protected readonly string $source
     ) {
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @phpstan-return array<int, array<string, mixed>>
      * @throws Exception
      */
     public function load(): array

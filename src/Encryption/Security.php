@@ -5,20 +5,23 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
+declare(strict_types=1);
+
 namespace Phalcon\Encryption;
 
+use Phalcon\Contracts\Encryption\EncryptionTypes;
 use Phalcon\Contracts\Encryption\Security\Security as SecurityContract;
 use Phalcon\Di\AbstractInjectionAware;
-use Phalcon\Di\DiInterface;
 use Phalcon\Encryption\Security\Exception;
 use Phalcon\Encryption\Security\Exceptions\UnknownHashAlgorithm;
 use Phalcon\Encryption\Security\Random;
 use Phalcon\Http\RequestInterface;
 use Phalcon\Session\ManagerInterface as SessionInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\HashTrait;
 use ValueError;
 
@@ -38,112 +41,107 @@ use ValueError;
  *     }
  * }
  *```
+ *
+ * @phpstan-import-type encryption_hash_information from EncryptionTypes
+ * @phpstan-import-type encryption_hash_options from EncryptionTypes
  */
 class Security extends AbstractInjectionAware implements SecurityContract
 {
     use HashTrait;
+    use WeakTypesTrait;
 
     public const CRYPT_ARGON2I    = 10;
+
     public const CRYPT_ARGON2ID   = 11;
+
     public const CRYPT_BCRYPT     = 0;
+
     /**
      * @deprecated Not implemented; resolves to bcrypt. To be removed.
      */
     public const CRYPT_BLOWFISH   = 4;
+
     public const CRYPT_BLOWFISH_A = 5;
+
     public const CRYPT_BLOWFISH_X = 6;
+
     /**
      * @deprecated Not implemented; resolves to bcrypt. To be removed.
      */
     public const CRYPT_BLOWFISH_Y = 7;
+
     public const CRYPT_DEFAULT    = 0;
+
     /**
      * @deprecated Not implemented; resolves to bcrypt. To be removed.
      */
     public const CRYPT_EXT_DES    = 2;
+
     /**
-     * @deprecated Weak legacy algorithm. To be removed.
+     * Weak legacy algorithm, easier to brute-force than bcrypt or Argon2. Use
+     * `CRYPT_DEFAULT` (bcrypt) or the Argon2 algorithms and rehash stored
+     * passwords on login. To be removed in a future major version.
      */
     public const CRYPT_MD5        = 3;
+
+    /**
+     * Weak legacy algorithm, easier to brute-force than bcrypt or Argon2. Use
+     * `CRYPT_DEFAULT` (bcrypt) or the Argon2 algorithms and rehash stored
+     * passwords on login. To be removed in a future major version.
+     */
     public const CRYPT_SHA256     = 8;
+
+    /**
+     * Weak legacy algorithm, easier to brute-force than bcrypt or Argon2. Use
+     * `CRYPT_DEFAULT` (bcrypt) or the Argon2 algorithms and rehash stored
+     * passwords on login. To be removed in a future major version.
+     */
     public const CRYPT_SHA512     = 9;
+
     /**
      * @deprecated Not implemented; resolves to bcrypt. To be removed.
      */
     public const CRYPT_STD_DES    = 1;
 
-    /**
-     * @var bool
-     */
     protected bool $autoRefresh = true;
 
-    /**
-     * @var int
-     */
     protected int $defaultHash = self::CRYPT_DEFAULT;
 
-    /**
-     * @var int
-     */
     protected int $numberBytes = 16;
 
-    /**
-     * @var Random
-     */
     protected Random $random;
 
-    /**
-     * @var string|null
-     */
     protected ?string $requestToken = null;
 
-    /**
-     * @var string|null
-     */
     protected ?string $token = null;
 
-    /**
-     * @var string|null
-     */
     protected ?string $tokenKey = null;
 
-    /**
-     * @var string
-     */
     protected string $tokenKeySessionId = '$PHALCON/CSRF/KEY$';
 
-    /**
-     * @var string
-     */
     protected string $tokenValueSessionId = '$PHALCON/CSRF$';
 
-    /**
-     * @var int
-     */
     protected int $workFactor = 10;
+
+    private RequestInterface | null $localRequest = null;
+
+    private SessionInterface | null $localSession = null;
 
     /**
      * Security constructor.
-     *
-     * @param SessionInterface|null $session
-     * @param RequestInterface|null $request
      */
     public function __construct(
-        private SessionInterface|null $session = null,
-        private RequestInterface|null $request = null
+        SessionInterface | null $session = null,
+        RequestInterface | null $request = null
     ) {
-        $this->random = new Random();
+        $this->random       = new Random();
+        $this->localRequest = $request;
+        $this->localSession = $session;
     }
 
     /**
      * Checks a plain text password and its hash version to check if the
      * password matches
-     *
-     * @param string $password
-     * @param string $passwordHash
-     * @param int    $maxPassLength
-     *
-     * @return bool
      */
     public function checkHash(
         string $password,
@@ -160,12 +158,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
     /**
      * Check if the CSRF token sent in the request is the same that the current
      * in session
-     *
-     * @param string|null $tokenKey
-     * @param mixed|null  $tokenValue
-     * @param bool        $destroyIfValid
-     *
-     * @return bool
      */
     public function checkToken(
         ?string $tokenKey = null,
@@ -184,7 +176,9 @@ class Security extends AbstractInjectionAware implements SecurityContract
         /**
          * The value is the same?
          */
-        $userToken  = $this->processUserToken($tokenKey, $tokenValue);
+        /** @phpstan-var string|null $tokenValue */
+        /** @var string|null $userToken */
+        $userToken  = self::weakCallMethod($this, 'processUserToken', [$tokenKey, $tokenValue]);
         $knownToken = $this->getRequestToken();
         if (null === $knownToken || null === $userToken) {
             return false;
@@ -205,12 +199,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
     /**
      * Computes a HMAC
      *
-     * @param string $data
-     * @param string $key
-     * @param string $algo
-     * @param bool   $raw
-     *
-     * @return string
      * @throws Exception
      */
     public function computeHmac(
@@ -237,7 +225,8 @@ class Security extends AbstractInjectionAware implements SecurityContract
      */
     public function destroyToken(): static
     {
-        $session = $this->getLocalService("session");
+        /** @var SessionInterface|null $session */
+        $session = $this->getLocalService("session", "localSession");
 
         if ($session) {
             $session->remove($this->tokenKeySessionId);
@@ -253,8 +242,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
 
     /**
      * Returns the default hash
-     *
-     * @return int
      */
     public function getDefaultHash(): int
     {
@@ -264,9 +251,7 @@ class Security extends AbstractInjectionAware implements SecurityContract
     /**
      * Returns information regarding a hash
      *
-     * @param string $hash
-     *
-     * @return array
+     * @phpstan-return encryption_hash_information
      */
     public function getHashInformation(string $hash): array
     {
@@ -306,9 +291,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * Generate a >22-length pseudo random string to be used as salt for
      * passwords
      *
-     * @param int $numberBytes
-     *
-     * @return string
      * @throws Exception
      */
     public function getSaltBytes(int $numberBytes = 0): string
@@ -330,15 +312,17 @@ class Security extends AbstractInjectionAware implements SecurityContract
 
     /**
      * Returns the value of the CSRF token in session
-     *
-     * @return string|null
      */
     public function getSessionToken(): string | null
     {
-        $session = $this->getLocalService("session");
+        /** @var SessionInterface|null $session */
+        $session = $this->getLocalService("session", "localSession");
 
         if ($session) {
-            return $session->get($this->tokenValueSessionId);
+            /** @phpstan-var string|null $sessionToken */
+            $sessionToken = $session->get($this->tokenValueSessionId);
+
+            return $sessionToken;
         }
 
         return null;
@@ -348,14 +332,13 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * Generates a pseudo random token value to be used as input's value in a
      * CSRF check
      *
-     * @return string
      * @throws Exception
      */
     public function getToken(): string | null
     {
         if (null === $this->token) {
             /** @var SessionInterface|null $session */
-            $session = $this->getLocalService("session");
+            $session = $this->getLocalService("session", "localSession");
 
             /**
              * When auto-refresh is disabled, reuse any existing session
@@ -364,6 +347,7 @@ class Security extends AbstractInjectionAware implements SecurityContract
              * Redis with billing per write, etc.) would otherwise incur.
              */
             if (false === $this->autoRefresh && null !== $session) {
+                /** @phpstan-var string|null $sessionToken */
                 $sessionToken = $session->get($this->tokenValueSessionId);
                 if (null !== $sessionToken) {
                     $this->token        = $sessionToken;
@@ -391,20 +375,20 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * Generates a pseudo random token key to be used as input's name in a CSRF
      * check
      *
-     * @return string|null
      * @throws Exception
      */
     public function getTokenKey(): string | null
     {
         if (null === $this->tokenKey) {
             /** @var SessionInterface|null $session */
-            $session = $this->getLocalService("session");
+            $session = $this->getLocalService("session", "localSession");
             if (null !== $session) {
                 /**
                  * Auto-refresh disabled: reuse the existing session value
                  * if present, so no write occurs on read-only requests.
                  */
                 if (false === $this->autoRefresh) {
+                    /** @phpstan-var string|null $sessionTokenKey */
                     $sessionTokenKey = $session->get($this->tokenKeySessionId);
                     if (null !== $sessionTokenKey) {
                         $this->tokenKey = $sessionTokenKey;
@@ -424,9 +408,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
         return $this->tokenKey;
     }
 
-    /**
-     * @return int
-     */
     public function getWorkFactor(): int
     {
         return $this->workFactor;
@@ -438,10 +419,7 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * Any `defaultHash` value that is not explicitly handled (including the
      * deprecated, unimplemented constants) resolves to bcrypt.
      *
-     * @param string $password
-     * @param array  $options
-     *
-     * @return string
+     * @phpstan-param encryption_hash_options $options
      */
     public function hash(string $password, array $options = []): string
     {
@@ -472,16 +450,16 @@ class Security extends AbstractInjectionAware implements SecurityContract
                 $prefix = "$6$";
                 $bytes  = 16;
                 break;
-            /*
-             * Blowfish hashing with a salt as follows: "$2a$", "$2x$" or
-             * "$2y$", a two digit cost parameter, "$", and 22 characters
-             * from the alphabet "./0-9A-Za-z". Using characters outside
-             * this range in the salt will cause `crypt()` to return a
-             * zero-length string. The two digit cost parameter is the
-             * base-2 logarithm of the iteration count for the underlying
-             * Blowfish-based hashing algorithm and must be in range 04-31,
-             * values outside this range will cause crypt() to fail.
-             */
+                /*
+                 * Blowfish hashing with a salt as follows: "$2a$", "$2x$" or
+                 * "$2y$", a two digit cost parameter, "$", and 22 characters
+                 * from the alphabet "./0-9A-Za-z". Using characters outside
+                 * this range in the salt will cause `crypt()` to return a
+                 * zero-length string. The two digit cost parameter is the
+                 * base-2 logarithm of the iteration count for the underlying
+                 * Blowfish-based hashing algorithm and must be in range 04-31,
+                 * values outside this range will cause crypt() to fail.
+                 */
             case self::CRYPT_BLOWFISH_A:
                 $prefix = sprintf("$2a$%s$", $formatted);
                 break;
@@ -516,10 +494,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
 
     /**
      * Checks if a password hash is a valid bcrypt's hash
-     *
-     * @param string $passwordHash
-     *
-     * @return bool
      */
     public function isLegacyHash(string $passwordHash): bool
     {
@@ -531,8 +505,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * values to the session even when auto-refresh has been disabled. Useful
      * after a successful login or any other state change where rotating the
      * token is appropriate.
-     *
-     * @return static
      */
     public function refreshToken(): static
     {
@@ -541,7 +513,7 @@ class Security extends AbstractInjectionAware implements SecurityContract
         $this->requestToken = null;
 
         /** @var SessionInterface|null $session */
-        $session = $this->getLocalService("session");
+        $session = $this->getLocalService("session", "localSession");
         if (null !== $session) {
             $session->set($this->tokenValueSessionId, $this->token);
             $session->set($this->tokenKeySessionId, $this->tokenKey);
@@ -555,10 +527,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * `getToken()` / `getTokenKey()`. When set to `false`, existing session
      * values are reused (no session write), and a new token is only minted
      * when none is present or `refreshToken()` is called explicitly.
-     *
-     * @param bool $autoRefresh
-     *
-     * @return static
      */
     public function setAutoRefresh(bool $autoRefresh): static
     {
@@ -569,10 +537,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
 
     /**
      * Sets the default hash
-     *
-     * @param int $defaultHash
-     *
-     * @return static
      */
     public function setDefaultHash(int $defaultHash): static
     {
@@ -584,10 +548,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
     /**
      * Sets a number of bytes to be generated by the openssl pseudo random
      * generator
-     *
-     * @param int $randomBytes
-     *
-     * @return static
      */
     public function setRandomBytes(int $randomBytes): static
     {
@@ -598,10 +558,6 @@ class Security extends AbstractInjectionAware implements SecurityContract
 
     /**
      * Sets the work factor
-     *
-     * @param int $workFactor
-     *
-     * @return static
      */
     public function setWorkFactor(int $workFactor): static
     {
@@ -611,28 +567,27 @@ class Security extends AbstractInjectionAware implements SecurityContract
     }
 
     /**
-     * @param string $name
-     *
      * @return RequestInterface|SessionInterface|null
      */
-    protected function getLocalService(string $name)
+    protected function getLocalService(string $name, string $property)
     {
         if (
-            null === $this->$name &&
+            null === $this->$property &&
             null !== $this->container &&
             true === $this->container->has($name)
         ) {
-            $this->$name = $this->container->getShared($name);
+            $this->$property = $this->container->getShared($name);
         }
 
-        return $this->$name;
+        /** @var RequestInterface|SessionInterface|null $service */
+        $service = $this->$property;
+
+        return $service;
     }
 
     /**
      * Checks the algorithm for `password_hash`. If it is argon based, it
      * returns the relevant constant
-     *
-     * @return string
      */
     private function processAlgorithm(): string
     {
@@ -651,9 +606,8 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * We check if the algorithm is Argon based. If yes, options are set for
      * `password_hash` such as `memory_cost`, `time_cost` and `threads`
      *
-     * @param array $options
-     *
-     * @return array
+     * @phpstan-param  encryption_hash_options $options
+     * @phpstan-return encryption_hash_options
      */
     private function processArgonOptions(array $options): array
     {
@@ -687,12 +641,11 @@ class Security extends AbstractInjectionAware implements SecurityContract
      * Checks the options array for `cost`. If not defined it is set to 10.
      * It also checks the cost if it is between 4 and 31
      *
-     * @param array $options
-     *
-     * @return int
+     * @phpstan-param encryption_hash_options $options
      */
     private function processCost(array $options = []): int
     {
+        /** @phpstan-var int|null $cost */
         $cost = $options["cost"] ?? null;
         if (!$cost) {
             $cost = $this->workFactor;
@@ -706,31 +659,22 @@ class Security extends AbstractInjectionAware implements SecurityContract
             $cost = 31;
         }
 
-        return $cost;
+        return (int) $cost;
     }
 
-    /**
-     * @param string|null $tokenKey
-     *
-     * @return string|null
-     */
     private function processTokenKey(string | null $tokenKey = null): string | null
     {
-        $key     = $tokenKey;
-        $session = $this->getLocalService("session");
+        $key = $tokenKey;
+        /** @var SessionInterface|null $session */
+        $session = $this->getLocalService("session", "localSession");
         if (null !== $session && true === empty($key)) {
+            /** @phpstan-var string|null $key */
             $key = $session->get($this->tokenKeySessionId);
         }
 
         return $key;
     }
 
-    /**
-     * @param string      $tokenKey
-     * @param string|null $tokenValue
-     *
-     * @return string|null
-     */
     private function processUserToken(
         string $tokenKey,
         ?string $tokenValue = null
@@ -738,7 +682,7 @@ class Security extends AbstractInjectionAware implements SecurityContract
         $userToken = $tokenValue;
         if (!$tokenValue) {
             /** @var RequestInterface|null $request */
-            $request = $this->getLocalService("request");
+            $request = $this->getLocalService("request", "localRequest");
 
             /**
              * We always check if the value is correct in post

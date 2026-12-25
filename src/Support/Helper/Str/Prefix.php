@@ -13,19 +13,19 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Str;
 
+use Stringable;
+
 /**
  * Prefixes the text with the supplied prefix
+ * @todo v7 make text string
  */
 class Prefix
 {
     /**
-     * @param string $text
-     * @param string $prefix
-     *
-     * @return string
+     * @param scalar|Stringable|null $text
      */
-    public function __invoke(string $text, string $prefix): string
+    public function __invoke(mixed $text, string $prefix): string
     {
-        return $prefix . $text;
+        return $prefix . ((string) $text);
     }
 }

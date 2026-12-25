@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,9 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Logger\Adapter;
 
+use Phalcon\Contracts\Logger\LoggerTypes;
 use Phalcon\Logger\Adapter\Exceptions\FileOpenFailed;
 use Phalcon\Logger\Adapter\Exceptions\InvalidStreamMode;
-use Phalcon\Logger\Exception;
 use Phalcon\Logger\Item;
 use Phalcon\Traits\Php\FileTrait;
 
@@ -33,7 +33,7 @@ use const PHP_EOL;
  * $logger = new \Phalcon\Logger\Adapter\Stream('app/logs/test.log');
  *
  * $logger->log('This is a message');
- * $logger->log(\Phalcon\Logger::ERROR, 'This is an error');
+ * $logger->log(\Phalcon\Logger\Enum::ERROR, 'This is an error');
  * $logger->error('This is another error');
  *
  * $logger->close();
@@ -42,6 +42,8 @@ use const PHP_EOL;
  * @property resource|null $handler
  * @property string        $mode
  * @property string        $name
+ *
+ * @phpstan-import-type logger_stream_options from LoggerTypes
  */
 class Stream extends AbstractAdapter
 {
@@ -56,18 +58,15 @@ class Stream extends AbstractAdapter
 
     /**
      * The file open mode. Defaults to 'ab'
-     *
-     * @var string
      */
     protected string $mode = 'ab';
 
     /**
      * Stream constructor.
      *
-     * @param string $name
-     * @param array  $options
+     * @phpstan-param logger_stream_options $options
      *
-     * @throws Exception
+     * @throws InvalidStreamMode
      */
     public function __construct(
         protected string $name,
@@ -98,7 +97,7 @@ class Stream extends AbstractAdapter
     }
 
     /**
-     * @return string
+     * Stream name
      */
     public function getName(): string
     {
@@ -107,8 +106,6 @@ class Stream extends AbstractAdapter
 
     /**
      * Processes the message i.e. writes it to the file
-     *
-     * @param Item $item
      */
     public function process(Item $item): void
     {

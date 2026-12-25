@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -39,7 +39,7 @@ final class ExtractRealUriTest extends AbstractUnitTestCase
         $this->assertSame($expected, $actual);
 
         $expected = '/admin/private/businesses/list/my/123';
-        $actual = $router->protectedExtractRealUri(
+        $actual   = $router->protectedExtractRealUri(
             '/admin/private/businesses/list/my/123'
         );
         $this->assertSame($expected, $actual);

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * This file is part of the Phalcon.
+ * This file is part of the Phalcon Framework.
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
@@ -37,9 +37,10 @@ class Settings
     /**
      * PHP-level overrides. Keys stored here take priority over ini_get().
      *
-     * @var array
+     * @var array<string, mixed>
      */
     protected static array $overrides = [];
+
     /**
      * Hardcoded defaults - mirror of the C extension's compiled-in global
      * defaults. Used as the final fallback when ini_get() returns false
@@ -54,6 +55,7 @@ class Settings
         'orm.call_setters_on_hydration'         => false,
         'orm.case_insensitive_column_map'       => false,
         'orm.cast_last_insert_id_to_int'        => false,
+        'orm.cache_level'                       => 3,
         'orm.cast_on_hydrate'                   => false,
         'orm.column_renaming'                   => true,
         'orm.disable_assign_setters'            => false,
@@ -67,6 +69,7 @@ class Settings
         'orm.not_null_validations'              => true,
         'orm.resultset_empty_left_join_model'   => true,
         'orm.resultset_prefetch_records'        => 0,
+        'orm.unique_cache_id'                   => 3,
         'orm.update_snapshot_on_save'           => true,
         'orm.virtual_foreign_keys'              => true,
         'orm.dynamic_update'                    => true,
@@ -77,16 +80,12 @@ class Settings
      *
      * Resolution order:
      *   1. PHP-level override (set via Settings::set())
-     *   2. ini_get("phalcon.<key>") - the ini value, honouring php.ini / .htaccess
+     *   2. ini_get("phalcon.<key>") - the ini value, honoring php.ini / .htaccess
      *      (only available when the Phalcon C extension is loaded)
      *   3. Hardcoded default - mirrors the C extension's compiled-in defaults
      *   4. null - for unknown keys
-     *
-     * @param string $key
-     *
-     * @return bool|int|null
      */
-    public static function get(string $key): bool | int | null
+    public static function get(string $key): mixed
     {
         if (isset(self::$overrides[$key])) {
             return self::$overrides[$key];
@@ -96,7 +95,9 @@ class Settings
 
         if (false !== $value) {
             return match ($key) {
-                'orm.resultset_prefetch_records' => (int) $value,
+                'orm.cache_level',
+                'orm.resultset_prefetch_records',
+                'orm.unique_cache_id'            => (int) $value,
                 default                          => (bool) $value,
             };
         }
@@ -107,8 +108,6 @@ class Settings
     /**
      * Clears all PHP-level overrides, restoring get() to return ini_get()
      * fallback values (as configured in php.ini or .htaccess).
-     *
-     * @return void
      */
     public static function reset(): void
     {
@@ -122,13 +121,8 @@ class Settings
      * no other project sharing this PHP process is affected.
      *
      * Unknown keys are silently ignored.
-     *
-     * @param string   $key
-     * @param bool|int $value
-     *
-     * @return void
      */
-    public static function set(string $key, bool | int $value): void
+    public static function set(string $key, mixed $value): void
     {
         switch ($key) {
             case 'db.escape_identifiers':
@@ -137,6 +131,7 @@ class Settings
             case 'orm.call_setters_on_hydration':
             case 'orm.case_insensitive_column_map':
             case 'orm.cast_last_insert_id_to_int':
+            case 'orm.cache_level':
             case 'orm.cast_on_hydrate':
             case 'orm.column_renaming':
             case 'orm.disable_assign_setters':
@@ -150,6 +145,7 @@ class Settings
             case 'orm.not_null_validations':
             case 'orm.resultset_empty_left_join_model':
             case 'orm.resultset_prefetch_records':
+            case 'orm.unique_cache_id':
             case 'orm.update_snapshot_on_save':
             case 'orm.virtual_foreign_keys':
             case 'orm.dynamic_update':

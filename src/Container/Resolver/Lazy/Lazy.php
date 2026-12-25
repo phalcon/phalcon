@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,10 +33,18 @@ declare(strict_types=1);
 
 namespace Phalcon\Container\Resolver\Lazy;
 
+use Phalcon\Contracts\Container\ContainerTypes;
 use Phalcon\Contracts\Container\Resolver\Resolvable;
+use Phalcon\Contracts\Container\Service\Collection;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
+/**
+ * @phpstan-import-type container_arguments from ContainerTypes
+ */
 abstract class Lazy implements Resolvable
 {
+    use WeakTypesTrait;
+
     public function __invoke(object $ioc): mixed
     {
         return $this->resolve($ioc);
@@ -54,10 +62,8 @@ abstract class Lazy implements Resolvable
     }
 
     /**
-     * @param object                  $ioc
-     * @param array<array-key, mixed> $arguments
-     *
-     * @return array<array-key, mixed>
+     * @phpstan-param  container_arguments $arguments
+     * @phpstan-return container_arguments
      */
     protected function resolveArguments(object $ioc, array $arguments): array
     {
@@ -68,5 +74,35 @@ abstract class Lazy implements Resolvable
         }
 
         return $resolved;
+    }
+
+    /**
+     * Gets the service from the container with the container method
+     * ('get' or 'new') and calls the method of the service.
+     *
+     * @phpstan-param Lazy|string         $id
+     * @phpstan-param container_arguments $arguments
+     */
+    protected function resolveServiceCall(
+        object $ioc,
+        string $iocMethod,
+        mixed $id,
+        string $method,
+        array $arguments
+    ): mixed {
+        /** @var string $id */
+        $id        = $this->resolveArgument($ioc, $id);
+        $arguments = $this->resolveArguments($ioc, $arguments);
+        /**
+         * cphalcon calls the method in weak mode: an id that is not a string
+         * is used as a string.
+         *
+         * @var Collection $ioc
+         * @var object     $service
+         */
+        $service   = self::weakCallMethod($ioc, $iocMethod, [$id]);
+        $callback  = [$service, $method];
+
+        return self::weakCallArray($callback, $arguments);
     }
 }

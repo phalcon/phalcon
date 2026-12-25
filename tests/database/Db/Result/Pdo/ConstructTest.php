@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -52,5 +52,29 @@ final class ConstructTest extends AbstractDatabaseTestCase
             \PDOStatement::class,
             $result->getInternalResult()
         );
+    }
+
+    /**
+     * Tests Phalcon\Db\Result\Pdo :: __construct() - the parameters have the
+     * cphalcon names
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-18
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/832
+     */
+    public function testDbResultPdoConstructNamedArguments(): void
+    {
+        $db        = $this->container->get('db');
+        $statement = $db->getInternalHandler()->prepare(
+            'SELECT * FROM co_invoices'
+        );
+
+        $result = new PdoResult(
+            connection: $db,
+            result: $statement
+        );
+
+        $this->assertSame($statement, $result->getInternalResult());
     }
 }

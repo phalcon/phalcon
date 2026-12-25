@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model;
 
+use Phalcon\Messages\MessageInterface;
 use Phalcon\Mvc\ModelInterface;
 
 /**
@@ -26,8 +27,7 @@ class ValidationFailed extends Exception
     /**
      * Phalcon\Mvc\Model\ValidationFailed constructor
      *
-     * @param ModelInterface $model
-     * @param array          $validationMessages
+     * @phpstan-param list<MessageInterface> $validationMessages
      */
     public function __construct(
         protected ModelInterface $model,
@@ -52,7 +52,7 @@ class ValidationFailed extends Exception
     /**
      * Returns the complete group of messages produced in the validation
      *
-     * @return array
+     * @phpstan-return list<MessageInterface>
      */
     public function getMessages(): array
     {
@@ -61,8 +61,6 @@ class ValidationFailed extends Exception
 
     /**
      * Returns the model that generated the messages
-     *
-     * @return ModelInterface
      */
     public function getModel(): ModelInterface
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
@@ -19,21 +19,29 @@ declare(strict_types=1);
 namespace Phalcon\DataMapper\Pdo;
 
 use PDO;
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection\AbstractConnection;
 use Phalcon\DataMapper\Pdo\Exception\DriverNotSupported;
 use Phalcon\DataMapper\Pdo\Profiler\Profiler;
 use Phalcon\DataMapper\Pdo\Profiler\ProfilerInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function explode;
 
 /**
  * Provides array quoting, profiling, a new `perform()` method, new `fetch*()`
  * methods
+ *
+ * @phpstan-import-type datamapper_connection_arguments from DataMapperTypes
+ * @phpstan-import-type datamapper_pdo_options from DataMapperTypes
+ * @phpstan-import-type datamapper_queries from DataMapperTypes
  */
 class Connection extends AbstractConnection
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array
+     * @phpstan-var datamapper_connection_arguments
      */
     protected array $arguments = [];
 
@@ -43,12 +51,8 @@ class Connection extends AbstractConnection
      * This overrides the parent so that it can take connection attributes as a
      * constructor parameter, and set them after connection.
      *
-     * @param string            $dsn
-     * @param string            $username
-     * @param string            $password
-     * @param array             $options
-     * @param array             $queries
-     * @param ProfilerInterface $profiler
+     * @phpstan-param datamapper_pdo_options $options
+     * @phpstan-param datamapper_queries     $queries
      */
     public function __construct(
         string $dsn,
@@ -95,7 +99,7 @@ class Connection extends AbstractConnection
     /**
      * The purpose of this method is to hide sensitive data from stack traces.
      *
-     * @return array
+     * @phpstan-return array{arguments: datamapper_connection_arguments}
      */
     public function __debugInfo(): array
     {
@@ -116,6 +120,8 @@ class Connection extends AbstractConnection
     public function connect(): void
     {
         if (!$this->pdo) {
+            $this->fireBefore(Events::BEFORE_CONNECT);
+
             // connect
             $this->profiler->start(__FUNCTION__);
 
@@ -129,9 +135,11 @@ class Connection extends AbstractConnection
 
             $this->profiler->finish();
 
+            $this->fireManagerEvent(Events::AFTER_CONNECT, null, false);
+
             // connection-time queries
             foreach ($queries as $query) {
-                $this->exec($query);
+                self::weakCallMethod($this, 'exec', [$query]);
             }
         }
     }
@@ -141,10 +149,14 @@ class Connection extends AbstractConnection
      */
     public function disconnect(): void
     {
+        $this->fireBefore(Events::BEFORE_DISCONNECT);
+
         $this->profiler->start(__FUNCTION__);
 
         $this->pdo = null;
 
         $this->profiler->finish();
+
+        $this->fireManagerEvent(Events::AFTER_DISCONNECT, null, false);
     }
 }

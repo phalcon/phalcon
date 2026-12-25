@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,22 +14,22 @@ declare(strict_types=1);
 namespace Phalcon\Messages;
 
 use JsonSerializable;
+use Phalcon\Contracts\Messages\MessagesTypes;
 
 /**
  * Class Message
  *
  * Stores a message from various components
+ *
+ * @phpstan-import-type messages_message from MessagesTypes
+ * @phpstan-import-type messages_metadata from MessagesTypes
  */
 class Message implements MessageInterface, JsonSerializable
 {
     /**
      * Phalcon\Messages\Message constructor
      *
-     * @param string $message
-     * @param string $field
-     * @param string $type
-     * @param int    $code
-     * @param array  $metaData
+     * @param messages_metadata $metaData
      */
     public function __construct(
         protected string $message,
@@ -48,41 +48,29 @@ class Message implements MessageInterface, JsonSerializable
         return $this->message;
     }
 
-    /**
-     * @return int
-     */
     public function getCode(): int
     {
         return $this->code;
     }
 
-    /**
-     * @return string
-     */
     public function getField(): string
     {
         return $this->field;
     }
 
-    /**
-     * @return string
-     */
     public function getMessage(): string
     {
         return $this->message;
     }
 
     /**
-     * @return array
+     * @return messages_metadata
      */
     public function getMetaData(): array
     {
         return $this->metaData;
     }
 
-    /**
-     * @return string
-     */
     public function getType(): string
     {
         return $this->type;
@@ -91,8 +79,7 @@ class Message implements MessageInterface, JsonSerializable
     /**
      * Serializes the object for json_encode
      *
-     * @return array
-     * @link https://php.net/manual/en/jsonserializable.jsonserialize.php
+     * @return messages_message
      */
     public function jsonSerialize(): array
     {
@@ -107,10 +94,6 @@ class Message implements MessageInterface, JsonSerializable
 
     /**
      * Sets code for the message
-     *
-     * @param int $code
-     *
-     * @return MessageInterface
      */
     public function setCode(int $code): MessageInterface
     {
@@ -121,10 +104,6 @@ class Message implements MessageInterface, JsonSerializable
 
     /**
      * Sets field name related to message
-     *
-     * @param string $field
-     *
-     * @return MessageInterface
      */
     public function setField(string $field): MessageInterface
     {
@@ -135,10 +114,6 @@ class Message implements MessageInterface, JsonSerializable
 
     /**
      * Sets verbose message
-     *
-     * @param string $message
-     *
-     * @return MessageInterface
      */
     public function setMessage(string $message): MessageInterface
     {
@@ -150,9 +125,7 @@ class Message implements MessageInterface, JsonSerializable
     /**
      * Sets message metadata
      *
-     * @param array $metaData
-     *
-     * @return MessageInterface
+     * @param messages_metadata $metaData
      */
     public function setMetaData(array $metaData): MessageInterface
     {
@@ -163,10 +136,6 @@ class Message implements MessageInterface, JsonSerializable
 
     /**
      * Sets message type
-     *
-     * @param string $type
-     *
-     * @return MessageInterface
      */
     public function setType(string $type): MessageInterface
     {

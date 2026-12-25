@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -83,15 +83,13 @@ final class LocalParameterTest extends AbstractUnitTestCase
         );
     }
 
-    public function testImagePositionalLocalInArrayIsIgnored(): void
+    public function testImagePositionalLocalFalse(): void
     {
         /**
-         * In the PHP port this positional override sits inside the
-         * `is_string()` branch, so for an array it never runs and `local`
-         * stays at the method argument default (true).
+         * `local` is read from the positional index 1 of the array.
          */
         $this->assertSame(
-            '<img src="https://phalcon.io/img/logo.png">',
+            '<img src="img/logo.png">',
             Tag::image(['img/logo.png', false])
         );
     }
@@ -151,46 +149,32 @@ final class LocalParameterTest extends AbstractUnitTestCase
         );
     }
 
-    public function testLinkToLocalKeyFalse(): void
+    public function testLinkToIgnoresEveryLocalChannel(): void
     {
         /**
-         * `local` is read from the "local" key, which is also removed from the
+         * None of the `local` channels reaches the generated URL. linkTo()
+         * hands `local` to Url::get(), where the parameter cannot tell an
+         * explicit false from an omitted argument, so it is always resolved
+         * from the URI instead. The "local" key is still removed from the
          * rendered attributes.
          */
-        $this->assertSame(
-            '<a href="admin/products">Products</a>',
-            Tag::linkTo(['admin/products', 'Products', 'local' => false])
-        );
-    }
+        $expected = '<a href="https://phalcon.io/admin/products">Products</a>';
 
-    public function testLinkToMethodArgFalseArrayIsIgnored(): void
-    {
-        /**
-         * For array input the `$local` method argument is ignored; `local`
-         * defaults to true unless overridden inside the array.
-         */
         $this->assertSame(
-            '<a href="https://phalcon.io/admin/products">Products</a>',
-            Tag::linkTo(['admin/products', 'Products'], null, false)
-        );
-    }
-
-    public function testLinkToMethodArgFalseString(): void
-    {
-        $this->assertSame(
-            '<a href="admin/products">Products</a>',
+            $expected,
             Tag::linkTo('admin/products', 'Products', false)
         );
-    }
-
-    public function testLinkToPositionalLocalFalse(): void
-    {
-        /**
-         * `local` is read from the positional index 2 of the array.
-         */
         $this->assertSame(
-            '<a href="admin/products">Products</a>',
+            $expected,
             Tag::linkTo(['admin/products', 'Products', false])
+        );
+        $this->assertSame(
+            $expected,
+            Tag::linkTo(['admin/products', 'Products', 'local' => false])
+        );
+        $this->assertSame(
+            $expected,
+            Tag::linkTo(['admin/products', 'Products'], null, false)
         );
     }
 
@@ -214,14 +198,14 @@ final class LocalParameterTest extends AbstractUnitTestCase
         );
     }
 
-    public function testStylesheetLinkMethodArgFalseArrayIsIgnored(): void
+    public function testStylesheetLinkMethodArgFalseArray(): void
     {
         /**
-         * For array input the `$local` method argument is ignored because the
-         * method resets `local` to true before inspecting the array.
+         * For array input the `$local` method argument still applies, because
+         * nothing in the array overrides it - the same as javascriptInclude().
          */
         $this->assertSame(
-            '<link rel="stylesheet" type="text/css" href="https://phalcon.io/css/style.css">' . PHP_EOL,
+            '<link rel="stylesheet" type="text/css" href="css/style.css">' . PHP_EOL,
             Tag::stylesheetLink(['css/style.css'], false)
         );
     }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -39,22 +39,31 @@ class BeanstalkProducer extends AbstractProducer
 {
     /**
      * Default Beanstalkd priority (0 = most urgent).
+     *
+     * @var int
      */
     public const DEFAULT_PRIORITY = 100;
 
+    /**
+     * Delivery delay in milliseconds, or null when not set.
+     */
     protected ?int $deliveryDelay = null;
+
+    /**
+     * Job priority, or null when not set.
+     */
     protected ?int $priority      = null;
 
     public function __construct(protected BeanstalkContext $context)
     {
     }
 
-    public function getDeliveryDelay(): ?int
+    public function getDeliveryDelay(): int | null
     {
         return $this->deliveryDelay;
     }
 
-    public function getPriority(): ?int
+    public function getPriority(): int | null
     {
         return $this->priority;
     }
@@ -78,14 +87,14 @@ class BeanstalkProducer extends AbstractProducer
 
     public function setDeliveryDelay(mixed $deliveryDelay = null): ProducerInterface
     {
-        $this->deliveryDelay = $deliveryDelay === null ? null : (int) $deliveryDelay;
+        $this->deliveryDelay = is_scalar($deliveryDelay) ? (int) $deliveryDelay : null;
 
         return $this;
     }
 
     public function setPriority(mixed $priority = null): ProducerInterface
     {
-        $this->priority = $priority === null ? null : (int) $priority;
+        $this->priority = is_scalar($priority) ? (int) $priority : null;
 
         return $this;
     }

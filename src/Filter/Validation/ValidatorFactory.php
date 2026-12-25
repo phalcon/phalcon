@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation;
 
-use Exception as BaseException;
-use Phalcon\Filter\Validation\Exception;
+use Phalcon\Contracts\Filter\FilterTypes;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Filter\Validation\Validator\Alnum;
 use Phalcon\Filter\Validation\Validator\Alpha;
 use Phalcon\Filter\Validation\Validator\Between;
@@ -36,16 +36,16 @@ use Phalcon\Filter\Validation\Validator\Regex;
 use Phalcon\Filter\Validation\Validator\StringLength;
 use Phalcon\Filter\Validation\Validator\Uniqueness;
 use Phalcon\Filter\Validation\Validator\Url;
-use Phalcon\Traits\Factory\FactoryTrait;
 
-class ValidatorFactory
+/**
+ * @phpstan-import-type filter_validator_services from FilterTypes
+ */
+class ValidatorFactory extends AbstractFactory
 {
-    use FactoryTrait;
-
     /**
      * Constructor.
      *
-     * @param array $services
+     * @phpstan-param filter_validator_services $services
      */
     public function __construct(array $services = [])
     {
@@ -54,21 +54,17 @@ class ValidatorFactory
 
     /**
      * Creates a new instance
-     *
-     * @param string $name
-     *
-     * @return ValidatorInterface
-     * @throws BaseException
      */
     public function newInstance(string $name): ValidatorInterface
     {
+        /** @phpstan-var class-string<ValidatorInterface> $definition */
         $definition = $this->getService($name);
 
         return new $definition();
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -78,7 +74,7 @@ class ValidatorFactory
     /**
      * Returns the available adapters
      *
-     * @return string[]
+     * @return array<string, string>
      */
     protected function getServices(): array
     {

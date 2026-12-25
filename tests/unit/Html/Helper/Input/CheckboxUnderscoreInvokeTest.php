@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,11 +22,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 final class CheckboxUnderscoreInvokeTest extends AbstractUnitTestCase
 {
-    /**
-     * @param string $type
-     *
-     * @return array
-     */
     public static function getExamples(string $type): array
     {
         return [
@@ -159,17 +156,11 @@ final class CheckboxUnderscoreInvokeTest extends AbstractUnitTestCase
         ];
     }
 
-    /**
-     * @return array
-     */
     public static function getExamplesCheckbox(): array
     {
         return self::getExamples('checkbox');
     }
 
-    /**
-     * @return array
-     */
     public static function getExamplesRadio(): array
     {
         return self::getExamples('radio');
@@ -251,5 +242,29 @@ final class CheckboxUnderscoreInvokeTest extends AbstractUnitTestCase
         $expected = $renderXhtml;
         $actual   = (string) $result;
         $this->assertSame($expected, $actual);
+    }
+
+    public function testLabelTextIsEscaped(): void
+    {
+        $checkbox = new Checkbox(new Escaper());
+
+        $html = (string) $checkbox('agree', '1', [])
+            ->label(['text' => '<script>alert(1)</script>']);
+
+        $this->assertStringNotContainsString('<script>', $html);
+    }
+
+    public function testRadioLabelTextIsEscaped(): void
+    {
+        $radio = new Radio(new Escaper());
+
+        $html = (string) $radio('agree', '1', [])
+            ->label(['text' => '<script>alert(1)</script>']);
+
+        $this->assertStringNotContainsString('<script>', $html);
+        $this->assertStringContainsString(
+            '&lt;script&gt;alert(1)&lt;/script&gt;',
+            $html
+        );
     }
 }

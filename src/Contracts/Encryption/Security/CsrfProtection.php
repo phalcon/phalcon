@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,7 +17,7 @@ interface CsrfProtection
 {
     public function checkToken(
         string | null $tokenKey = null,
-        string | null $tokenValue = null,
+        mixed $tokenValue = null,
         bool $destroyIfValid = true
     ): bool;
 
@@ -26,6 +26,7 @@ interface CsrfProtection
     public function getRequestToken(): string | null;
 
     public function getSessionToken(): string | null;
+
     public function getToken(): string | null;
 
     public function getTokenKey(): string | null;

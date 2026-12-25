@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -61,6 +61,54 @@ final class GetMultipleTest extends AbstractUnitTestCase
         ];
         $actual   = $adapter->getMultiple([$key1, $key2, 'unknown'], 'default-unknown');
         $this->assertEquals($expected, $actual);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    public function testCacheCacheGetMultipleIntKeys(): void
+    {
+        $factory = new AdapterFactory(new SerializerFactory());
+        $adapter = new Cache($factory->newInstance('memory'));
+
+        $adapter->set('1', 'one');
+
+        $expected = [
+            1 => 'one',
+            2 => 'default',
+        ];
+        $actual   = $adapter->getMultiple([1, 2], 'default');
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    #[RequiresPhpExtension('redis')]
+    public function testCacheCacheGetMultipleIntKeysRedis(): void
+    {
+        $options           = Talon::settings()->getServiceOptions('redis');
+        $options['prefix'] = uniqid('ph-int-');
+
+        $factory = new AdapterFactory(new SerializerFactory());
+        $adapter = new Cache($factory->newInstance('redis', $options));
+
+        $adapter->set('1', 'one');
+
+        $expected = [
+            1 => 'one',
+            2 => 'default',
+        ];
+        $actual   = $adapter->getMultiple([1, 2], 'default');
+        $this->assertSame($expected, $actual);
+
+        $adapter->delete('1');
     }
 
     /**

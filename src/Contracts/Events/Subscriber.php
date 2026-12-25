@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,13 +26,25 @@ namespace Phalcon\Contracts\Events;
  *       ['methodName1'],
  *       ['methodName2', priority],
  *   ]
+ *
+ * Keys can be either a Phalcon event string (e.g. "db:beforeQuery") or a
+ * fully qualified event class name.
+ *
+ * Wildcard subscriptions: Phalcon's manager fires both the prefix queue and
+ * the full-name queue (e.g. "db" is fired before "db:beforeQuery"). To
+ * subscribe to every event of a component, use the prefix as the key:
+ *
+ *   'db' => 'onAnyDbEvent'   // fires for db:beforeQuery, db:afterQuery, ...
+ *
+ * @phpstan-import-type events_subscribed_events from EventsTypes
  */
 interface Subscriber
 {
     /**
-     * Returns a map of event name => listener config.
+     * Returns a map of event name => listener config. Called once per
+     * Manager::addSubscriber() / removeSubscriber() call.
      *
-     * @return array
+     * @phpstan-return events_subscribed_events
      */
     public static function getSubscribedEvents(): array;
 }

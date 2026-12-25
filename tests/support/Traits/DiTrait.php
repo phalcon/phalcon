@@ -5,8 +5,8 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the
- * LICENSE.txt file that was distributed with this source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -15,7 +15,6 @@ namespace Phalcon\Tests\Support\Traits;
 
 use PDO;
 use Phalcon\Annotations\Adapter\Memory as AnnotationsMemory;
-use Phalcon\Annotations\Annotations;
 use Phalcon\Cache\Adapter\Libmemcached as StorageLibmemcached;
 use Phalcon\Cache\Adapter\Stream as StorageStream;
 use Phalcon\Cache\AdapterFactory;
@@ -96,6 +95,10 @@ trait DiTrait
     protected function newDbConnection(string $driver): AdapterInterface
     {
         switch ($driver) {
+            case 'mariadb':
+                $options = Talon::settings()->getDatabaseOptions('mariadb');
+                $driver  = 'mysql';
+                break;
             case 'mysql':
                 $options = Talon::settings()->getDatabaseOptions('mysql');
                 break;
@@ -172,10 +175,9 @@ trait DiTrait
      */
     protected function newDbService(): AdapterInterface
     {
-        $connection = $this->getPdoConnection();
-        $driver     = $connection->getAttribute(PDO::ATTR_DRIVER_NAME);
-
-        return $this->newDbConnection($driver);
+        // Not ATTR_DRIVER_NAME - MariaDB reports `mysql` there, which would
+        // point this at the MySQL server.
+        return $this->newDbConnection(self::getDatabaseDriver());
     }
 
     /**
@@ -199,7 +201,7 @@ trait DiTrait
     {
         switch ($service) {
             case 'annotations':
-                return new Annotations(new AnnotationsMemory(new SerializerFactory()));
+                return new AnnotationsMemory();
             case 'cliFactoryDefault':
                 return new CliFactoryDefault();
             case 'console':

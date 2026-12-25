@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -29,7 +29,7 @@ class IntVal implements Sanitizer
      *
      * @return int
      */
-    public function __invoke(mixed $input): int
+    public function __invoke(mixed $input)
     {
         return (int)filter_var($input, FILTER_SANITIZE_NUMBER_INT);
     }

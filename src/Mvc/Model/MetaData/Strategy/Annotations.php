@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model\MetaData\Strategy;
 
-use Phalcon\Annotations\Parser\Collection;
+use Phalcon\Annotations\Adapter\AdapterInterface;
+use Phalcon\Annotations\Collection;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Column;
 use Phalcon\Di\DiInterface;
 use Phalcon\Mvc\Model\Exception;
@@ -23,17 +25,20 @@ use Phalcon\Mvc\Model\MetaData\Exceptions\NoAnnotationsForClass;
 use Phalcon\Mvc\Model\MetaData\Exceptions\NoPropertyAnnotationsForClass;
 use Phalcon\Mvc\ModelInterface;
 
+/**
+ * @phpstan-import-type mvc_metadata_index from MvcTypes
+ */
 class Annotations implements StrategyInterface
 {
     /**
-     * @param ModelInterface                  $model
-     * @param DiInterface   $container
+     * Read the model's column map, this can't be inferred
      *
-     * @return array
-     * @throws \Phalcon\Annotations\Parser\Exception
+     * @throws \Phalcon\Annotations\Exception
      * @throws Exception
+     *
+     * @phpstan-return mvc_metadata_index
      */
-    public function getColumnMaps(ModelInterface $model, DiInterface $container): array
+    final public function getColumnMaps(ModelInterface $model, DiInterface $container): array
     {
         $propertiesAnnotations = $this->getProperties($model, $container);
 
@@ -57,6 +62,8 @@ class Annotations implements StrategyInterface
             /**
              * Check if annotation has the "column" named parameter
              */
+            // The "column" parameter of the annotation names the column.
+            /** @var string $columnName */
             $columnName = $columnAnnotations->getNamedParameter("column");
             if (empty($columnName)) {
                 $columnName = $property;
@@ -81,14 +88,14 @@ class Annotations implements StrategyInterface
     }
 
     /**
-     * @param ModelInterface                  $model
-     * @param DiInterface   $container
+     * The meta-data is obtained by reading the column descriptions from the database information schema
      *
-     * @return array
-     * @throws \Phalcon\Annotations\Parser\Exception
+     * @throws \Phalcon\Annotations\Exception
      * @throws Exception
+     *
+     * @phpstan-return mvc_metadata_index
      */
-    public function getMetaData(ModelInterface $model, DiInterface $container): array
+    final public function getMetaData(ModelInterface $model, DiInterface $container): array
     {
         $propertiesAnnotations = $this->getProperties($model, $container);
 
@@ -125,6 +132,8 @@ class Annotations implements StrategyInterface
             /**
              * Check if annotation has the "column" named parameter
              */
+            // The "column" parameter of the annotation names the column.
+            /** @var string $columnName */
             $columnName = $columnAnnotations->getNamedParameter("column");
 
             if (empty($columnName)) {
@@ -221,22 +230,34 @@ class Annotations implements StrategyInterface
 
             /**
              * Column will be skipped on INSERT operation
+             *
+             * A docblock writes snake_case. An attribute writes camelCase,
+             * because PSR-12 does not allow snake_case parameter names.
              */
-            if ($columnAnnotations->getNamedParameter("skipOnInsert")) {
+            if (
+                $columnAnnotations->getNamedParameter("skip_on_insert") ||
+                $columnAnnotations->getNamedParameter("skipOnInsert")
+            ) {
                 $skipOnInsert[$columnName] = true;
             }
 
             /**
              * Column will be skipped on UPDATE operation
              */
-            if ($columnAnnotations->getNamedParameter("skipOnUpdate")) {
+            if (
+                $columnAnnotations->getNamedParameter("skip_on_update") ||
+                $columnAnnotations->getNamedParameter("skipOnUpdate")
+            ) {
                 $skipOnUpdate[$columnName] = true;
             }
 
             /**
              * Allow empty strings for column
              */
-            if ($columnAnnotations->getNamedParameter("allowEmptyString")) {
+            if (
+                $columnAnnotations->getNamedParameter("allow_empty_string") ||
+                $columnAnnotations->getNamedParameter("allowEmptyString")
+            ) {
                 $emptyStringValues[$columnName] = $columnName;
             }
 
@@ -251,7 +272,13 @@ class Annotations implements StrategyInterface
              * If column has default value or column is nullable and default
              * value is null
              */
-            $defaultValue = $columnAnnotations->getNamedParameter("default");
+            /**
+             * `default` is a Zephir keyword, so the attribute names it
+             * `defaultValue`.
+             */
+            $defaultValue = $columnAnnotations->getNamedParameter("default")
+                ?? $columnAnnotations->getNamedParameter("defaultValue");
+
             if ($defaultValue !== null || $columnAnnotations->getNamedParameter("nullable")) {
                 $defaultValues[$columnName] = $defaultValue;
             }
@@ -279,11 +306,10 @@ class Annotations implements StrategyInterface
     }
 
     /**
-     * @param ModelInterface                  $model
-     * @param DiInterface   $container
-     *
      * @return Collection[]
      * @throws Exception
+     *
+     * @phpstan-return array<string, Collection>
      */
     private function getProperties(ModelInterface $model, DiInterface $container): array
     {
@@ -291,7 +317,7 @@ class Annotations implements StrategyInterface
             throw new InvalidContainer();
         }
 
-        /** @var \Phalcon\Annotations\Annotations $annotations */
+        /** @var AdapterInterface $annotations */
         $annotations = $container->get("annotations");
 
         $className  = get_class($model);
@@ -304,9 +330,11 @@ class Annotations implements StrategyInterface
         /**
          * Get the properties defined in
          */
+        // The annotations of every property are keyed by the property name.
+        /** @var array<string, Collection> $propertiesAnnotations */
         $propertiesAnnotations = $reflection->getPropertiesAnnotations();
 
-        if (0 === count($propertiesAnnotations)) {
+        if (empty($propertiesAnnotations)) {
             throw new NoPropertyAnnotationsForClass($className);
         }
 

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,12 +25,8 @@ interface BinderInterface
     /**
      * Bind models into params in proper handler
      *
-     * @param object      $handler
-     * @param array       $params
-     * @param string      $cacheKey
-     * @param string|null $methodName
-     *
-     * @return array
+     * @phpstan-param array<array-key, mixed> $params
+     * @phpstan-return array<array-key, mixed>
      */
     public function bindToHandler(
         object $handler,
@@ -42,23 +38,17 @@ interface BinderInterface
     /**
      * Gets active bound models
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function getBoundModels(): array;
 
     /**
      * Gets cache instance
-     *
-     * @return AdapterInterface
      */
     public function getCache(): AdapterInterface;
 
     /**
      * Sets cache instance
-     *
-     * @param AdapterInterface $cache
-     *
-     * @return BinderInterface
      */
     public function setCache(AdapterInterface $cache): BinderInterface;
 }

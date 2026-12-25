@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,11 +13,13 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model;
 
+use Phalcon\Annotations\Exceptions\InvalidSourceTable;
+use Phalcon\Annotations\Models\MetaData\Source;
 use Phalcon\Contracts\Mvc\Model\Relation\CacheKeyProvider;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Adapter\AdapterInterface;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
 use Phalcon\Events\ManagerInterface as EventsManagerInterface;
@@ -75,46 +77,50 @@ use function strtolower;
  *
  * $invoice = new Invoices($di);
  * ```
+ *
+ * @phpstan-import-type mvc_manager_relations from MvcTypes
+ * @phpstan-import-type mvc_model_bind_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_types from MvcTypes
+ * @phpstan-import-type mvc_model_parameters from MvcTypes
+ * @phpstan-import-type mvc_relation_options from MvcTypes
  */
 class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareInterface
 {
     use EventsAwareTrait;
-    use InjectionAwareTrait;
     use UncamelizeTrait;
 
     /**
-     * @var array
+     * @phpstan-var array<string, RelationInterface>
      */
     protected array $aliases = [];
 
     /**
      * Models' behaviors
      *
-     * @var array
+     * @phpstan-var array<string, array<int, BehaviorInterface>>
      */
     protected array $behaviors = [];
 
     /**
      * Belongs to relations
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $belongsTo = [];
 
     /**
      * All the relationships by model
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $belongsToSingle = [];
 
-    /**
-     * @var BuilderInterface|null
-     */
     protected BuilderInterface | null $builder = null;
 
+    protected DiInterface | null $container = null;
+
     /**
-     * @var array
+     * @phpstan-var array<string, EventsManagerInterface>
      */
     protected array $customEventsManager = [];
 
@@ -123,136 +129,132 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * request cycle. Used by the sticky mechanism to route reads to the write
      * connection after a write.
      *
-     * @var array
+     * @phpstan-var array<string, bool>
      */
     protected array $dirtyWriteServices = [];
 
     /**
      * Does the model use dynamic update, instead of updating all rows?
      *
-     * @var array
+     * @phpstan-var array<string, bool>
      */
     protected array $dynamicUpdate = [];
 
     /**
      * Has many relations
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasMany = [];
 
     /**
      * Has many relations by model
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasManySingle = [];
 
     /**
      * Has many-Through relations
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasManyToMany = [];
 
     /**
      * Has many-Through relations by model
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasManyToManySingle = [];
 
     /**
      * Has one relations
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasOne = [];
 
     /**
      * Has one relations by model
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasOneSingle = [];
 
     /**
      * Has one through relations
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasOneThrough = [];
 
     /**
      * Has one through relations by model
      *
-     * @var array
+     * @phpstan-var mvc_manager_relations
      */
     protected array $hasOneThroughSingle = [];
 
     /**
      * Mark initialized models
      *
-     * @var array
+     * @phpstan-var array<string, bool>
      */
     protected array $initialized = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, bool>
      */
     protected array $keepSnapshots = [];
 
     /**
      * Last model initialized
-     *
-     * @var ModelInterface|null
      */
     protected ModelInterface | null $lastInitialized = null;
 
     /**
      * Last query created/executed
-     *
-     * @var QueryInterface|null
      */
     protected QueryInterface | null $lastQuery = null;
 
     /**
-     * @var array
+     * @phpstan-var array<string, array<string, bool>>
      */
     protected array $modelVisibility = [];
 
-    /**
-     * @var string
-     */
     protected string $prefix = "";
 
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $readConnectionServices = [];
+
     /**
      * Stores a list of reusable instances
      *
-     * @var array
+     * @phpstan-var array<string, mixed>
      */
     protected array $reusable = [];
+
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $schemas = [];
+
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $sources = [];
+
     /**
      * Whether reads should stick to the write connection after a write has
      * occurred during the current request cycle.
-     *
-     * @var bool
      */
     protected bool $sticky = false;
+
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $writeConnectionServices = [];
 
@@ -265,10 +267,93 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     }
 
     /**
-     * Binds a behavior to a model
+     * Merge two arrays of find parameters
      *
-     * @param ModelInterface    $model
-     * @param BehaviorInterface $behavior
+     * The order matters. Conditions coming from key 0 or "conditions" are
+     * ANDed in argument order; `bind` and `bindTypes` are merged for the
+     * second argument only and assigned outright for the first. Pass the
+     * parameters whose bindings must survive as the second argument.
+     *
+     * Static because it reads nothing but its arguments, and public so bulk
+     * loaders can reuse the merge instead of duplicating these semantics.
+     *
+     * @phpstan-return mvc_model_parameters
+     */
+    final public static function mergeFindParameters(
+        mixed $findParamsOne,
+        mixed $findParamsTwo
+    ): array {
+        $findParams = [];
+
+        if (is_string($findParamsOne)) {
+            $findParamsOne = [
+                "conditions" => $findParamsOne,
+            ];
+        }
+
+        if (is_string($findParamsTwo)) {
+            $findParamsTwo = [
+                "conditions" => $findParamsTwo,
+            ];
+        }
+
+        if (is_array($findParamsOne)) {
+            foreach ($findParamsOne as $key => $value) {
+                if ($key === 0 || $key === "conditions") {
+                    // The conditions of a find are a string.
+                    /** @var string $value */
+                    if (!isset($findParams[0])) {
+                        $findParams[0] = $value;
+                    } else {
+                        /** @var string $existing */
+                        $existing = $findParams[0];
+
+                        $findParams[0] = "(" . $existing . ") AND (" . $value . ")";
+                    }
+                } else {
+                    $findParams[$key] = $value;
+                }
+            }
+        }
+
+        if (is_array($findParamsTwo)) {
+            foreach ($findParamsTwo as $key => $value) {
+                if ($key === 0 || $key === "conditions") {
+                    // The conditions of a find are a string.
+                    /** @var string $value */
+                    if (!isset($findParams[0])) {
+                        $findParams[0] = $value;
+                    } else {
+                        /** @var string $existing */
+                        $existing = $findParams[0];
+
+                        $findParams[0] = "(" . $existing . ") AND (" . $value . ")";
+                    }
+                } elseif ($key === "bind" || $key === "bindTypes") {
+                    if (is_array($value)) {
+                        if (!isset($findParams[$key])) {
+                            $findParams[$key] = $value;
+                        } else {
+                            /** @var array<array-key, mixed> $merged */
+                            $merged = $findParams[$key];
+
+                            $findParams[$key] = array_merge(
+                                $merged,
+                                $value
+                            );
+                        }
+                    }
+                } else {
+                    $findParams[$key] = $value;
+                }
+            }
+        }
+
+        return $findParams;
+    }
+
+    /**
+     * Binds a behavior to a model
      */
     public function addBehavior(
         ModelInterface $model,
@@ -289,13 +374,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Setup a relation reverse many to one between two models
      *
-     * @param ModelInterface $model
-     * @param mixed          $fields
-     * @param string         $referencedModel
-     * @param mixed          $referencedFields
-     * @param array          $options
-     *
-     * @return RelationInterface
+     * @phpstan-param mvc_relation_options $options
      */
     public function addBelongsTo(
         ModelInterface $model,
@@ -314,7 +393,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         /**
          * Check if the number of fields are the same
          */
-        if (is_array($referencedFields) && count($fields) != count($referencedFields)) {
+        // The fields and the referenced fields always have the same form. An
+        // array of referenced fields means an array of fields.
+        /** @var array<array-key, string> $fields */
+        if (
+            is_array($referencedFields)
+            && $this->getFieldsCount($fields) != $this->getFieldsCount($referencedFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "BelongsTo",
                 $entityName,
@@ -381,13 +466,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Setup a relation 1-n between two models
      *
-     * @param ModelInterface $model
-     * @param mixed          $fields
-     * @param string         $referencedModel
-     * @param mixed          $referencedFields
-     * @param array          $options
-     *
-     * @return RelationInterface
+     * @phpstan-param mvc_relation_options $options
      */
     public function addHasMany(
         ModelInterface $model,
@@ -405,7 +484,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         /**
          * Check if the number of fields are the same
          */
-        if (is_array($referencedFields) && count($fields) != count($referencedFields)) {
+        // The fields and the referenced fields always have the same form. An
+        // array of referenced fields means an array of fields.
+        /** @var array<array-key, string> $fields */
+        if (
+            is_array($referencedFields)
+            && $this->getFieldsCount($fields) != $this->getFieldsCount($referencedFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "HasMany",
                 $entityName,
@@ -472,16 +557,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Setups a relation n-m between two models
      *
-     * @param ModelInterface $model
-     * @param mixed          $fields
-     * @param string         $intermediateModel
-     * @param mixed          $intermediateFields
-     * @param mixed          $intermediateReferencedFields
-     * @param string         $referencedModel
-     * @param mixed          $referencedFields
-     * @param array          $options
-     *
-     * @return RelationInterface
+     * @phpstan-param mvc_relation_options $options
      */
     public function addHasManyToMany(
         ModelInterface $model,
@@ -506,7 +582,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * Check if the number of fields are the same from the model to the
          * intermediate model
          */
-        if (is_array($intermediateFields) && count($fields) != count($intermediateFields)) {
+        // The fields and the referenced fields always have the same form. An
+        // array of referenced fields means an array of fields.
+        /** @var array<array-key, string> $fields */
+        if (
+            is_array($intermediateFields)
+            && $this->getFieldsCount($fields) != $this->getFieldsCount($intermediateFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "HasManytoMany",
                 $entityName,
@@ -518,7 +600,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * Check if the number of fields are the same from the intermediate
          * model to the referenced model
          */
-        if (is_array($intermediateReferencedFields) && count($fields) != count($intermediateFields)) {
+        // The intermediate fields have the same form as the fields.
+        /** @var array<array-key, string> $intermediateFields */
+        if (
+            is_array($intermediateReferencedFields)
+            && $this->getFieldsCount($intermediateReferencedFields)
+            != $this->getFieldsCount($referencedFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "HasManytoMany",
                 $entityName,
@@ -600,13 +688,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Setup a 1-1 relation between two models
      *
-     * @param ModelInterface $model
-     * @param mixed          $fields
-     * @param string         $referencedModel
-     * @param mixed          $referencedFields
-     * @param array          $options
-     *
-     * @return RelationInterface
+     * @phpstan-param mvc_relation_options $options
      */
     public function addHasOne(
         ModelInterface $model,
@@ -624,7 +706,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         /**
          * Check if the number of fields are the same
          */
-        if (is_array($referencedFields) && count($fields) != count($referencedFields)) {
+        // The fields and the referenced fields always have the same form. An
+        // array of referenced fields means an array of fields.
+        /** @var array<array-key, string> $fields */
+        if (
+            is_array($referencedFields)
+            && $this->getFieldsCount($fields) != $this->getFieldsCount($referencedFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "HasOne",
                 $entityName,
@@ -691,16 +779,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Setups a relation 1-1 between two models using an intermediate model
      *
-     * @param ModelInterface $model
-     * @param mixed          $fields
-     * @param string         $intermediateModel
-     * @param mixed          $intermediateFields
-     * @param mixed          $intermediateReferencedFields
-     * @param string         $referencedModel
-     * @param mixed          $referencedFields
-     * @param array          $options
-     *
-     * @return RelationInterface
+     * @phpstan-param mvc_relation_options $options
      */
     public function addHasOneThrough(
         ModelInterface $model,
@@ -725,7 +804,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * Check if the number of fields are the same from the model to the
          * intermediate model
          */
-        if (is_array($intermediateFields) && count($fields) != count($intermediateFields)) {
+        // The fields and the referenced fields always have the same form. An
+        // array of referenced fields means an array of fields.
+        /** @var array<array-key, string> $fields */
+        if (
+            is_array($intermediateFields)
+            && $this->getFieldsCount($fields) != $this->getFieldsCount($intermediateFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "HasOneThrough",
                 $entityName,
@@ -737,7 +822,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * Check if the number of fields are the same from the intermediate
          * model to the referenced model
          */
-        if (is_array($intermediateReferencedFields) && count($fields) != count($intermediateFields)) {
+        // The intermediate fields have the same form as the fields.
+        /** @var array<array-key, string> $intermediateFields */
+        if (
+            is_array($intermediateReferencedFields)
+            && $this->getFieldsCount($intermediateReferencedFields)
+            != $this->getFieldsCount($referencedFields)
+        ) {
             throw new ReferencedFieldsMismatch(
                 "HasOneThrough",
                 $entityName,
@@ -827,22 +918,19 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Creates a Phalcon\Mvc\Model\Query\Builder
      *
-     * @param array|string|null $params
-     *
-     * @return BuilderInterface
      * @throws Exception
      */
-    public function createBuilder(array | string | null $params = null): BuilderInterface
+    public function createBuilder(mixed $params = null): BuilderInterface
     {
-        $this->checkContainer(
-            ManagerOrmServicesUnavailable::class,
-            'the services related to the ORM'
-        );
+        if (!is_object($this->container)) {
+            throw new ManagerOrmServicesUnavailable();
+        }
 
         /**
          * Gets Builder instance from DI container
          */
-        $this->builder = $this->container->get(
+        /** @var BuilderInterface $builder */
+        $builder = $this->container->get(
             "Phalcon\\Mvc\\Model\\Query\\Builder",
             [
                 $params,
@@ -850,27 +938,26 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             ]
         );
 
+        $this->builder = $builder;
+
         return $this->builder;
     }
 
     /**
      * Creates a Phalcon\Mvc\Model\Query without execute it
      *
-     * @param string $phql
-     *
-     * @return QueryInterface
      * @throws Exception
      */
     public function createQuery(string $phql): QueryInterface
     {
-        $this->checkContainer(
-            ManagerOrmServicesUnavailable::class,
-            'the services related to the ORM'
-        );
+        if (!is_object($this->container)) {
+            throw new ManagerOrmServicesUnavailable();
+        }
 
         /**
          * Create a query
          */
+        /** @var QueryInterface $query */
         $query = $this->container->get(
             "Phalcon\\Mvc\\Model\\Query",
             [$phql, $this->container]
@@ -904,32 +991,78 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * $manager->executeQuery('DELETE FROM Invoices WHERE inv_id = :id:', ['id' => 1]);
      * ```
      *
-     * @param string     $phql
-     * @param array|null $placeholders
-     * @param array|null $types
-     *
      * @return ResultsetInterface|StatusInterface
      * @throws Exception
      */
     public function executeQuery(
         string $phql,
-        array | null $placeholders = null,
-        array | null $types = null
-    ): mixed {
+        mixed $placeholders = null,
+        mixed $types = null
+    ) {
         $query = $this->createQuery($phql);
 
         if (null !== $placeholders) {
+            // The placeholders are the values for the bound parameters.
+            /** @var mvc_model_bind_params $placeholders */
             $query->setBindParams($placeholders);
         }
 
         if (null !== $types) {
+            // The types are column type constants.
+            /** @var mvc_model_bind_types $types */
             $query->setBindTypes($types);
         }
 
         /**
          * Execute the query
          */
+        /** @var ResultsetInterface|StatusInterface */
         return $query->execute();
+    }
+
+    /**
+     * Checks whether a model has a belongsTo relation with another model
+     * @deprecated
+     */
+    public function existsBelongsTo(string $modelName, string $modelRelation): bool
+    {
+        return $this->hasBelongsTo($modelName, $modelRelation);
+    }
+
+    /**
+     * Checks whether a model has a hasMany relation with another model
+     * @deprecated
+     */
+    public function existsHasMany(string $modelName, string $modelRelation): bool
+    {
+        return $this->hasHasMany($modelName, $modelRelation);
+    }
+
+    /**
+     * Checks whether a model has a hasManyToMany relation with another model
+     * @deprecated
+     */
+    public function existsHasManyToMany(string $modelName, string $modelRelation): bool
+    {
+        return $this->hasHasManyToMany($modelName, $modelRelation);
+    }
+
+    /**
+     * Checks whether a model has a hasOne relation with another model
+     * @deprecated
+     */
+    public function existsHasOne(string $modelName, string $modelRelation): bool
+    {
+        return $this->hasHasOne($modelName, $modelRelation);
+    }
+
+    /**
+     * Checks whether a model has a hasOneThrough relation with another model
+     * @deprecated
+     */
+    public function existsHasOneThrough(string $modelName, string $modelRelation): bool
+    {
+        return $this->hasHasOneThrough($modelName, $modelRelation);
     }
 
     /**
@@ -941,9 +1074,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * );
      *```
      *
-     * @param ModelInterface $model
-     *
-     * @return RelationInterface[] | array
+     * @return array|RelationInterface[]
      */
     public function getBelongsTo(ModelInterface $model): array
     {
@@ -953,14 +1084,9 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Gets belongsTo related records from a model
      *
-     * @param string         $modelName
-     * @param string         $modelRelation
-     * @param ModelInterface $record
-     * @param mixed|null     $parameters
-     * @param string|null    $method
-     *
-     * @return ResultsetInterface|bool
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
     public function getBelongsToRecords(
         string $modelName,
@@ -968,7 +1094,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         ModelInterface $record,
         mixed $parameters = null,
         string | null $method = null
-    ): ResultsetInterface | bool {
+    ): bool | ResultsetInterface {
         /**
          * Check if there is a relation between them
          */
@@ -984,6 +1110,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * "relations" is an array with all the belongsTo relationships to that model
          * Perform the query
          */
+        /** @var bool|ResultsetInterface */
         return $this->getRelationRecords(
             $relations[0],
             $record,
@@ -994,8 +1121,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the newly created Phalcon\Mvc\Model\Query\Builder or null
-     *
-     * @return BuilderInterface | null
      */
     public function getBuilder(): BuilderInterface | null
     {
@@ -1006,10 +1131,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * Returns the connection service name used to read or write data related to
      * a model depending on the connection services
      *
-     * @param ModelInterface $model
-     * @param array          $connectionServices
-     *
-     * @return string
+     * @phpstan-param array<string, string> $connectionServices
      */
     public function getConnectionService(
         ModelInterface $model,
@@ -1021,10 +1143,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Returns a custom events manager related to a model or null if there is
      * no related events manager
-     *
-     * @param ModelInterface $model
-     *
-     * @return EventsManagerInterface | null
      */
     public function getCustomEventsManager(
         ModelInterface $model
@@ -1033,9 +1151,15 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     }
 
     /**
+     * Returns the DependencyInjector container
+     */
+    public function getDI(): DiInterface | null
+    {
+        return $this->container;
+    }
+
+    /**
      * Gets hasMany relations defined on a model
-     *
-     * @param ModelInterface $model
      *
      * @return array|RelationInterface[]
      */
@@ -1047,14 +1171,9 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Gets hasMany related records from a model
      *
-     * @param string         $modelName
-     * @param string         $modelRelation
-     * @param ModelInterface $record
-     * @param mixed|null     $parameters
-     * @param string|null    $method
-     *
-     * @return ResultsetInterface|bool
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
     public function getHasManyRecords(
         string $modelName,
@@ -1062,7 +1181,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         ModelInterface $record,
         mixed $parameters = null,
         string | null $method = null
-    ): ResultsetInterface | bool {
+    ): bool | ResultsetInterface {
         /**
          * Check if there is a relation between them
          */
@@ -1078,6 +1197,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * "relations" is an array with all the hasMany relationships to that model
          * Perform the query
          */
+        /** @var bool|ResultsetInterface */
         return $this->getRelationRecords(
             $relations[0],
             $record,
@@ -1089,8 +1209,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Gets hasManyToMany relations defined on a model
      *
-     * @param ModelInterface $model
-     *
      * @return array|RelationInterface[]
      */
     public function getHasManyToMany(ModelInterface $model): array
@@ -1101,8 +1219,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Gets hasOne relations defined on a model
      *
-     * @param ModelInterface $model
-     *
      * @return array|RelationInterface[]
      */
     public function getHasOne(ModelInterface $model): array
@@ -1112,8 +1228,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Gets hasOne relations defined on a model
-     *
-     * @param ModelInterface $model
      *
      * @return array|RelationInterface[]
      */
@@ -1128,14 +1242,9 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Gets belongsTo related records from a model
      *
-     * @param string         $modelName
-     * @param string         $modelRelation
-     * @param ModelInterface $record
-     * @param mixed|null     $parameters
-     * @param string|null    $method
-     *
-     * @return ModelInterface|bool
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
     public function getHasOneRecords(
         string $modelName,
@@ -1143,7 +1252,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         ModelInterface $record,
         mixed $parameters = null,
         string | null $method = null
-    ): ModelInterface | bool {
+    ): bool | ModelInterface {
         /**
          * Check if there is a relation between them
          */
@@ -1159,6 +1268,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * "relations" is an array with all the belongsTo relationships to that model
          * Perform the query
          */
+        /** @var bool|ModelInterface */
         return $this->getRelationRecords(
             $relations[0],
             $record,
@@ -1170,8 +1280,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Gets hasOneThrough relations defined on a model
      *
-     * @param ModelInterface $model
-     *
      * @return array|RelationInterface[]
      */
     public function getHasOneThrough(ModelInterface $model): array
@@ -1181,8 +1289,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Get last initialized model
-     *
-     * @return ModelInterface|null
      */
     public function getLastInitialized(): ModelInterface | null
     {
@@ -1191,18 +1297,16 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the last query created or executed in the models manager
-     *
-     * @return QueryInterface
      */
     public function getLastQuery(): QueryInterface
     {
+        // A query has been created before this is called.
+        /** @var QueryInterface */
         return $this->lastQuery;
     }
 
     /**
      * Returns the prefix for all model sources.
-     *
-     * @return string
      */
     public function getModelPrefix(): string
     {
@@ -1211,10 +1315,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the mapped schema for a model
-     *
-     * @param ModelInterface $model
-     *
-     * @return string|null
      */
     public function getModelSchema(ModelInterface $model): string | null
     {
@@ -1222,25 +1322,16 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     }
 
     /**
-     * Returns the mapped source for a model
-     *
-     * @param ModelInterface $model
-     *
-     * @return string
+     * Returns the mapped source for a model. An explicit source takes
+     * precedence over a class-level Source attribute when AttributesReader
+     * is configured, followed by the uncamelized class name.
      */
     public function getModelSource(ModelInterface $model): string
     {
         $entityName = mb_strtolower(get_class($model));
-        $modelArray = explode("\\", get_class($model));
-
-        // Extract the real class name from the namespaced class
-        $modelName = array_pop($modelArray);
 
         if (!isset($this->sources[$entityName])) {
-            $this->setModelSource(
-                $model,
-                $this->toUncamelize($modelName)
-            );
+            $this->setModelSource($model, $this->getDefaultModelSource($model));
         }
 
         return $this->prefix . $this->sources[$entityName];
@@ -1248,10 +1339,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the connection to read data related to a model
-     *
-     * @param ModelInterface $model
-     *
-     * @return AdapterInterface
      */
     public function getReadConnection(ModelInterface $model): AdapterInterface
     {
@@ -1276,10 +1363,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the connection service name used to read data related to a model
-     *
-     * @param ModelInterface $model
-     *
-     * @return string
      */
     public function getReadConnectionService(ModelInterface $model): string
     {
@@ -1291,39 +1374,31 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns a relation by its alias
-     *
-     * @param string $modelName
-     * @param string $alias
-     *
-     * @return RelationInterface|bool
      */
     public function getRelationByAlias(
         string $modelName,
         string $alias
-    ): RelationInterface | bool {
+    ): bool | RelationInterface {
         return $this->aliases[strtolower($modelName . "$" . $alias)] ?? false;
     }
 
     /**
      * Helper method to query records based on a relation definition
      *
-     * @param RelationInterface $relation
-     * @param ModelInterface    $record
-     * @param array|string|null $parameters
-     * @param string|null       $method
-     *
-     * @return Simple|ModelInterface|int|false
+     * @return false|int|ModelInterface|Simple
      * @throws Exception
      */
     public function getRelationRecords(
         RelationInterface $relation,
         ModelInterface $record,
-        array | string | null $parameters = null,
+        mixed $parameters = null,
         string | null $method = null
     ) {
         /**
          * Re-use bound parameters
          */
+        // readAttribute() and getDI() are declared by the model class.
+        /** @var Model $record */
         $placeholders = [];
 
         /**
@@ -1360,6 +1435,12 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
                     $placeholders["APR" . $i] = $record->readAttribute($fields[$i]);
                 }
             } else {
+                /**
+                 * A relation on a single field names it with a string.
+                 *
+                 * @var string $fields
+                 * @var string $intermediateFields
+                 */
                 $conditions[]         = "[" . $intermediateModel
                     . "].[" . $intermediateFields . "] = :APR0:";
                 $placeholders["APR0"] = $record->readAttribute($fields);
@@ -1382,6 +1463,12 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
                         . "].[" . $referencedFields[$i] . "]";
                 }
             } else {
+                /**
+                 * A relation on a single field names it with a string.
+                 *
+                 * @var string $intermediateReferenceFields
+                 * @var string $referencedFields
+                 */
                 $joinConditions[] = "[" . $intermediateModel
                     . "].[" . $intermediateReferenceFields
                     . "] = [" . $referencedModel
@@ -1393,7 +1480,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
              * Create a query builder
              */
             $builder = $this->createBuilder(
-                $this->mergeFindParameters($extraParameters, $parameters)
+                self::mergeFindParameters($extraParameters, $parameters)
             );
 
             $builder->from($referencedModel);
@@ -1411,11 +1498,16 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             if ($method == "count") {
                 $builder->columns("COUNT(*) AS rowcount");
 
+                /** @var ResultsetInterface $rows */
                 $rows = $builder->getQuery()->execute();
 
+                /** @var Row $firstRow */
                 $firstRow = $rows->getFirst();
 
-                return (int)$firstRow->readAttribute("rowcount");
+                /** @var int|string $rowCount */
+                $rowCount = $firstRow->readAttribute("rowcount");
+
+                return (int)$rowCount;
             }
 
             /**
@@ -1426,15 +1518,22 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             $reusable = $relation->isReusable();
 
             if ($reusable) {
+                /**
+                 * The placeholders hold the value of every field the relation
+                 * covers, so a compound relation gets a key of its own.
+                 *
+                 * @var string $uniqueKey
+                 */
                 $uniqueKey = $this->getUniqueKey(
                     $record,
                     $referencedModel,
-                    [$intermediateModel, $parameters, $record->readAttribute($fields)]
+                    [$intermediateModel, $parameters, $placeholders]
                 );
 
                 $records = $this->getReusableRecords($referencedModel, $uniqueKey);
 
                 if (is_array($records) || is_object($records)) {
+                    /** @var ModelInterface|Simple */
                     return $records;
                 }
             }
@@ -1449,6 +1548,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
                 $this->setReusableRecords($referencedModel, $uniqueKey, $records);
             }
 
+            /** @var false|int|ModelInterface|Simple */
             return $records;
         }
 
@@ -1465,10 +1565,15 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         $referencedFields = $relation->getReferencedFields();
 
         if (!is_array($fields)) {
+            // A relation on a single field names it with a string.
+            /** @var string $referencedFields */
             $conditions[]         = "[" . $referencedModel . "].[" . $referencedFields . "] = :APR0:";
             $placeholders["APR0"] = $record->readAttribute($fields);
         } else {
-            foreach ($relation->getFields() as $refPosition => $field) {
+            /** @var array<array-key, string> $relationFields */
+            $relationFields = $relation->getFields();
+
+            foreach ($relationFields as $refPosition => $field) {
                 $conditions[] = "["
                     . $referencedModel
                     . "].["
@@ -1490,9 +1595,9 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             "di"   => $record->getDi(),
         ];
 
-        $findArguments = $this->mergeFindParameters($findParams, $parameters);
+        $findArguments = self::mergeFindParameters($findParams, $parameters);
         if (is_array($extraParameters)) {
-            $findParams = $this->mergeFindParameters(
+            $findParams = self::mergeFindParameters(
                 $extraParameters,
                 $findArguments
             );
@@ -1519,10 +1624,13 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         $reusable = $relation->isReusable();
 
         if ($reusable) {
+            // The referenced model name is the prefix of the key.
+            /** @var string $uniqueKey */
             $uniqueKey = $this->getUniqueKey($record, $referencedModel, [$findParams, $retrieveMethod]);
             $records   = $this->getReusableRecords($referencedModel, $uniqueKey);
 
             if (is_array($records) || is_object($records)) {
+                /** @var ModelInterface|Simple */
                 return $records;
             }
         }
@@ -1531,15 +1639,17 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
         /**
          * Load the referenced model
-         * Call the function in the model
+         * Call the function in the model. A class that is not a model does
+         * not have the method: call_user_func_array() throws its TypeError.
+         *
+         * @var callable $retrieveCallable
          */
-        $records = call_user_func_array(
-            [
-                $this->load($referencedModel),
-                $retrieveMethod,
-            ],
-            $arguments
-        );
+        $retrieveCallable = [
+            $this->load($referencedModel),
+            $retrieveMethod,
+        ];
+
+        $records = call_user_func_array($retrieveCallable, $arguments);
 
         /**
          * Store the result in the cache if it's reusable
@@ -1548,13 +1658,12 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             $this->setReusableRecords($referencedModel, $uniqueKey, $records);
         }
 
+        /** @var false|int|ModelInterface|Simple */
         return $records;
     }
 
     /**
      * Query all the relationships defined on a model
-     *
-     * @param string $modelName
      *
      * @return RelationInterface[]
      */
@@ -1614,10 +1723,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Query the first relationship defined between two models
      *
-     * @param string $first
-     * @param string $second
-     *
-     * @return RelationInterface[]|bool
+     * @return bool|RelationInterface[]
      */
     public function getRelationsBetween(string $first, string $second): array | bool
     {
@@ -1664,9 +1770,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Returns a reusable object from the internal list
      *
-     * @param string $modelName
-     * @param string $key
-     *
      * @return mixed
      */
     public function getReusableRecords(string $modelName, string $key)
@@ -1676,10 +1779,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the connection to write data related to a model
-     *
-     * @param ModelInterface $model
-     *
-     * @return AdapterInterface
      */
     public function getWriteConnection(ModelInterface $model): AdapterInterface
     {
@@ -1688,10 +1787,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Returns the connection service name used to write data related to a model
-     *
-     * @param ModelInterface $model
-     *
-     * @return string
      */
     public function getWriteConnectionService(ModelInterface $model): string
     {
@@ -1703,11 +1798,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks whether a model has a belongsTo relation with another model
-     *
-     * @param string $modelName
-     * @param string $modelRelation
-     *
-     * @return bool
      */
     public function hasBelongsTo(string $modelName, string $modelRelation): bool
     {
@@ -1716,11 +1806,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks whether a model has a hasMany relation with another model
-     *
-     * @param string $modelName
-     * @param string $modelRelation
-     *
-     * @return bool
      */
     public function hasHasMany(string $modelName, string $modelRelation): bool
     {
@@ -1729,11 +1814,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks whether a model has a hasManyToMany relation with another model
-     *
-     * @param string $modelName
-     * @param string $modelRelation
-     *
-     * @return bool
      */
     public function hasHasManyToMany(string $modelName, string $modelRelation): bool
     {
@@ -1742,11 +1822,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks whether a model has a hasOne relation with another model
-     *
-     * @param string $modelName
-     * @param string $modelRelation
-     *
-     * @return bool
      */
     public function hasHasOne(string $modelName, string $modelRelation): bool
     {
@@ -1755,11 +1830,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks whether a model has a hasOneThrough relation with another model
-     *
-     * @param string $modelName
-     * @param string $modelRelation
-     *
-     * @return bool
      */
     public function hasHasOneThrough(string $modelName, string $modelRelation): bool
     {
@@ -1769,9 +1839,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     /**
      * Initializes a model in the model manager
      *
-     * @param ModelInterface $model
-     *
-     * @return bool
      * @throws EventsException
      */
     public function initialize(ModelInterface $model): bool
@@ -1821,10 +1888,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Check whether a model is already initialized
-     *
-     * @param string $className
-     *
-     * @return bool
      */
     public function isInitialized(string $className): bool
     {
@@ -1833,10 +1896,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks if a model is keeping snapshots for the queried records
-     *
-     * @param ModelInterface $model
-     *
-     * @return bool
      */
     public function isKeepingSnapshots(ModelInterface $model): bool
     {
@@ -1849,10 +1908,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Checks if a model is using dynamic update instead of all-field update
-     *
-     * @param ModelInterface $model
-     *
-     * @return bool
      */
     public function isUsingDynamicUpdate(ModelInterface $model): bool
     {
@@ -1873,10 +1928,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * );
      * ```
      *
-     * @param ModelInterface $model
-     * @param string         $property
-     *
-     * @return bool
      * @throws ReflectionException
      */
     final public function isVisibleModelProperty(
@@ -1902,11 +1953,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets if a model must keep snapshots
-     *
-     * @param ModelInterface $model
-     * @param bool           $keepSnapshots
-     *
-     * @return void
      */
     public function keepSnapshots(ModelInterface $model, bool $keepSnapshots): void
     {
@@ -1914,14 +1960,14 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     }
 
     /**
-     * Loads a model throwing an exception if it does not exist
+     * Loads a model throwing an exception if it does not exist. A class that
+     * is not a model is loaded too, the same as cphalcon.
      *
-     * @param string $modelName
+     * @phpstan-return ModelInterface
      *
-     * @return ModelInterface
      * @throws Exception
      */
-    public function load(string $modelName): ModelInterface
+    public function load(string $modelName): object
     {
         /**
          * The model does not exist throw an exception
@@ -1933,6 +1979,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
         /**
          * Load it using an autoloader
          */
+        /** @var ModelInterface */
         return new $modelName(null, $this->container, $this);
     }
 
@@ -1941,17 +1988,15 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * This method expects that the endpoint listeners/behaviors returns true
      * meaning that a least one was implemented
      *
-     * @param ModelInterface $model
-     * @param string         $eventName
-     * @param mixed          $data
-     *
      * @return mixed
+     *
+     * @phpstan-param array<array-key, mixed> $data
      */
     public function missingMethod(
         ModelInterface $model,
         string $eventName,
         mixed $data
-    ): mixed {
+    ) {
         /**
          * Dispatch events to the global events manager
          */
@@ -1988,9 +2033,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * events-manager if available. Notify the behaviors that are listening in
      * the model
      *
-     * @param string         $eventName
-     * @param ModelInterface $model
-     *
      * @return bool|mixed|null
      * @throws EventsException
      */
@@ -2020,7 +2062,16 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
          * Dispatch events to the global events manager
          */
         if (null !== $this->eventsManager) {
-            $status = $this->fireManagerEvent("model:" . $eventName, $model);
+            /**
+             * The model is the event source, matching cphalcon and the custom
+             * events manager below. `fireManagerEvent()` cannot be used here:
+             * it sends this manager as the source and the model as the data,
+             * which is a different contract for the listener.
+             */
+            $status = $this->eventsManager->fire(
+                "model:" . $eventName,
+                $model
+            );
 
             if ($status === false) {
                 return $status;
@@ -2049,10 +2100,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * Marks the model's write connection service as written-to for the
      * current request cycle. Used by the sticky mechanism to route
      * subsequent reads to the write connection.
-     *
-     * @param ModelInterface $model
-     *
-     * @return void
      */
     public function registerWrite(ModelInterface $model): void
     {
@@ -2067,9 +2114,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Removes a behavior from a model
-     *
-     * @param ModelInterface $model
-     * @param string         $behaviorClass
      */
     public function removeBehavior(
         ModelInterface $model,
@@ -2093,8 +2137,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * Clears the per-request sticky write tracking. Call this between
      * requests in long-running runtimes (e.g. Swoole, RoadRunner) where the
      * manager instance is reused across requests.
-     *
-     * @return void
      */
     public function resetConnectionState(): void
     {
@@ -2103,11 +2145,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets both write and read connection service for a model
-     *
-     * @param ModelInterface $model
-     * @param string         $connectionService
-     *
-     * @return void
      */
     public function setConnectionService(ModelInterface $model, string $connectionService): void
     {
@@ -2117,17 +2154,28 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets a custom events manager for a specific model
-     *
-     * @param ModelInterface         $model
-     * @param EventsManagerInterface $eventsManager
-     *
-     * @return void
      */
     public function setCustomEventsManager(
         ModelInterface $model,
         EventsManagerInterface $eventsManager
     ): void {
         $this->customEventsManager[mb_strtolower(get_class($model))] = $eventsManager;
+    }
+
+    /**
+     * Sets the DependencyInjector container
+     */
+    public function setDI(DiInterface $container): void
+    {
+        $this->container = $container;
+    }
+
+    /**
+     * Sets the events manager
+     */
+    public function setEventsManager(EventsManagerInterface $eventsManager): void
+    {
+        $this->eventsManager = $eventsManager;
     }
 
     /**
@@ -2151,10 +2199,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      *
      * echo $invoices->getSource(); // wp_co_invoices
      * ```
-     *
-     * $param string $prefix
-     *
-     * @return void
      */
     public function setModelPrefix(string $prefix): void
     {
@@ -2163,11 +2207,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets the mapped schema for a model
-     *
-     * @param ModelInterface $model
-     * @param string         $schema
-     *
-     * @return void
      */
     public function setModelSchema(ModelInterface $model, string $schema): void
     {
@@ -2176,11 +2215,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets the mapped source for a model
-     *
-     * @param ModelInterface $model
-     * @param string         $source
-     *
-     * @return void
      */
     public function setModelSource(ModelInterface $model, string $source): void
     {
@@ -2189,11 +2223,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets read connection service for a model
-     *
-     * @param ModelInterface $model
-     * @param string         $connectionService
-     *
-     * @return void
      */
     public function setReadConnectionService(ModelInterface $model, string $connectionService): void
     {
@@ -2202,12 +2231,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Stores a reusable record in the internal list
-     *
-     * @param string $modelName
-     * @param string $key
-     * @param mixed  $records
-     *
-     * @return void
      */
     public function setReusableRecords(string $modelName, string $key, mixed $records): void
     {
@@ -2218,10 +2241,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * Enables or disables sticky connections. When enabled, once a model has
      * written to its write connection during the current request cycle, any
      * further reads for that write service use the write connection.
-     *
-     * @param bool $sticky
-     *
-     * @return void
      */
     public function setSticky(bool $sticky): void
     {
@@ -2230,11 +2249,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets write connection service for a model
-     *
-     * @param ModelInterface $model
-     * @param string         $connectionService
-     *
-     * @return void
      */
     public function setWriteConnectionService(ModelInterface $model, string $connectionService): void
     {
@@ -2243,11 +2257,6 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     /**
      * Sets if a model must use dynamic update instead of the all-field update
-     *
-     * @param ModelInterface $model
-     * @param bool           $dynamicUpdate
-     *
-     * @return void
      */
     public function useDynamicUpdate(ModelInterface $model, bool $dynamicUpdate): void
     {
@@ -2260,11 +2269,9 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
      * Returns the connection to read or write data related to a model
      * depending on the connection services.
      *
-     * @param ModelInterface $model
-     * @param array          $connectionServices
-     *
-     * @return AdapterInterface
      * @throws Exception
+     *
+     * @phpstan-param array<string, string> $connectionServices
      */
     protected function getConnection(
         ModelInterface $model,
@@ -2272,10 +2279,9 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     ): AdapterInterface {
         $service = $this->getConnectionService($model, $connectionServices);
 
-        $this->checkContainer(
-            ManagerOrmServicesUnavailable::class,
-            'the services related to the ORM'
-        );
+        if (!is_object($this->container)) {
+            throw new ManagerOrmServicesUnavailable();
+        }
 
         /**
          * Request the connection service from the DI
@@ -2290,84 +2296,10 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             throw new InvalidConnectionService();
         }
 
+        /** @var AdapterInterface */
         return $connection;
     }
 
-    /**
-     * Merge two arrays of find parameters
-     *
-     * @param mixed $findParamsOne
-     * @param mixed $findParamsTwo
-     *
-     * @return array
-     */
-    final protected function mergeFindParameters(
-        mixed $findParamsOne,
-        mixed $findParamsTwo
-    ): array {
-        $findParams = [];
-
-        if (is_string($findParamsOne)) {
-            $findParamsOne = [
-                "conditions" => $findParamsOne,
-            ];
-        }
-
-        if (is_string($findParamsTwo)) {
-            $findParamsTwo = [
-                "conditions" => $findParamsTwo,
-            ];
-        }
-
-        if (is_array($findParamsOne)) {
-            foreach ($findParamsOne as $key => $value) {
-                if ($key === 0 || $key === "conditions") {
-                    if (!isset($findParams[0])) {
-                        $findParams[0] = $value;
-                    } else {
-                        $findParams[0] = "(" . $findParams[0] . ") AND (" . $value . ")";
-                    }
-                } else {
-                    $findParams[$key] = $value;
-                }
-            }
-        }
-
-        if (is_array($findParamsTwo)) {
-            foreach ($findParamsTwo as $key => $value) {
-                if ($key === 0 || $key === "conditions") {
-                    if (!isset($findParams[0])) {
-                        $findParams[0] = $value;
-                    } else {
-                        $findParams[0] = "(" . $findParams[0] . ") AND (" . $value . ")";
-                    }
-                } elseif ($key === "bind" || $key === "bindTypes") {
-                    if (is_array($value)) {
-                        if (!isset($findParams[$key])) {
-                            $findParams[$key] = $value;
-                        } else {
-                            $findParams[$key] = array_merge(
-                                $findParams[$key],
-                                $value
-                            );
-                        }
-                    }
-                } else {
-                    $findParams[$key] = $value;
-                }
-            }
-        }
-
-        return $findParams;
-    }
-
-    /**
-     * @param string $collection
-     * @param string $modelName
-     * @param string $modelRelation
-     *
-     * @return bool
-     */
     private function checkHasRelationship(
         string $collection,
         string $modelName,
@@ -2387,19 +2319,66 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
             $this->load($modelName);
         }
 
-        return isset($this->$collection[$keyRelation]);
+        /** @var array<string, mixed> $collectionEntries */
+        $collectionEntries = $this->$collection;
+
+        return isset($collectionEntries[$keyRelation]);
+    }
+
+    /**
+     * Resolves an unset source. Reading attributes is opt-in so the default
+     * docblock reader never parses a model just to determine its table name.
+     *
+     * @throws Exception
+     */
+    private function getDefaultModelSource(ModelInterface $model): string
+    {
+        $modelArray = explode("\\", get_class($model));
+
+        // Extract the real class name from the namespaced class
+        $modelName = array_pop($modelArray);
+        $source    = $this->toUncamelize($modelName);
+
+        if (
+            $this->container === null ||
+            !$this->container->has("annotations")
+        ) {
+            return $source;
+        }
+
+        $annotations = $this->container->getShared("annotations");
+
+        try {
+            $table = Source::getTableFromAdapter($annotations, get_class($model));
+        } catch (InvalidSourceTable $exception) {
+            throw new Exception($exception->getMessage(), 0, $exception);
+        }
+
+        if ($table !== null) {
+            return $table;
+        }
+
+        return $source;
+    }
+
+    /**
+     * Counts the fields of a relation leg. A leg with one field is a string,
+     * so it counts as one field.
+     */
+    private function getFieldsCount(mixed $fields): int
+    {
+        if (is_array($fields)) {
+            return count($fields);
+        }
+
+        return 1;
     }
 
     /**
      * Creates a unique key to be used as index in a hash
-     *
-     * @param mixed $prefix
-     * @param mixed $value
-     *
-     * @return string|null
      */
     private function getUniqueKey(
-        ModelInterface|CacheKeyProvider $model,
+        CacheKeyProvider | ModelInterface $model,
         mixed $prefix,
         mixed $value
     ): string | null {
@@ -2423,9 +2402,7 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
     }
 
     /**
-     * @param array $value
-     *
-     * @return string
+     * @phpstan-param array<array-key, mixed> $value
      */
     private function getUniqueKeyArray(array $value): string
     {
@@ -2454,6 +2431,8 @@ class Manager implements ManagerInterface, InjectionAwareInterface, EventsAwareI
 
     private function getUniqueKeyVal(mixed $value): string
     {
+        // A key value is a scalar read from a record.
+        /** @var scalar|null $value */
         return is_string($value) ? $value : strval($value);
     }
 }

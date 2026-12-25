@@ -1,5 +1,14 @@
 <?php
 
+/**
+ * This file is part of the Phalcon Framework.
+ *
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
 declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Container\Resolver\Lazy;
@@ -38,7 +47,7 @@ final class LazyFactoryTest extends AbstractUnitTestCase
      */
     public function testContainerResolverLazyFactoryCall(): void
     {
-        $callable = fn() => 'test';
+        $callable = fn () => 'test';
         $result   = LazyFactory::call($callable);
         $this->assertInstanceOf(Call::class, $result);
     }

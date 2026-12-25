@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -33,7 +33,7 @@ final class ChunkTest extends AbstractUnitTestCase
             'k6' => 6,
         ];
 
-        $object = new Chunk();
+        $object   = new Chunk();
         $expected = [
             [1, 2],
             [3, 4],
@@ -58,7 +58,7 @@ final class ChunkTest extends AbstractUnitTestCase
             'k6' => 6,
         ];
 
-        $object = new Chunk();
+        $object   = new Chunk();
         $expected = [
             [
                 'k1' => 1,

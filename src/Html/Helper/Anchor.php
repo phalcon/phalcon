@@ -17,20 +17,16 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper;
 
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Html\Escaper\EscaperInterface;
 
 /**
  * Class Anchor
  *
- * @property bool $forceRaw
+ * @phpstan-import-type html_attributes from HtmlTypes
  */
 class Anchor extends AbstractHelper
 {
-    /**
-     * @param EscaperInterface $escaper
-     * @param Doctype|null     $doctype
-     * @param bool             $forceRaw
-     */
     public function __construct(
         EscaperInterface $escaper,
         ?Doctype $doctype = null,
@@ -40,14 +36,9 @@ class Anchor extends AbstractHelper
     }
 
     /**
-     * Produce a <a> tag
+     * Produce a `<a>` tag
      *
-     * @param string $href
-     * @param string $text
-     * @param array  $attributes
-     * @param bool   $raw
-     *
-     * @return string
+     * @phpstan-param html_attributes $attributes
      */
     public function __invoke(
         string $href,

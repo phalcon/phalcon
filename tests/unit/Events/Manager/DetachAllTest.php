@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -48,9 +48,9 @@ final class DetachAllTest extends AbstractUnitTestCase
      */
     public function testEventsManagerDetachAllWithType(): void
     {
-        $uploadType = 'some:upload';
+        $uploadType   = 'some:upload';
         $downloadType = 'some:download';
-        $manager = new Manager();
+        $manager      = new Manager();
         $manager->attach(
             $uploadType,
             function () {

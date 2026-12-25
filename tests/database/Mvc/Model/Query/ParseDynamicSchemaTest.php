@@ -5,8 +5,8 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the
- * LICENSE.txt file that was distributed with this source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Database\Mvc\Model\Query;
 
 use Phalcon\Mvc\Model\Query;
-use Phalcon\Talon\Talon;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use Phalcon\Tests\Support\Models\InvoicesSchemaSwitchable;
 use Phalcon\Tests\Support\Traits\DiTrait;
@@ -49,7 +48,7 @@ final class ParseDynamicSchemaTest extends AbstractDatabaseTestCase
     public function testMvcModelQueryParseRefreshesSchemaAfterCacheHit(): void
     {
         $manager      = $this->container->get('modelsManager');
-        $defaultName  = (string) Talon::settings()->getDatabaseOptions('mysql')['dbname'];
+        $defaultName  = (string) self::getDatabaseOptions()['dbname'];
         $secondSchema = $defaultName . '_alt';
 
         /**

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -27,7 +27,6 @@ final class SetDefaultMessagesTest extends AbstractUnitTestCase
     protected function tearDown(): void
     {
         $property = new ReflectionProperty(Validation::class, 'defaultMessages');
-        $property->setAccessible(true);
         $property->setValue(null, []);
 
         parent::tearDown();
@@ -110,7 +109,7 @@ final class SetDefaultMessagesTest extends AbstractUnitTestCase
          * A second call merges rather than replaces
          */
         $expected = [
-            PresenceOf::class    => 'One :field',
+            PresenceOf::class     => 'One :field',
             'Some\Fake\Validator' => 'Two',
         ];
         $actual = Validation::setDefaultMessages(

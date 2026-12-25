@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -31,7 +31,7 @@ final class CredentialTimingTest extends AbstractUnitTestCase
      */
     public function testFoundAndNotFoundPerformEqualHashWork(): void
     {
-        $hasher = new class extends Security {
+        $hasher = new class () extends Security {
             public int $checkHashCalls = 0;
 
             public function checkHash(

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -17,8 +17,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Html;
 
+use Phalcon\Contracts\Html\HtmlTypes;
+
 use function array_keys;
 use function end;
+use function htmlspecialchars;
 use function implode;
 use function str_replace;
 
@@ -29,9 +32,7 @@ use function str_replace;
  * The resulting HTML when calling `render()` will have each breadcrumb enclosed
  * in `<dt>` tags, while the whole string is enclosed in `<dl>` tags.
  *
- * @property array  $elements
- * @property string $separator
- * @property string $template
+ * @phpstan-import-type html_breadcrumb_elements from HtmlTypes
  *
  * @deprecated Will be removed in future version
  * Use {@see \Phalcon\Html\Helper\Breadcrumbs} instead.
@@ -41,23 +42,19 @@ class Breadcrumbs
     /**
      * Keeps all the breadcrumbs
      *
-     * @var array
+     * @phpstan-var html_breadcrumb_elements
      */
     private array $elements = [];
 
     /**
      * Crumb separator
-     *
-     * @var string
      */
-    private $separator = " / ";
+    private string $separator = " / ";
 
     /**
      * The HTML template to use to render the breadcrumbs.
-     *
-     * @var string
      */
-    private $template = '<dt><a href="%link%">%label%</a></dt>';
+    private string $template = '<dt><a href="%link%">%label%</a></dt>';
 
     /**
      * Adds a new crumb.
@@ -73,11 +70,6 @@ class Breadcrumbs
      * Crumbs are stored keyed by their link, so adding two crumbs that share
      * the same link - including two link-less crumbs, which share the empty
      * string key - keeps only the last one.
-     *
-     * @param string $label
-     * @param string $link
-     *
-     * @return Breadcrumbs
      */
     public function add(string $label, string $link = ''): static
     {
@@ -100,8 +92,6 @@ class Breadcrumbs
 
     /**
      * Returns the separator
-     *
-     * @return string
      */
     public function getSeparator(): string
     {
@@ -117,8 +107,6 @@ class Breadcrumbs
      * // remove a crumb without an url (last link)
      * $breadcrumbs->remove();
      * ```
-     *
-     * @param string $link
      */
     public function remove(string $link): void
     {
@@ -131,8 +119,6 @@ class Breadcrumbs
      * ```php
      * echo $breadcrumbs->render();
      * ```
-     *
-     * @return string
      */
     public function render(): string
     {
@@ -161,8 +147,8 @@ class Breadcrumbs
                     '%link%',
                 ],
                 [
-                    $element,
-                    $url,
+                    htmlspecialchars((string) $element),
+                    htmlspecialchars((string) $url),
                 ],
                 $template
             );
@@ -171,8 +157,8 @@ class Breadcrumbs
         /**
          * Check if this is the "Home" element i.e. count() = 0
          */
-        if (0 !== count($elements)) {
-            $output[] = '<dt>' . $lastLabel . '</dt>';
+        if (!empty($elements)) {
+            $output[] = '<dt>' . htmlspecialchars((string) $lastLabel) . '</dt>';
         } else {
             $output[] = str_replace(
                 [
@@ -180,8 +166,8 @@ class Breadcrumbs
                     '%link%',
                 ],
                 [
-                    $lastLabel,
-                    $lastUrl,
+                    htmlspecialchars((string) $lastLabel),
+                    htmlspecialchars((string) $lastUrl),
                 ],
                 $template
             );
@@ -194,10 +180,6 @@ class Breadcrumbs
 
     /**
      * Set the separator
-     *
-     * @param string $separator
-     *
-     * @return Breadcrumbs
      */
     public function setSeparator(string $separator): static
     {
@@ -209,7 +191,7 @@ class Breadcrumbs
     /**
      * Returns the internal breadcrumbs array
      *
-     * @return array
+     * @phpstan-return html_breadcrumb_elements
      */
     public function toArray(): array
     {

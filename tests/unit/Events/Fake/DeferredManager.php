@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,9 +21,12 @@ use Phalcon\Events\Manager;
 class DeferredManager extends Manager
 {
     public array $afterCalls    = [];
+
     public array $beforeCalls   = [];
-    public bool $defer         = false;
-    public bool $rewriteResult = false;
+
+    public bool $defer          = false;
+
+    public bool $rewriteResult  = false;
 
     protected function afterFire(
         mixed $status,

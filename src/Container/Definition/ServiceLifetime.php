@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -36,6 +36,8 @@ namespace Phalcon\Container\Definition;
 class ServiceLifetime
 {
     public const SCOPED    = 'SCOPED';
+
     public const SINGLETON = 'SINGLETON';
+
     public const TRANSIENT = 'TRANSIENT';
 }

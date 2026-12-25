@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -23,33 +23,50 @@ declare(strict_types=1);
 namespace Phalcon\Queue;
 
 use Phalcon\Contracts\Queue\ConnectionFactory as ConnectionFactoryInterface;
+use Phalcon\Contracts\Queue\QueueTypes;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Queue\Adapter\Beanstalk\BeanstalkConnectionFactory;
 use Phalcon\Queue\Adapter\Memory\MemoryConnectionFactory;
 use Phalcon\Queue\Adapter\Redis\RedisConnectionFactory;
 use Phalcon\Queue\Adapter\Stream\StreamConnectionFactory;
 use Phalcon\Queue\Exceptions\Exception;
-use Phalcon\Traits\Factory\FactoryTrait;
 
 /**
  * Maps an adapter name to its ConnectionFactory. Mirrors
  * Phalcon\Storage\AdapterFactory.
+ *
+ * @phpstan-import-type queue_connection_options from QueueTypes
  */
-class AdapterFactory
+class AdapterFactory extends AbstractFactory
 {
-    use FactoryTrait;
-
+    /**
+     * AdapterFactory constructor.
+     *
+     * @phpstan-param array<string, class-string<ConnectionFactoryInterface>> $services
+     */
     public function __construct(array $services = [])
     {
         $this->init($services);
     }
 
+    /**
+     * Creates a new ConnectionFactory for the named adapter.
+     *
+     * @phpstan-param queue_connection_options $options
+     */
     public function newInstance(string $name, array $options = []): ConnectionFactoryInterface
     {
+        /** @var class-string<ConnectionFactoryInterface> $definition */
         $definition = $this->getService($name);
 
         return new $definition($options);
     }
 
+    /**
+     * Returns the exception class for the factory
+     *
+     * @return class-string<\Exception>
+     */
     protected function getExceptionClass(): string
     {
         return Exception::class;
@@ -58,7 +75,7 @@ class AdapterFactory
     /**
      * Returns the available adapters.
      *
-     * @return string[]
+     * @return array<string, string>
      */
     protected function getServices(): array
     {

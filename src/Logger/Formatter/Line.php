@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,18 +18,11 @@ use Phalcon\Logger\Item;
 
 /**
  * Class Line
- *
- * @property string $format
  */
 class Line extends AbstractFormatter
 {
     /**
      * Line constructor.
-     *
-     * @param string $format
-     * @param string $dateFormat
-     * @param string $interpolatorLeft
-     * @param string $interpolatorRight
      */
     public function __construct(
         protected string $format = '[%date%][%level%] %message%',
@@ -45,9 +38,6 @@ class Line extends AbstractFormatter
     /**
      * Applies a format to a message before sent it to the internal log
      *
-     * @param Item $item
-     *
-     * @return string
      * @throws Exception
      */
     public function format(Item $item): string
@@ -61,13 +51,25 @@ class Line extends AbstractFormatter
             ]
         );
 
-        return $this->getInterpolatedMessage($item, $message);
+        $message = $this->getInterpolatedMessage($item, $message);
+
+        /**
+         * Escape C0 control characters (except tab) and DEL so an untrusted
+         * message or context value carrying CR/LF cannot forge extra log lines
+         * (CWE-117) or inject terminal control sequences. The record separator
+         * the adapter appends is added after formatting, so it is not touched.
+         */
+        return (string) preg_replace_callback(
+            '/[\x00-\x08\x0A-\x1F\x7F]/',
+            function ($matches) {
+                return sprintf('\x%02X', ord($matches[0]));
+            },
+            $message
+        );
     }
 
     /**
      * Return the format applied to each message
-     *
-     * @return string
      */
     public function getFormat(): string
     {
@@ -76,10 +78,6 @@ class Line extends AbstractFormatter
 
     /**
      * Set the format applied to each message
-     *
-     * @param string $format
-     *
-     * @return Line
      */
     public function setFormat(string $format): static
     {

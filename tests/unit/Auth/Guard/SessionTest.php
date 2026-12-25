@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -22,7 +22,6 @@ use Phalcon\Auth\Adapter\Memory;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Guard\Config\SessionGuardConfig;
 use Phalcon\Auth\Guard\Session;
-use Phalcon\Contracts\Auth\Guard\Guard;
 use Phalcon\Encryption\Security;
 use Phalcon\Events\Manager as EventsManager;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
@@ -35,9 +34,13 @@ use Phalcon\Time\Clock\FrozenClock;
 final class SessionTest extends AbstractUnitTestCase
 {
     private Memory $adapter;
+
     private FakeCookies $cookies;
+
     private FakeRequest $request;
+
     private Security $security;
+
     private FakeSessionManager $session;
 
     protected function setUp(): void
@@ -310,6 +313,27 @@ final class SessionTest extends AbstractUnitTestCase
         $guard->login($user, true);
     }
 
+    public function testLogoutCleansRememberCookieOfOtherAccount(): void
+    {
+        // Memory adapter: the current user does not implement AuthRemember.
+        $guard = $this->buildGuard();
+        $user  = $this->adapter->retrieveById(1);
+        $this->assertNotNull($user);
+
+        $guard->login($user);
+
+        // A remember cookie left on this browser by another account.
+        $rememberName = $guard->getRememberName();
+        $this->cookies->set(
+            $rememberName,
+            json_encode(['id' => 2, 'token' => 'tok', 'user_agent' => ''])
+        );
+
+        $guard->logout();
+
+        $this->assertFalse($this->cookies->has($rememberName));
+    }
+
     public function testLogoutCleansRememberCookieWhenPresent(): void
     {
         $rememberAdapter = new \Phalcon\Tests\Unit\Auth\Fake\FakeRememberAdapter(
@@ -504,6 +528,52 @@ final class SessionTest extends AbstractUnitTestCase
         $this->assertSame(1700000000 + 3600, $cookie->getExpiration());
     }
 
+    /**
+     * The Secure flag of the remember cookie comes from the configuration
+     * (default true), not from the scheme the backend sees.
+     */
+    public function testRememberCookieIsSecureByDefault(): void
+    {
+        $rememberAdapter = new FakeRememberAdapter(
+            $this->security,
+            new MemoryAdapterConfig(
+                [['id' => 1, 'email' => 'a@b']],
+                \Phalcon\Tests\Unit\Auth\Fake\FakeAuthUserModel::class
+            )
+        );
+        $user = $rememberAdapter->retrieveById(1);
+        $this->assertNotNull($user);
+
+        // Plain HTTP as seen by the backend (e.g. behind a TLS proxy).
+        $this->request->setSecureFake(false);
+
+        $guard = new Session(
+            $rememberAdapter,
+            $this->request,
+            $this->cookies,
+            $this->session
+        );
+        $guard->login($user, true);
+
+        $this->assertTrue(
+            $this->cookies->get($guard->getRememberName())->getSecure()
+        );
+
+        $plainCookies = new FakeCookies();
+        $plain        = new Session(
+            $rememberAdapter,
+            $this->request,
+            $plainCookies,
+            new FakeSessionManager(),
+            new SessionGuardConfig(rememberSecure: false)
+        );
+        $plain->login($user, true);
+
+        $this->assertFalse(
+            $plainCookies->get($plain->getRememberName())->getSecure()
+        );
+    }
+
     public function testRememberLoginPersistsCookieAndRecallsUser(): void
     {
         $rememberAdapter = new \Phalcon\Tests\Unit\Auth\Fake\FakeRememberAdapter(
@@ -616,6 +686,39 @@ final class SessionTest extends AbstractUnitTestCase
         );
 
         $this->assertNull($guard->user());
+    }
+
+    public function testUserFromRecallerUsesRequestUserAgent(): void
+    {
+        $rememberAdapter = new FakeRememberAdapter(
+            $this->security,
+            new MemoryAdapterConfig(
+                [['id' => 1, 'email' => 'a@b']],
+                \Phalcon\Tests\Unit\Auth\Fake\FakeAuthUserModel::class
+            )
+        );
+
+        $user = $rememberAdapter->retrieveById(1);
+        $this->assertNotNull($user);
+        $token = $rememberAdapter->createRememberToken($user)->getToken();
+
+        $this->request->setUserAgentFake('Browser/2.0');
+
+        $guard = new Session(
+            $rememberAdapter,
+            $this->request,
+            $this->cookies,
+            $this->session
+        );
+
+        // The cookie carries a different user agent than the request.
+        $this->cookies->set(
+            $guard->getRememberName(),
+            json_encode(['id' => 1, 'token' => $token, 'user_agent' => 'Browser/1.0'])
+        );
+
+        $this->assertNotNull($guard->user());
+        $this->assertSame('Browser/2.0', $rememberAdapter->lastUserAgent);
     }
 
     public function testUserResolvesFromSessionId(): void

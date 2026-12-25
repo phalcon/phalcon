@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,14 +17,8 @@ use Phalcon\Db\Column;
 
 class Point extends AbstractGeometry
 {
-    /**
-     * @var float
-     */
     protected float $x;
 
-    /**
-     * @var float
-     */
     protected float $y;
 
     public function __construct(float $x, float $y, int $srid = 0)

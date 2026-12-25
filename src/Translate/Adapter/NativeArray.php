@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate\Adapter;
 
+use Phalcon\Contracts\Translate\TranslateTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Translate\Exception;
 use Phalcon\Translate\Exceptions\InvalidDataType;
 use Phalcon\Translate\Exceptions\MissingContent;
@@ -23,23 +25,23 @@ use function is_array;
 /**
  * Defines translation lists using PHP arrays
  *
- * @phpstan-type TOptions array{
- *      content?: array<string, string>,
- *      triggerError?: bool
- * }
+ * @phpstan-import-type translate_array_options from TranslateTypes
+ * @phpstan-import-type translate_data from TranslateTypes
+ * @phpstan-import-type translate_placeholders from TranslateTypes
  */
 class NativeArray extends AbstractAdapter
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array<string, string>
+     * @phpstan-var translate_data
      */
     private array $translate = [];
 
     /**
      * NativeArray constructor.
      *
-     * @param InterpolatorFactory $interpolator
-     * @param TOptions            $options
+     * @phpstan-param translate_array_options $options
      *
      * @throws InvalidDataType
      * @throws MissingContent
@@ -58,15 +60,24 @@ class NativeArray extends AbstractAdapter
             throw new InvalidDataType();
         }
 
-        $this->translate = $options['content'];
+        /** @phpstan-var translate_data $content */
+        $content = $options['content'];
+
+        $this->translate = $content;
     }
 
     /**
      * Check whether is defined a translation key in the internal array
      *
-     * @param string $index
-     *
-     * @return bool
+     * @deprecated
+     */
+    public function exists(string $index): bool
+    {
+        return $this->has($index);
+    }
+
+    /**
+     * Check whether is defined a translation key in the internal array
      */
     public function has(string $index): bool
     {
@@ -76,9 +87,8 @@ class NativeArray extends AbstractAdapter
     /**
      * Returns the translation related to the given key
      *
-     * @phpstan-param array<string, string> $placeholders
+     * @phpstan-param translate_placeholders $placeholders
      *
-     * @return string
      * @throws Exception
      */
     public function query(string $translateKey, array $placeholders = []): string
@@ -87,16 +97,18 @@ class NativeArray extends AbstractAdapter
             return $this->notFound($translateKey);
         }
 
-        return $this->replacePlaceholders(
-            $this->translate[$translateKey],
-            $placeholders
+        /** @var string */
+        return self::weakCallMethod(
+            $this,
+            'replacePlaceholders',
+            [$this->translate[$translateKey], $placeholders]
         );
     }
 
     /**
      * Returns the internal array
      *
-     * @phpstan-return array<string, string>
+     * @phpstan-return translate_data
      */
     public function toArray(): array
     {

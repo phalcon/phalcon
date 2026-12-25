@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,20 +13,20 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator\StringLength;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
-use Phalcon\Filter\Validation\AbstractValidator;
-use Phalcon\Filter\Validation\Exception;
-use Phalcon\Messages\Message;
-use Phalcon\Traits\Php\InfoTrait;
 
 use function is_array;
-use function mb_strlen;
-use function strlen;
 
 /**
  * Validates that a string has the specified minimum constraints
  * The test is passed if for a string's length L, min<=L, i.e. L must
  * be at least min.
+ *
+ * The "included" option is true by default. Set the option to false
+ * for min<L, i.e. L must be more than min. The "includedMinimum" option
+ * is an alias of "included". If you set the two options, "included" has
+ * precedence.
  *
  * ```php
  * use Phalcon\Filter\Validation;
@@ -40,7 +40,7 @@ use function strlen;
  *         [
  *             "min"     => 2,
  *             "message" => "We want more than just their initials",
- *             "included" => true
+ *             "included" => false
  *         ]
  *     )
  * );
@@ -68,20 +68,17 @@ use function strlen;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
-class Min extends AbstractValidator
+class Min extends AbstractStringLength
 {
-    use InfoTrait;
-
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field must be at least :min characters long";
+    protected $template = "Field :field must be at least :min characters long";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -89,34 +86,33 @@ class Min extends AbstractValidator
     }
 
     /**
-     * Executes the validation
+     * Compares the length of the value with the minimum
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
+     * @param int|string $field
      */
-    public function validate(Validation $validation, string $field): bool
-    {
-        $value = $validation->getValue($field);
-        if ($this->allowEmpty($field, $value)) {
-            return true;
-        }
-
-        // Check if mbstring is available to calculate the correct length
-        if ($this->phpFunctionExists("mb_strlen")) {
-            $length = mb_strlen((string)$value);
-        } else {
-            $length = strlen((string)$value);
-        }
-
+    protected function validateLength(
+        Validation $validation,
+        mixed $field,
+        int $length
+    ): bool {
         $minimum = $this->getOption("min");
 
         if (is_array($minimum)) {
             $minimum = $minimum[$field];
         }
 
-        $included = $this->getOption("included");
+        /**
+         * "includedMinimum" is an alias of "included". The minimum is
+         * inclusive if no option is set. hasOption() uses isset(), thus a
+         * null value also counts as not set
+         */
+        $included = true;
+
+        if ($this->hasOption("included")) {
+            $included = $this->getOption("included");
+        } elseif ($this->hasOption("includedMinimum")) {
+            $included = $this->getOption("includedMinimum");
+        }
 
         if (is_array($included)) {
             $included = (bool)$included[$field];

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -32,7 +32,7 @@ final class GetSetStatusCodeTest extends AbstractHttpBase
      */
     public function testHttpResponseGetSetStatusCode(): void
     {
-        $code = Http::CODE_200;
+        $code     = Http::CODE_200;
         $response = $this->getResponseObject();
         $response->setStatusCode($code);
 

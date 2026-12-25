@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,16 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate;
 
-use Phalcon\Traits\Factory\FactoryTrait;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Translate\Exceptions\InterpolatorNotRegistered;
 use Phalcon\Translate\Interpolator\AssociativeArray;
 use Phalcon\Translate\Interpolator\IndexedArray;
 use Phalcon\Translate\Interpolator\InterpolatorInterface;
 
-class InterpolatorFactory
+class InterpolatorFactory extends AbstractFactory
 {
-    use FactoryTrait;
-
     /**
      * @phpstan-param array<string, string> $services
      */
@@ -33,18 +31,17 @@ class InterpolatorFactory
 
     /**
      * Create a new instance of the adapter
-     *
-     * @param string $name
-     *
-     * @return InterpolatorInterface
      */
     public function newInstance(string $name): InterpolatorInterface
     {
-        return $this->getCachedInstance($name);
+        /** @var class-string<InterpolatorInterface> $definition */
+        $definition = $this->getService($name);
+
+        return new $definition();
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -52,7 +49,9 @@ class InterpolatorFactory
     }
 
     /**
-     * @return string[]
+     * Returns the available adapters
+     *
+     * @return array<string, string>
      */
     protected function getServices(): array
     {

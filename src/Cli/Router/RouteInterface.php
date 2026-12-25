@@ -5,13 +5,15 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\Cli\Router;
+
+use Phalcon\Contracts\Cli\CliTypes;
 
 /**
  * Interface for Phalcon\Cli\Router\Route
@@ -22,115 +24,89 @@ namespace Phalcon\Cli\Router;
  * implementable contract. The fluent route API used in practice -
  * `beforeMatch()`, `getBeforeMatch()`, `convert()`, and `getConverters()` - is
  * declared on the concrete `Route` class, not here.
+ *
+ * @phpstan-import-type cli_route_paths from CliTypes
+ * @phpstan-import-type cli_route_reversed_paths from CliTypes
  */
 interface RouteInterface
 {
     /**
      * Set the routing delimiter
      *
-     * @param string $delimiter
-     *
-     * @return mixed
+     * @return void
      */
-    public static function delimiter(string $delimiter);
+    public static function delimiter(?string $delimiter = null);
 
     /**
      * Get routing delimiter
-     *
-     * @return string
      */
-    public static function getDelimiter(): string;
+    public static function getDelimiter(): ?string;
 
     /**
      * Resets the internal route id generator
-     *
-     * @return void
      */
     public static function reset(): void;
+
     /**
      * Replaces placeholders from pattern returning a valid PCRE regular
      * expression
-     *
-     * @param string $pattern
-     *
-     * @return string
      */
     public function compilePattern(string $pattern): string;
 
     /**
      * Returns the route's pattern
-     *
-     * @return string
      */
     public function getCompiledPattern(): string;
 
     /**
      * Returns the route's description
-     *
-     * @return string
      */
     public function getDescription(): string;
 
     /**
      * Returns the route's name
-     *
-     * @return string
      */
     public function getName(): string;
 
     /**
      * Returns the paths
-     *
-     * @return array
+     */
+    /**
+     * @phpstan-return cli_route_paths
      */
     public function getPaths(): array;
 
     /**
      * Returns the route's pattern
-     *
-     * @return string
      */
     public function getPattern(): string;
 
     /**
      * Returns the paths using positions as keys and names as values
      *
-     * @return array
+     * @phpstan-return cli_route_reversed_paths
      */
     public function getReversedPaths(): array;
 
     /**
      * Returns the route's id
-     *
-     * @return string
      */
     public function getRouteId(): string;
 
     /**
      * Reconfigure the route adding a new pattern and a set of paths
      *
-     * @param string       $pattern
-     * @param array|string $paths
-     *
-     * @return void
+     * @phpstan-param mixed $paths
      */
-    public function reConfigure(string $pattern, array | string $paths = []): void;
+    public function reConfigure(string $pattern, mixed $paths = null): void;
 
     /**
      * Sets the route's description
-     *
-     * @param string $description
-     *
-     * @return RouteInterface
      */
     public function setDescription(string $description): RouteInterface;
 
     /**
      * Sets the route's name
-     *
-     * @param string $name
-     *
-     * @return RouteInterface
      */
     public function setName(string $name): RouteInterface;
 }

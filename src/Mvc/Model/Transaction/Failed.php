@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,9 +25,6 @@ class Failed extends Exception
 {
     /**
      * Constructor
-     *
-     * @param string              $message
-     * @param ModelInterface|null $record
      */
     public function __construct(
         string $message,
@@ -38,8 +35,6 @@ class Failed extends Exception
 
     /**
      * Returns validation record messages which stop the transaction
-     *
-     * @return ModelInterface|null
      */
     public function getRecord(): ModelInterface | null
     {

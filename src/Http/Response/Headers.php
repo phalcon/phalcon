@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,39 +14,40 @@ declare(strict_types=1);
 namespace Phalcon\Http\Response;
 
 use IteratorAggregate;
+use Phalcon\Contracts\Http\HttpTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Traversable;
 
 use function array_key_exists;
-use function str_contains;
 
 /**
  * This class is a bag to manage the response headers
+ *
+ * @phpstan-import-type http_response_headers from HttpTypes
+ *
+ * @implements IteratorAggregate<string, string|null>
  */
 class Headers implements HeadersInterface, IteratorAggregate
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array
+     * @phpstan-var http_response_headers
      */
     protected array $headers = [];
 
-    /**
-     * @var bool
-     */
-    protected bool $isSent = false;
+    protected bool $isSent   = false;
 
     /**
      * Gets a header value from the internal bag
      *
-     * @param string $name
-     *
-     * @return string|bool|null
      * @todo change the raw headers not to return null
      */
-    public function get(string $name): string | bool | null
+    public function get(string $name): bool | string | null
     {
         /**
          * We need to use array_key_exists() here because raw headers have
-         * a value of `null
+         * a value of `null`
          */
         return array_key_exists(
             $name,
@@ -55,21 +56,15 @@ class Headers implements HeadersInterface, IteratorAggregate
     }
 
     /**
-     * @return Traversable
+     * @return Traversable<string, string|null>
      */
     public function getIterator(): Traversable
     {
-        foreach ($this->headers as $index => $header) {
-            yield $index => $header;
-        }
+        return new \ArrayIterator($this->headers);
     }
 
     /**
      * Checks if a header exists
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function has(string $name): bool
     {
@@ -78,8 +73,6 @@ class Headers implements HeadersInterface, IteratorAggregate
 
     /**
      * Returns if the headers have already been sent
-     *
-     * @return bool
      */
     public function isSent(): bool
     {
@@ -88,22 +81,16 @@ class Headers implements HeadersInterface, IteratorAggregate
 
     /**
      * Removes a header by its name
-     *
-     * @param string $name
-     *
-     * @return HeadersInterface
      */
-    public function remove(string $name): HeadersInterface
+    public function remove(string $header): HeadersInterface
     {
-        unset($this->headers[$name]);
+        unset($this->headers[$header]);
 
         return $this;
     }
 
     /**
      * Reset set headers
-     *
-     * @return void
      */
     public function reset(): void
     {
@@ -112,8 +99,6 @@ class Headers implements HeadersInterface, IteratorAggregate
 
     /**
      * Sends the headers to the client
-     *
-     * @return bool
      */
     public function send(): bool
     {
@@ -125,8 +110,8 @@ class Headers implements HeadersInterface, IteratorAggregate
             if (null !== $value) {
                 $header .= ': ' . $value;
             } elseif (
-                !str_contains($header, ':') &&
-                !str_starts_with($header, 'HTTP/')
+                !self::weakCallArray('str_contains', [$header, ':']) &&
+                !self::weakCallArray('str_starts_with', [$header, 'HTTP/'])
             ) {
                 $header .= ': ';
             }
@@ -141,11 +126,6 @@ class Headers implements HeadersInterface, IteratorAggregate
 
     /**
      * Sets a header to be sent at the end of the request
-     *
-     * @param string $name
-     * @param string $value
-     *
-     * @return HeadersInterface
      */
     public function set(string $name, string $value): HeadersInterface
     {
@@ -156,10 +136,6 @@ class Headers implements HeadersInterface, IteratorAggregate
 
     /**
      * Sets a raw header to be sent at the end of the request
-     *
-     * @param string $header
-     *
-     * @return HeadersInterface
      */
     public function setRaw(string $header): HeadersInterface
     {
@@ -171,7 +147,7 @@ class Headers implements HeadersInterface, IteratorAggregate
     /**
      * Returns the current headers as an array
      *
-     * @return array
+     * @phpstan-return http_response_headers
      */
     public function toArray(): array
     {

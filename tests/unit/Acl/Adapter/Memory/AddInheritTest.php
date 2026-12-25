@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -87,6 +87,27 @@ final class AddInheritTest extends AbstractUnitTestCase
     }
 
     /**
+     * An inheritance element must be a role name or a RoleInterface; an array
+     * or a plain object is rejected with the ACL exception, not a TypeError.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-26
+     */
+    public function testAclAdapterMemoryAddInheritInvalidType(): void
+    {
+        $acl = new Memory();
+        $acl->addRole('Administrators');
+        $acl->addRole('Guests');
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage(
+            'Role must be either a string or implement RoleInterface'
+        );
+
+        $acl->addInherit('Administrators', [['Guests']]);
+    }
+
+    /**
      * @author <jenovateurs>
      * @since  2019-12-05
      */
@@ -164,6 +185,9 @@ final class AddInheritTest extends AbstractUnitTestCase
     public function testAclAdapterMemoryAddInheritUnknownRoleName(): void
     {
         $this->expectException(Exception::class);
+        $this->expectExceptionMessage(
+            "Role 'unknown' does not exist in the role list"
+        );
 
         $acl = new Memory();
         $acl->addRole(new Role('administrator'));

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,7 +17,7 @@ use Phalcon\Storage\Adapter\Apcu;
 
 final class FakeApcuApcuDelete extends Apcu
 {
-    protected static function phpApcuDelete($key): bool|array
+    protected static function phpApcuDelete($key): array | bool
     {
         return false;
     }

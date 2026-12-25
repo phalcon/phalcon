@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,13 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Dialect\Traits;
 
-use Phalcon\Db\Column;
+use Phalcon\Contracts\Db\DbTypes;
+use Phalcon\Db\ColumnInterface;
 use Phalcon\Db\Exception;
-use Phalcon\Db\Index;
+use Phalcon\Db\IndexInterface;
 use Phalcon\Db\RawValue;
-use Phalcon\Db\Reference;
+use Phalcon\Db\ReferenceInterface;
 
-use function addcslashes;
 use function explode;
 use function implode;
 use function is_float;
@@ -27,27 +27,19 @@ use function is_int;
 use function is_string;
 use function strtoupper;
 
+/**
+ * @phpstan-import-type db_column_list from DbTypes
+ * @phpstan-import-type db_columns from DbTypes
+ * @phpstan-import-type db_table_definition from DbTypes
+ * @phpstan-import-type db_table_options from DbTypes
+ */
 trait TextTrait
 {
-    /**
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
-     */
     protected function alter(string $tableName, string | null $schemaName = null): string
     {
         return 'ALTER TABLE ' . $this->prepareTable($tableName, $schemaName);
     }
 
-    /**
-     * @param string $item
-     * @param string $object
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
-     */
     protected function alterTableDrop(
         string $object,
         string $item,
@@ -59,25 +51,17 @@ trait TextTrait
             . $this->delimit($item);
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return string
-     */
-    protected function checkColumnComment(Column $column): string
+    protected function checkColumnComment(ColumnInterface $column): string
     {
-        return empty($column->getComment())
+        $comment = $column->getComment();
+
+        return empty($comment)
             ? ''
-            : ' COMMENT ' . $this->delimit($column->getComment(), "'");
+            : " COMMENT '" . $this->escapeStringLiteral($comment) . "'";
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return string
-     */
     protected function checkColumnFirstAfterPositions(
-        Column $column
+        ColumnInterface $column
     ): string {
         $sql = '';
         if (true === $column->isFirst()) {
@@ -93,12 +77,7 @@ trait TextTrait
         return $sql;
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return string
-     */
-    protected function checkColumnHasDefault(Column $column): string
+    protected function checkColumnHasDefault(ColumnInterface $column): string
     {
         $sql = '';
 
@@ -126,21 +105,17 @@ trait TextTrait
             ) {
                 $sql = ' DEFAULT ' . $defaultValue;
             } else {
-                $sql = ' DEFAULT "'
-                    . addcslashes($defaultValue, '"')
-                    . '"';
+                /** @var scalar|null $defaultValue */
+                $sql = " DEFAULT '"
+                    . $this->escapeStringLiteral((string)$defaultValue)
+                    . "'";
             }
         }
 
         return $sql;
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return string
-     */
-    protected function checkColumnIsAutoIncrement(Column $column): string
+    protected function checkColumnIsAutoIncrement(ColumnInterface $column): string
     {
         if ($column->isGenerated()) {
             return '';
@@ -152,12 +127,8 @@ trait TextTrait
     /**
      * Emits the GENERATED ALWAYS AS (...) VIRTUAL|STORED clause. Wraps the
      * shared dialect helper for trait users.
-     *
-     * @param Column $column
-     *
-     * @return string
      */
-    protected function checkColumnIsGenerated(Column $column): string
+    protected function checkColumnIsGenerated(ColumnInterface $column): string
     {
         return $this->getGeneratedClause($column);
     }
@@ -165,32 +136,18 @@ trait TextTrait
     /**
      * Emits the INVISIBLE keyword for MySQL 8.0.23+ invisible columns.
      * Other dialects override this trait helper to return an empty string.
-     *
-     * @param Column $column
-     *
-     * @return string
      */
-    protected function checkColumnIsInvisible(Column $column): string
+    protected function checkColumnIsInvisible(ColumnInterface $column): string
     {
         return $column->isInvisible() ? ' INVISIBLE' : '';
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return string
-     */
-    protected function checkColumnIsNull(Column $column): string
+    protected function checkColumnIsNull(ColumnInterface $column): string
     {
         return $column->isNotNull() ? ' NOT' : '';
     }
 
-    /**
-     * @param Column $column
-     *
-     * @return string
-     */
-    protected function checkColumnIsPrimary(Column $column): string
+    protected function checkColumnIsPrimary(ColumnInterface $column): string
     {
         return $column->isPrimary() ? ' PRIMARY KEY' : '';
     }
@@ -198,12 +155,8 @@ trait TextTrait
     /**
      * Checks if the size and/or scale are present and encloses those values
      * in parentheses if need be
-     *
-     * @param Column $column
-     *
-     * @return string
      */
-    protected function checkColumnSizeAndScale(Column $column): string
+    protected function checkColumnSizeAndScale(ColumnInterface $column): string
     {
         $columnSql = '';
         if ($column->getSize()) {
@@ -221,22 +174,13 @@ trait TextTrait
 
     /**
      * Checks if a column is unsigned or not and returns the relevant SQL syntax
-     *
-     * @param Column $column
-     *
-     * @return string
      */
-    protected function checkColumnUnsigned(Column $column): string
+    protected function checkColumnUnsigned(ColumnInterface $column): string
     {
         return $column->isUnsigned() ? ' UNSIGNED' : '';
     }
 
-    /**
-     * @param Reference $reference
-     *
-     * @return string
-     */
-    protected function checkReferenceConstraint(Reference $reference): string
+    protected function checkReferenceConstraint(ReferenceInterface $reference): string
     {
         $sql = '';
         if ($reference->getName()) {
@@ -246,12 +190,7 @@ trait TextTrait
         return $sql;
     }
 
-    /**
-     * @param Reference $reference
-     *
-     * @return string
-     */
-    protected function checkReferenceOnDelete(Reference $reference): string
+    protected function checkReferenceOnDelete(ReferenceInterface $reference): string
     {
         $onDelete = $reference->getOnDelete();
 
@@ -260,12 +199,7 @@ trait TextTrait
             : ' ON DELETE ' . $onDelete;
     }
 
-    /**
-     * @param Reference $reference
-     *
-     * @return string
-     */
-    protected function checkReferenceOnUpdate(Reference $reference): string
+    protected function checkReferenceOnUpdate(ReferenceInterface $reference): string
     {
         $onUpdate = $reference->getOnUpdate();
 
@@ -274,70 +208,28 @@ trait TextTrait
             : ' ON UPDATE ' . $onUpdate;
     }
 
-    /**
-     * @param string $identifier
-     * @param string $delimiter
-     *
-     * @return string
-     */
     protected function delimit(string $identifier, string $delimiter = '`'): string
     {
         return $delimiter . $identifier . $delimiter;
     }
 
-    /**
-     * @param string $type
-     *
-     * @return string
-     */
     protected function drop(string $type): string
     {
         return 'DROP ' . $type . ' ';
     }
 
-    /**
-     * @param bool $exists
-     *
-     * @return string
-     */
     protected function exists(bool $exists): string
     {
         return $exists ? 'IF EXISTS ' : '';
     }
 
-    /**
-     * @param string      $table
-     * @param string      $viewName
-     * @param string|null $schemaName
-     *
-     * @return string
-     */
-    protected function getExistsSql(
-        string $table,
-        string $viewName,
-        string | null $schemaName
-    ): string {
-        return 'SELECT IF(COUNT(*) > 0, 1, 0) '
-            . 'FROM `INFORMATION_SCHEMA`.' . $this->delimit($table) . ' '
-            . 'WHERE `TABLE_NAME` = ' . $this->delimit($viewName, "'") . ' '
-            . 'AND `TABLE_SCHEMA` = ' . $this->getMysqlSchemaString($schemaName);
-    }
-
-    /**
-     * @param string|null $schemaName
-     *
-     * @return string
-     */
     protected function getMysqlSchemaString(string | null $schemaName): string
     {
         return empty($schemaName)
             ? 'DATABASE()' :
-            $this->delimit($schemaName, "'");
+            "'" . $this->escapeStringLiteral($schemaName) . "'";
     }
 
-    /**
-     * @return string
-     */
     protected function getNullString(): string
     {
         return ' NULL';
@@ -348,9 +240,9 @@ trait TextTrait
      * Uses the dialect's escape character via the shared getCheckClause()
      * helper.
      *
-     * @param array $definition
+     * @phpstan-param db_table_definition $definition
      *
-     * @return array
+     * @return list<string>
      */
     protected function getTableChecks(array $definition): array
     {
@@ -367,9 +259,13 @@ trait TextTrait
     }
 
     /**
-     * @param array $definition
+     * The caller rejects a definition without a column list, so the shape
+     * below is narrower than `db_table_definition`.
      *
-     * @return array
+     * @phpstan-param array{columns: db_columns} $definition
+     *
+     * @return list<string>
+     *
      * @throws Exception
      */
     protected function getTableColumns(array $definition): array
@@ -393,6 +289,11 @@ trait TextTrait
         return $result;
     }
 
+    /**
+     * @phpstan-param db_table_definition $definition
+     *
+     * @return list<string>
+     */
     protected function getTableIndexes(array $definition): array
     {
         $result = [];
@@ -401,7 +302,7 @@ trait TextTrait
          */
         if (isset($definition['indexes'])) {
             $indexes = $definition['indexes'];
-            /** @var Index $index */
+            /** @var IndexInterface $index */
             foreach ($indexes as $index) {
                 $indexName = $index->getName();
                 $indexType = $index->getType() ? $index->getType() . ' ' : '';
@@ -428,18 +329,21 @@ trait TextTrait
     }
 
     /**
-     * Generates SQL to add the table creation options
+     * Generates SQL to add the table creation options. The caller emits the
+     * clause only when the definition carries the options, so the shape
+     * below is narrower than `db_table_definition`.
      *
-     * @param array $definition
-     *
-     * @return string
+     * @phpstan-param array{options: db_table_options} $definition
      */
     protected function getTableOptions(array $definition): string
     {
         $tableNameOptions = [];
-        $options          = $definition['options'];
+        /** @var db_table_options $options */
+        $options = $definition['options'];
         /**
          * Check if there is an ENGINE option
+         *
+         * @var string $engine
          */
         $engine = $options['ENGINE'] ?? '';
         if (!empty($engine)) {
@@ -449,6 +353,7 @@ trait TextTrait
         /**
          * Check if there is an AUTO_INCREMENT option
          */
+        /** @var int|string $autoIncrement */
         $autoIncrement = $options['AUTO_INCREMENT'] ?? '';
         if (!empty($autoIncrement)) {
             $tableNameOptions[] = 'AUTO_INCREMENT=' . $autoIncrement;
@@ -457,6 +362,7 @@ trait TextTrait
         /**
          * Check if there is a TABLE_COLLATION option
          */
+        /** @var string $tableNameCollation */
         $tableNameCollation = $options['TABLE_COLLATION'] ?? '';
         if (!empty($tableNameCollation)) {
             $collationParts     = explode('_', $tableNameCollation);
@@ -467,6 +373,7 @@ trait TextTrait
         /**
          * Check if there is a TABLE_COMMENT option
          */
+        /** @var string $tableComment */
         $tableComment = $options['TABLE_COMMENT'] ?? '';
         if (!empty($tableComment)) {
             $tableNameOptions[] = "COMMENT='" . str_replace("'", "''", $tableComment) . "'";
@@ -476,9 +383,10 @@ trait TextTrait
     }
 
     /**
-     * @param array $definition
+     * @phpstan-param db_table_definition $definition
      *
-     * @return array
+     * @return list<string>
+     *
      * @throws Exception
      */
     protected function getTableReferences(array $definition): array
@@ -503,11 +411,6 @@ trait TextTrait
         return $result;
     }
 
-    /**
-     * @param string $identifier
-     *
-     * @return string
-     */
     protected function wrap(string $identifier): string
     {
         return '(' . $identifier . ')';

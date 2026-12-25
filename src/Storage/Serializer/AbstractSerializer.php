@@ -5,13 +5,15 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\Storage\Serializer;
+
+use Phalcon\Contracts\Storage\StorageTypes;
 
 use function is_array;
 use function is_bool;
@@ -20,23 +22,22 @@ use function is_numeric;
 /**
  * @property mixed $data
  * @property bool  $isSuccess
+ *
+ * @phpstan-import-type storage_serializer_data from StorageTypes
  */
 abstract class AbstractSerializer implements SerializerInterface
 {
     /**
      * @var mixed
      */
-    protected $data = null;
+    protected $data           = null;
 
-    /**
-     * @var bool
-     */
     protected bool $isSuccess = true;
 
     /**
      * AbstractSerializer constructor.
      *
-     * @param null $data
+     * @param mixed $data
      */
     public function __construct($data = null)
     {
@@ -46,7 +47,7 @@ abstract class AbstractSerializer implements SerializerInterface
     /**
      * Serialize data
      *
-     * @return array
+     * @phpstan-return storage_serializer_data
      */
     public function __serialize(): array
     {
@@ -60,16 +61,13 @@ abstract class AbstractSerializer implements SerializerInterface
     /**
      * Unserialize data
      *
-     * @param array $data
+     * @phpstan-param storage_serializer_data $data
      */
     public function __unserialize(array $data): void
     {
         $this->data = $data;
     }
 
-    /**
-     * @return mixed
-     */
     public function getData(): mixed
     {
         return $this->data;
@@ -78,8 +76,6 @@ abstract class AbstractSerializer implements SerializerInterface
     /**
      * Returns `true` if the serialize/unserialize operation was successful;
      * `false` otherwise
-     *
-     * @return bool
      */
     public function isSuccess(): bool
     {
@@ -99,7 +95,7 @@ abstract class AbstractSerializer implements SerializerInterface
      *
      * @param mixed $data
      *
-     * @return bool
+     * @phpstan-assert-if-false bool|float|int|numeric-string|null $data
      */
     protected function isSerializable($data): bool
     {

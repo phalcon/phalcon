@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,10 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Container\Fake;
 
+use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
 
-class InjectionAwareComponent implements InjectionAwareInterface
+class InjectionAwareComponent extends AbstractInjectionAware implements InjectionAwareInterface
 {
-    use InjectionAwareTrait;
 }

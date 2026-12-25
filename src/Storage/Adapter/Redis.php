@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,11 +15,13 @@ namespace Phalcon\Storage\Adapter;
 
 use DateInterval;
 use Exception as BaseException;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Storage\Exception as StorageException;
 use Phalcon\Storage\Exceptions\AuthenticationFailed;
 use Phalcon\Storage\Exceptions\ConnectionFailed;
 use Phalcon\Storage\Exceptions\DatabaseSelectionFailed;
 use Phalcon\Storage\SerializerFactory;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Redis as RedisService;
 use RedisException;
 
@@ -28,7 +30,6 @@ use function constant;
 use function defined;
 use function is_bool;
 use function is_int;
-use function mb_strtolower;
 use function strlen;
 use function substr;
 
@@ -41,19 +42,41 @@ use function substr;
  * - Serializers: Phalcon-side, or backend-native via OPT_SERIALIZER. Native
  *   serializers change the bytes at rest and are not interchangeable with
  *   Phalcon-side serializers.
+ *
+ * @phpstan-import-type storage_keys from StorageTypes
+ * @phpstan-import-type storage_options from StorageTypes
+ * @phpstan-import-type storage_redis_context from StorageTypes
+ * @phpstan-import-type storage_redis_options from StorageTypes
+ * @phpstan-import-type storage_redis_settings from StorageTypes
+ *
+ * @phpstan-property RedisService|null $adapter
+ * @phpstan-property storage_redis_settings $options
  */
 class Redis extends AbstractAdapter
 {
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
     protected string $prefix = 'ph-reds-';
 
     /**
      * Redis constructor.
      *
-     * @param SerializerFactory $factory
-     * @param array             $options
+     * @param array $options = [
+     *                       "host"           => "127.0.0.1",
+     *                       "port"           => 6379,
+     *                       "index"          => 0,
+     *                       "timeout"        => 0,
+     *                       "persistent"     => false,
+     *                       "persistentId"   => "",
+     *                       "auth"           => "",
+     *                       "socket"         => "",
+     *                       "connectTimeout" => 0,
+     *                       "retryInterval"  => 0,
+     *                       "readTimeout"    => 0,
+     *                       "ssl"            => [],
+     *                       ]
+     *
+     * @phpstan-param storage_redis_options $options
      */
     public function __construct(
         SerializerFactory $factory,
@@ -68,7 +91,6 @@ class Redis extends AbstractAdapter
     /**
      * Flushes/clears the cache
      *
-     * @return bool
      * @throws StorageException
      */
     public function clear(): bool
@@ -86,12 +108,19 @@ class Redis extends AbstractAdapter
             $strippedKeys[] = substr($key, $prefixLength);
         }
 
-        return false !== $this->getAdapter()->del($strippedKeys);
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+
+        return false !== $adapter->del($strippedKeys);
     }
 
     /**
      * Returns the already connected adapter or connects to the Redis
      * server(s)
+     *
+     * The return type is deliberately left wide: RedisCluster extends this
+     * adapter and hands back a `RedisCluster` client, which is not a `Redis`.
+     * Callers inside this class narrow it to `RedisService` locally.
      *
      * @return mixed|RedisService
      * @throws StorageException
@@ -123,24 +152,54 @@ class Redis extends AbstractAdapter
      * handling explicit: the physical prefix is matched and returned unchanged,
      * so getFilteredKeys() sees exactly what KEYS produced.
      *
-     * @param string $prefix
-     *
-     * @return array
-     * @throws StorageException
+     * @phpstan-return storage_keys
      */
     public function getKeys(string $prefix = ''): array
     {
-        $adapter  = $this->getAdapter();
-        $iterator = null;
-        $keys     = [];
-        $pattern  = $this->prefix . '*';
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+        $keys    = [];
+        $cursor  = "0";
+        $pattern = $this->prefix . "*";
 
-        $adapter->setOption(RedisService::OPT_SCAN, RedisService::SCAN_NOPREFIX);
+        /**
+         * SCAN replaces the blocking KEYS command. It is issued through
+         * rawCommand() so the cursor travels in the reply ([cursor, [keys]])
+         * instead of through a by-reference argument, which Zephir cannot pass
+         * to a method. rawCommand() does not apply OPT_PREFIX, so the physical
+         * prefix is matched and returned unchanged and getFilteredKeys() sees
+         * exactly what KEYS produced.
+         */
+        while (true) {
+            $result = $adapter->rawCommand(
+                "scan",
+                $cursor,
+                "MATCH",
+                $pattern,
+                "COUNT",
+                100
+            );
 
-        while (false !== ($scanKeys = $adapter->scan($iterator, $pattern))) {
-            $keys = array_merge($keys, $scanKeys);
+            if (!is_array($result)) {
+                break;
+            }
+
+            $cursor = $result[0] ?? null;
+            if (null === $cursor) {
+                break;
+            }
+
+            $scanKeys = $result[1] ?? null;
+            if (null !== $scanKeys && is_array($scanKeys)) {
+                $keys = array_merge($keys, $scanKeys);
+            }
+
+            if ($cursor === "0" || $cursor === 0) {
+                break;
+            }
         }
 
+        /** @var storage_keys $keys */
         return $this->getFilteredKeys($keys, $prefix);
     }
 
@@ -148,10 +207,6 @@ class Redis extends AbstractAdapter
      * Stores data in the adapter forever. The key needs to manually deleted
      * from the adapter.
      *
-     * @param string $key
-     * @param mixed  $data
-     *
-     * @return bool
      * @throws StorageException
      * @throws RedisException
      */
@@ -159,9 +214,9 @@ class Redis extends AbstractAdapter
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $result = $this->getAdapter()
-                       ->set($key, $this->getSerializedData($data))
-        ;
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+        $result  = $adapter->set($key, $this->getSerializedData($data));
 
         return is_bool($result) ? $result : false;
     }
@@ -169,46 +224,44 @@ class Redis extends AbstractAdapter
     /**
      * Decrements a stored number
      *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      * @throws RedisException
      * @throws StorageException
      */
     protected function doDecrement(string $key, int $value = 1): false | int
     {
-        return $this->getAdapter()
-                    ->decrBy($key, $value)
-        ;
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+
+        return $adapter->decrBy($key, $value);
     }
 
     /**
-     * Reads data from the adapter
+     * Deletes data from the adapter
      *
-     * @param string $key
-     *
-     * @return bool
      * @throws RedisException
      * @throws StorageException
      */
     protected function doDelete(string $key): bool
     {
-        return (bool)$this->getAdapter()->unlink($key);
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+
+        return (bool)$adapter->unlink($key);
     }
 
     /**
      * Deletes multiple keys from Redis using a single unlink call
      *
-     * @param array $keys
+     * @phpstan-param storage_keys $keys
      *
-     * @return bool
      * @throws RedisException
      * @throws StorageException
      */
     protected function doDeleteMultiple(array $keys): bool
     {
-        $result = $this->getAdapter()->unlink($keys);
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+        $result  = $adapter->unlink($keys);
 
         // unlink returns the number of keys deleted; all must be deleted
         return is_int($result) && $result === count($keys);
@@ -217,30 +270,29 @@ class Redis extends AbstractAdapter
     /**
      * Checks if an element exists in the cache
      *
-     * @param string $key
-     *
-     * @return bool
      * @throws RedisException
      * @throws StorageException
      */
     protected function doHas(string $key): bool
     {
-        return (bool)$this->getAdapter()->exists($key);
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+
+        return (bool)$adapter->exists($key);
     }
 
     /**
      * Increments a stored number
      *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      * @throws RedisException
      * @throws StorageException
      */
     protected function doIncrement(string $key, int $value = 1): false | int
     {
-        return $this->getAdapter()->incrBy($key, $value);
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+
+        return $adapter->incrBy($key, $value);
     }
 
     /**
@@ -250,11 +302,8 @@ class Redis extends AbstractAdapter
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
      *
-     * @param string                $key
-     * @param mixed                 $value
      * @param DateInterval|int|null $ttl
      *
-     * @return bool
      * @throws BaseException
      */
     protected function doSet(string $key, mixed $value, mixed $ttl = null): bool
@@ -263,33 +312,42 @@ class Redis extends AbstractAdapter
             return $this->delete($key);
         }
 
-        $result = $this->getAdapter()
-                       ->set(
-                           $key,
-                           $this->getSerializedData($value),
-                           $this->getTtl($ttl)
-                       )
-        ;
+        /** @var RedisService $adapter */
+        $adapter = $this->getAdapter();
+        $result  = $adapter->set(
+            $key,
+            $this->getSerializedData($value),
+            $this->getTtl($ttl)
+        );
 
-        return is_bool($result) ? $result : false;
+        return $result;
     }
 
     /**
-     * @param array $options
+     * The parameter is the raw, user supplied options array; `RedisCluster`
+     * overrides this method with its own set of keys, so the two signatures
+     * have to agree on the wider type.
      *
-     * @return array
+     * @phpstan-param storage_options $options
+     *
+     * @phpstan-return storage_options
      */
     protected function getDefaultOptions(array $options): array
     {
+        /** @var float|int|string $port */
+        $port = $options["port"] ?? 6379;
+        /** @var float|int|string $persistentId */
+        $persistentId = $options["persistentId"] ?? "";
+
         /**
          * Lets set some defaults and options here
          */
         $options["host"]           = $options["host"] ?? "127.0.0.1";
-        $options["port"]           = (int)($options["port"] ?? 6379);
+        $options["port"]           = (int)$port;
         $options["index"]          = $options["index"] ?? 0;
         $options["timeout"]        = $options["timeout"] ?? 0;
         $options["persistent"]     = (bool)($options["persistent"] ?? false);
-        $options["persistentId"]   = (string)($options["persistentId"] ?? "");
+        $options["persistentId"]   = (string)$persistentId;
         $options["auth"]           = $options["auth"] ?? '';
         $options["socket"]         = $options["socket"] ?? "";
         $options["connectTimeout"] = $options["connectTimeout"] ?? 0;
@@ -301,9 +359,6 @@ class Redis extends AbstractAdapter
     }
 
     /**
-     * @param RedisService $connection
-     *
-     * @return Redis
      * @throws AuthenticationFailed
      */
     private function checkAuth(RedisService $connection): static
@@ -324,9 +379,6 @@ class Redis extends AbstractAdapter
     }
 
     /**
-     * @param RedisService $connection
-     *
-     * @return Redis
      * @throws ConnectionFailed
      */
     private function checkConnect(RedisService $connection): static
@@ -357,15 +409,20 @@ class Redis extends AbstractAdapter
             $parameter    = !empty($persistentId) ? $persistentId : "persistentId" . $options["index"];
         }
 
+        /** @var storage_redis_context $connectionOptions */
         try {
-            $result = $connection->$method(
-                $host,
-                $port,
-                $timeout,
-                $parameter,
-                $retryInterval,
-                $readTimeout,
-                $connectionOptions
+            $result = self::weakCallMethod(
+                $connection,
+                $method,
+                [
+                    $host,
+                    $port,
+                    $timeout,
+                    $parameter,
+                    $retryInterval,
+                    $readTimeout,
+                    $connectionOptions,
+                ]
             );
         } catch (BaseException $ex) {
             throw new ConnectionFailed($ex->getMessage());
@@ -385,16 +442,13 @@ class Redis extends AbstractAdapter
     }
 
     /**
-     * @param RedisService $connection
-     *
-     * @return Redis
      * @throws DatabaseSelectionFailed
      */
     private function checkIndex(RedisService $connection): static
     {
         $index = $this->options['index'];
 
-        if ($index > 0 && true !== $connection->select($index)) {
+        if ($index > 0 && true !== self::weakCallMethod($connection, 'select', [$index])) {
             throw new DatabaseSelectionFailed();
         }
 
@@ -405,9 +459,6 @@ class Redis extends AbstractAdapter
      * Checks the serializer. If it is a supported one it is set, otherwise
      * the custom one is set.
      *
-     * @param RedisService $connection
-     *
-     * @return void
      * @throws BaseException
      */
     private function setSerializer(RedisService $connection): void
@@ -433,7 +484,7 @@ class Redis extends AbstractAdapter
             $map['redis_json'] = constant('\\Redis::SERIALIZER_JSON');
         }
 
-        $serializer = mb_strtolower($this->defaultSerializer);
+        $serializer = strtolower($this->defaultSerializer);
 
         if (isset($map[$serializer])) {
             $this->defaultSerializer = '';

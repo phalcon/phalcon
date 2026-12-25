@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,8 +18,6 @@ use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
 use Phalcon\Tests\Support\Support\Dump\ClassProperties;
 
-use const PHP_OS_FAMILY;
-
 final class ConstructTest extends AbstractUnitTestCase
 {
     /**
@@ -30,7 +28,7 @@ final class ConstructTest extends AbstractUnitTestCase
     public function testSupportDebugDumpConstructDump(): void
     {
         $patient = new ClassProperties();
-        $dump = new Dump([], true);
+        $dump    = new Dump([], true);
 
         $actual = $this->callProtectedMethod($dump, 'output', $patient);
 

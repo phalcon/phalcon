@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -32,6 +32,22 @@ final class ReplacePlaceholdersTest extends AbstractUnitTestCase
                                                                           'Doe',]);
 
         $this->assertSame('Hello, John D. Doe!', $actual);
+    }
+
+    /**
+     * A translation whose format specifiers do not match the given arguments
+     * must not raise a ValueError (CWE-134); it is returned unchanged.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-25
+     */
+    public function testTranslateInterpolatorIndexedarrayReplacePlaceholdersWithMismatchedFormat(): void
+    {
+        $interpolator = new IndexedArray();
+
+        $expected = '%9$s';
+        $actual   = $interpolator->replacePlaceholders('%9$s', ['only-one']);
+        $this->assertSame($expected, $actual);
     }
 
     /**

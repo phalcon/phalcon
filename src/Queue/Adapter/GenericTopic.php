@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -31,10 +31,16 @@ use Phalcon\Contracts\Queue\Topic as TopicInterface;
  */
 class GenericTopic implements TopicInterface
 {
+    /**
+     * GenericTopic constructor.
+     */
     public function __construct(protected string $topicName)
     {
     }
 
+    /**
+     * Returns the topic name.
+     */
     public function getTopicName(): string
     {
         return $this->topicName;

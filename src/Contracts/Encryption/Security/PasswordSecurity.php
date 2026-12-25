@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Contracts\Encryption\Security;
 
+use Phalcon\Contracts\Encryption\EncryptionTypes;
+
+/**
+ * @phpstan-import-type encryption_hash_information from EncryptionTypes
+ * @phpstan-import-type encryption_hash_options from EncryptionTypes
+ */
 interface PasswordSecurity
 {
     public function checkHash(
@@ -23,10 +29,16 @@ interface PasswordSecurity
 
     public function getDefaultHash(): int;
 
+    /**
+     * @phpstan-return encryption_hash_information
+     */
     public function getHashInformation(string $hash): array;
 
     public function getWorkFactor(): int;
 
+    /**
+     * @phpstan-param encryption_hash_options $options
+     */
     public function hash(string $password, array $options = []): string;
 
     public function isLegacyHash(string $passwordHash): bool;

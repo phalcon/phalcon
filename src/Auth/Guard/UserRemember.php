@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -17,12 +17,14 @@ declare(strict_types=1);
 namespace Phalcon\Auth\Guard;
 
 use InvalidArgumentException;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Support\Helper\Json\Decode;
+use TypeError;
 
 /**
  * Value object representing the contents of a remember-me cookie.
  *
- * @phpstan-type RememberPayload array{id?: int|string, token?: string, user_agent?: string}
+ * @phpstan-import-type auth_remember_payload from AuthTypes
  */
 final class UserRemember
 {
@@ -36,11 +38,13 @@ final class UserRemember
      * Accepts either the raw JSON cookie value (string) or the already
      * decoded associative array. Malformed input degrades to an empty
      * payload so callers can read getters without null-guarding.
-     *
-     * @param string|array<string, mixed> $payload
      */
-    public function __construct(string | array $payload)
+    public function __construct(mixed $payload)
     {
+        if (!is_array($payload) && !is_string($payload)) {
+            throw new TypeError("The parameter must be 'array' or 'string'");
+        }
+
         try {
             $data = is_string($payload) ? (new Decode())->__invoke($payload, true) : $payload;
         } catch (InvalidArgumentException) {
@@ -51,7 +55,7 @@ final class UserRemember
             $data = [];
         }
 
-        /** @var RememberPayload $data */
+        /** @var auth_remember_payload $data */
         $rawId = $data['id'] ?? null;
 
         $this->id        = (is_int($rawId) || is_string($rawId)) ? $rawId : null;

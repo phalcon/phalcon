@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,19 +20,13 @@ class FakeIniParseFile extends Ini
     /**
      * Parse a configuration file
      *
-     * @param string $filename
-     * @param bool   $processSections
-     * @param int    $scannerMode
-     *
-     * @return array|false
-     *
      * @link https://php.net/manual/en/function.parse-ini-file.php
      */
     protected static function phpParseIniFile(
         string $filename,
         bool $processSections = false,
         int $scannerMode = 0
-    ): array|false {
+    ): array | false {
         return false;
     }
 }

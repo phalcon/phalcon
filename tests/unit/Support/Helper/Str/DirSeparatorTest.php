@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,8 +15,6 @@ namespace Phalcon\Tests\Unit\Support\Helper\Str;
 
 use Phalcon\Support\Helper\Str\DirSeparator;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
-
-use const PHP_OS_FAMILY;
 
 final class DirSeparatorTest extends AbstractUnitTestCase
 {
@@ -29,11 +27,11 @@ final class DirSeparatorTest extends AbstractUnitTestCase
         $object = new DirSeparator();
 
         $expected = '/home/phalcon/';
-        $actual = $object('/home/phalcon');
+        $actual   = $object('/home/phalcon');
         $this->assertSame($expected, $actual);
 
         $expected = '/home/phalcon/';
-        $actual = $object('/home/phalcon//');
+        $actual   = $object('/home/phalcon//');
         $this->assertSame($expected, $actual);
     }
 
@@ -44,10 +42,10 @@ final class DirSeparatorTest extends AbstractUnitTestCase
     public function testSupportHelperStrFolderSeparatorEmptyString(): void
     {
         $fileName = '';
-        $object = new DirSeparator();
+        $object   = new DirSeparator();
 
         $expected = "/";
-        $actual = $object($fileName);
+        $actual   = $object($fileName);
         $this->assertSame($expected, $actual);
     }
 }

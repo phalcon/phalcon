@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -38,6 +38,7 @@ final class MaterializedViewTest extends AbstractDatabaseTestCase
 
         (new Mysql())->createMaterializedView('v', ['sql' => 'SELECT 1']);
     }
+
     /**
      * PostgreSQL - createMaterializedView.
      *

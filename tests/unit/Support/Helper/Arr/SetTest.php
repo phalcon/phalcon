@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,7 +24,7 @@ final class SetTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrSetNoIndex(): void
     {
-        $object = new Set();
+        $object     = new Set();
         $collection = [];
 
         $expected = [
@@ -40,7 +40,7 @@ final class SetTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrSetNumeric(): void
     {
-        $object = new Set();
+        $object     = new Set();
         $collection = [];
 
         $expected = [
@@ -56,7 +56,7 @@ final class SetTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrSetOverwride(): void
     {
-        $object = new Set();
+        $object     = new Set();
         $collection = [
             1 => 'Phalcon',
         ];
@@ -74,7 +74,7 @@ final class SetTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrSetString(): void
     {
-        $object = new Set();
+        $object     = new Set();
         $collection = [];
 
         $expected = [

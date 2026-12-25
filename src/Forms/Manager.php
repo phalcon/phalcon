@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -22,17 +22,14 @@ use Phalcon\Forms\Exceptions\FormNotRegistered;
 class Manager
 {
     /**
-     * @var array<string, Form>
+     * @phpstan-var array<string, Form>
      */
     protected array $forms = [];
 
-    /**
-     * @var FormsLocator
-     */
     protected FormsLocator $locator;
 
     /**
-     * @param FormsLocator|null $locator
+     * Manager constructor.
      */
     public function __construct(FormsLocator | null $locator = null)
     {
@@ -41,13 +38,8 @@ class Manager
 
     /**
      * Creates a form registering it in the forms manager
-     *
-     * @param string      $name
-     * @param object|null $entity
-     *
-     * @return Form
      */
-    public function create(string $name, object | null $entity = null): Form
+    public function create(string $name, mixed $entity = null): Form
     {
         $form               = new Form($entity);
         $this->forms[$name] = $form;
@@ -57,11 +49,6 @@ class Manager
 
     /**
      * Returns a form by its name
-     *
-     * @param string $name
-     *
-     * @return Form
-     * @throws Exception
      */
     public function get(string $name): Form
     {
@@ -74,8 +61,6 @@ class Manager
 
     /**
      * Returns the FormsLocator instance.
-     *
-     * @return FormsLocator
      */
     public function getLocator(): FormsLocator
     {
@@ -84,10 +69,6 @@ class Manager
 
     /**
      * Checks if a form is registered in the forms manager
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function has(string $name): bool
     {
@@ -98,17 +79,12 @@ class Manager
      * Creates a form from a Schema source, registers it in the manager,
      * and registers a factory in the locator for entity-aware retrieval.
      *
-     * @param string      $name
-     * @param Schema      $schema
-     * @param object|null $entity
-     *
-     * @return Form
      * @throws Exception
      */
     public function loadForm(
         string $name,
         Schema $schema,
-        object | null $entity = null
+        mixed $entity = null
     ): Form {
         $locator            = $this->locator;
         $form               = (new Form($entity))->load($schema, $locator);
@@ -116,7 +92,7 @@ class Manager
 
         $this->locator->set(
             $name,
-            fn(object | null $e) => (new Form($e))->load($schema, $locator)
+            fn (mixed $e) => (new Form($e))->load($schema, $locator)
         );
 
         return $form;
@@ -124,11 +100,6 @@ class Manager
 
     /**
      * Registers a form in the Forms Manager
-     *
-     * @param string $name
-     * @param Form   $form
-     *
-     * @return $this
      */
     public function set(string $name, Form $form): static
     {

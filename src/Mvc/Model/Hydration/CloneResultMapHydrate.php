@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,22 +13,23 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model\Hydration;
 
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Mvc\Model\Exceptions\ColumnNotInMap;
 use Phalcon\Mvc\Model\Resultset;
 use Phalcon\Support\Settings;
 
+/**
+ * @phpstan-import-type mvc_hydration_column_map from MvcTypes
+ */
 class CloneResultMapHydrate
 {
     /**
      * Returns an hydrated result based on the data and the column map
      *
-     * @param array  $data
-     * @param mixed  $columnMap
-     * @param int    $hydrationMode
-     * @param string $calledClass
-     *
      * @return array|mixed|object
      * @throws ColumnNotInMap
+     *
+     * @phpstan-param array<array-key, mixed> $data
      */
     public static function cloneResultMapHydrate(
         array $data,
@@ -55,6 +56,10 @@ class CloneResultMapHydrate
             }
 
             if (is_array($columnMap)) {
+                // A column map value is an attribute name, or an array that
+                // holds the attribute name in the first position.
+                /** @var mvc_hydration_column_map $columnMap */
+
                 // Try to find case-insensitive key variant
                 if (
                     !isset($columnMap[$key]) &&

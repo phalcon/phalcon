@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,16 +23,12 @@ interface ModuleDefinitionInterface
     /**
      * Registers an autoloader related to the module
      *
-     * @param DiInterface|null $container
-     *
      * @return void
      */
     public function registerAutoloaders(DiInterface | null $container = null);
 
     /**
      * Registers services related to the module
-     *
-     * @param DiInterface $container
      *
      * @return void
      */

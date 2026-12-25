@@ -5,9 +5,11 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
+
+declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Events;
 
@@ -17,7 +19,6 @@ use Phalcon\Events\Manager;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Tests\Unit\Events\Fake\ComponentFireManager;
 use Phalcon\Tests\Unit\Events\Fake\ComponentWithEvents;
-use Phalcon\Tests\Unit\Events\Fake\PsrEventObject;
 
 use function method_exists;
 
@@ -36,11 +37,6 @@ final class ComponentManagerTest extends AbstractUnitTestCase
     }
 
     /**
-     * Tests Phalcon\Events\Traits\EventsAwareTrait :: fireManagerEvent() - with
-     * eventsManager set (L69-72)
-     *
-     * @return void
-     *
      * @author Phalcon Team <team@phalcon.io>
      * @since  2024-01-01
      */
@@ -69,40 +65,6 @@ final class ComponentManagerTest extends AbstractUnitTestCase
      * @author Phalcon Team <team@phalcon.io>
      * @since  2024-01-01
      */
-    public function testEventsAwareTraitFirePsrEventNoManagerReturnsTrue(): void
-    {
-        $component = new ComponentFireManager();
-
-        $result = $component->callFirePsrEvent(new PsrEventObject());
-        $this->assertTrue($result);
-    }
-
-    /**
-     * @author Phalcon Team <team@phalcon.io>
-     * @since  2024-01-01
-     */
-    public function testEventsAwareTraitFirePsrEventWithManager(): void
-    {
-        $called    = false;
-        $manager   = new Manager();
-        $component = new ComponentFireManager();
-        $component->setEventsManager($manager);
-
-        $manager->attach(
-            PsrEventObject::class,
-            function () use (&$called) {
-                $called = true;
-            }
-        );
-
-        $component->callFirePsrEvent(new PsrEventObject());
-        $this->assertTrue($called);
-    }
-
-    /**
-     * @author Phalcon Team <team@phalcon.io>
-     * @since  2024-01-01
-     */
     public function testEventsAwareTraitSetEventsManagerRegistersWithContainer(): void
     {
         $di         = new Di();
@@ -118,6 +80,7 @@ final class ComponentManagerTest extends AbstractUnitTestCase
         // The manager is also registered in the DI container
         $this->assertSame($manager, $di->get('eventsManager'));
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2020-09-09

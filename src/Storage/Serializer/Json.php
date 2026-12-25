@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -19,14 +19,13 @@ use Phalcon\Support\Helper\Json\Encode;
 class Json extends AbstractSerializer
 {
     private Decode $decode;
+
     private Encode $encode;
 
     /**
      * AbstractSerializer constructor.
-     *
-     * @param null $data
      */
-    public function __construct($data = null)
+    public function __construct(mixed $data = null)
     {
         $this->encode = new Encode();
         $this->decode = new Decode();
@@ -36,8 +35,6 @@ class Json extends AbstractSerializer
 
     /**
      * Serializes data
-     *
-     * @return mixed|string
      */
     public function serialize(): mixed
     {
@@ -50,16 +47,13 @@ class Json extends AbstractSerializer
 
     /**
      * Unserializes data
-     *
-     * @param string $data
-     *
-     * @return void
      */
     public function unserialize(mixed $data): void
     {
         if (true !== $this->isSerializable($data)) {
             $this->data = $data;
         } else {
+            /** @var string $data */
             $this->data = $this->decode->__invoke($data);
         }
     }

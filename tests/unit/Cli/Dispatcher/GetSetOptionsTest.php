@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,8 +25,8 @@ final class GetSetOptionsTest extends AbstractUnitTestCase
     public function testCliDispatcherGetOptions(): void
     {
         $dispatcher = new Dispatcher();
-        $expected = [];
-        $actual   = $dispatcher->getOptions();
+        $expected   = [];
+        $actual     = $dispatcher->getOptions();
         $this->assertSame($expected, $actual);
 
         $options = ["Phalcon", "Rocks"];

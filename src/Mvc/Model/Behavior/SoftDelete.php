@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,7 +15,6 @@ namespace Phalcon\Mvc\Model\Behavior;
 
 use Phalcon\Mvc\Model\Behavior;
 use Phalcon\Mvc\Model\Behavior\Exceptions\MissingRequiredOption;
-use Phalcon\Mvc\Model\Exception;
 use Phalcon\Mvc\ModelInterface;
 use Phalcon\Support\Settings;
 
@@ -27,6 +26,8 @@ class SoftDelete extends Behavior
 {
     /**
      * Listens for notifications from the models manager
+     *
+     * @phpstan-return mixed
      */
     public function notify(string $type, ModelInterface $model)
     {
@@ -34,6 +35,7 @@ class SoftDelete extends Behavior
             return;
         }
 
+        /** @var array<string, mixed> $options */
         $options = $this->getOptions();
 
         /**
@@ -50,6 +52,7 @@ class SoftDelete extends Behavior
             throw new MissingRequiredOption("field");
         }
 
+        /** @var string $field */
         $field = $options['field'];
         $value = $options['value'];
 

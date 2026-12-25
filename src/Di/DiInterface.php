@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,14 +16,16 @@ namespace Phalcon\Di;
 use ArrayAccess;
 
 /**
- * Interface for Phalcon\Di
+ * Interface for Phalcon\Di\Di
+ *
+ * @extends ArrayAccess<string, mixed>
  */
 interface DiInterface extends ArrayAccess
 {
     /**
      * Return the last DI created
      */
-    public static function getDefault(): object | null;
+    public static function getDefault(): DiInterface | null;
 
     /**
      * Resets the internal default DI
@@ -33,20 +35,17 @@ interface DiInterface extends ArrayAccess
     /**
      * Set a default dependency injection container to be obtained into static
      * methods
-     *
-     * @param object $container
      */
-    public static function setDefault(object $container): void;
+    public static function setDefault(DiInterface $container): void;
+
     /**
      * Attempts to register a service in the services container
      * Only is successful if a service hasn't been registered previously
      * with the same name
      *
-     * @param string $name
-     * @param mixed  $definition
-     * @param bool   $shared
+     * @param mixed $definition
      *
-     * @return ServiceInterface|bool
+     * @return bool|ServiceInterface
      */
     public function attempt(
         string $name,
@@ -57,29 +56,15 @@ interface DiInterface extends ArrayAccess
     /**
      * Resolves the service based on its configuration
      */
-    /**
-     * @param string     $name
-     * @param array|null $parameters
-     *
-     * @return mixed
-     */
-    public function get(string $name, array | null $parameters = null): mixed;
+    public function get(string $name, mixed $parameters = null): mixed;
 
     /**
      * Returns a service definition without resolving
-     *
-     * @param string $name
-     *
-     * @return mixed
      */
     public function getRaw(string $name): mixed;
 
     /**
      * Returns the corresponding Phalcon\Di\Service instance for a service
-     *
-     * @param string $name
-     *
-     * @return ServiceInterface
      */
     public function getService(string $name): ServiceInterface;
 
@@ -92,20 +77,11 @@ interface DiInterface extends ArrayAccess
 
     /**
      * Returns a shared service based on their configuration
-     *
-     * @param string     $name
-     * @param array|null $parameters
-     *
-     * @return mixed
      */
-    public function getShared(string $name, array | null $parameters = null): mixed;
+    public function getShared(string $name, mixed $parameters = null): mixed;
 
     /**
      * Check whether the DI contains a service by a name
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function has(string $name): bool;
 
@@ -116,17 +92,11 @@ interface DiInterface extends ArrayAccess
      * this method reports only on the resolved-instance cache populated by
      * `getShared()`. A service can be registered (`has()` returns true)
      * without yet having a shared instance (`hasShared()` returns false).
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasShared(string $name): bool;
 
     /**
      * Removes a service in the services container
-     *
-     * @param string $name
      */
     public function remove(string $name): void;
 
@@ -137,21 +107,13 @@ interface DiInterface extends ArrayAccess
      * Useful in fork-based multi-process setups where a child inherits the
      * parent's resource handle (e.g. a database connection) and needs to
      * discard the cached instance without re-registering the service.
-     *
-     * @param string $name
-     *
-     * @return void
      */
     public function removeShared(string $name): void;
 
     /**
      * Registers a service in the services container
      *
-     * @param string $name
-     * @param mixed  $definition
-     * @param bool   $shared
-     *
-     * @return ServiceInterface
+     * @param mixed $definition
      */
     public function set(
         string $name,
@@ -161,11 +123,6 @@ interface DiInterface extends ArrayAccess
 
     /**
      * Sets a service using a raw Phalcon\Di\Service definition
-     *
-     * @param string           $name
-     * @param ServiceInterface $rawDefinition
-     *
-     * @return ServiceInterface
      */
     public function setService(
         string $name,
@@ -175,10 +132,7 @@ interface DiInterface extends ArrayAccess
     /**
      * Registers an "always shared" service in the services container
      *
-     * @param string $name
-     * @param mixed  $definition
-     *
-     * @return ServiceInterface
+     * @param mixed $definition
      */
     public function setShared(string $name, $definition): ServiceInterface;
 }

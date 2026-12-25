@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Database\Db\Adapter\Pdo\Mysql;
 
-use Phalcon\Talon\Talon;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use Phalcon\Tests\Support\Traits\DiTrait;
 use PHPUnit\Framework\Attributes\Group;
@@ -24,8 +23,6 @@ final class TableExistsTest extends AbstractDatabaseTestCase
 
     /**
      * Executed before each test
-     *
-     * @return void
      */
     public function setUp(): void
     {
@@ -55,7 +52,7 @@ final class TableExistsTest extends AbstractDatabaseTestCase
         );
 
         $this->assertTrue(
-            $db->tableExists($table, Talon::settings()->getDatabaseOptions('mysql')['dbname'])
+            $db->tableExists($table, self::getDatabaseOptions()['dbname'])
         );
 
         $this->assertFalse(

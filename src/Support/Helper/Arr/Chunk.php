@@ -22,8 +22,7 @@ class Chunk
 {
     /**
      * @param array<array-key, mixed> $collection
-     * @param int                     $size
-     * @param bool                    $preserveKeys
+     * @param int<1, max>             $size
      *
      * @return array<array-key, mixed>
      */

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,22 +13,24 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Debug\Report;
 
+use Phalcon\Contracts\Support\SupportTypes;
+
 /**
  * Represents a single resolved frame of an exception backtrace.
+ *
+ * @phpstan-import-type support_debug_args from SupportTypes
+ * @phpstan-import-type support_debug_fragment from SupportTypes
  */
 final class BacktraceItem
 {
     /**
-     * @param string      $functionName
-     * @param string|null $type
-     * @param string|null $className
-     * @param string|null $classLink
-     * @param string|null $functionLink
-     * @param bool        $hasArgs
-     * @param array       $args
-     * @param string|null $file
-     * @param int|null    $line
-     * @param array|null  $fragment
+     * @phpstan-var support_debug_fragment|null
+     */
+    private readonly ?array $fragment;
+
+    /**
+     * @phpstan-param support_debug_args          $args
+     * @phpstan-param support_debug_fragment|null $fragment
      */
     public function __construct(
         private readonly string $functionName,
@@ -40,85 +42,62 @@ final class BacktraceItem
         private readonly array $args = [],
         private readonly ?string $file = null,
         private readonly ?int $line = null,
-        private readonly ?array $fragment = null,
+        mixed $fragment = null,
     ) {
+        $this->fragment = $fragment;
     }
 
     /**
-     * @return array
+     * @phpstan-return support_debug_args
      */
     public function getArgs(): array
     {
         return $this->args;
     }
 
-    /**
-     * @return string|null
-     */
     public function getClassLink(): ?string
     {
         return $this->classLink;
     }
 
-    /**
-     * @return string|null
-     */
     public function getClassName(): ?string
     {
         return $this->className;
     }
 
-    /**
-     * @return string|null
-     */
     public function getFile(): ?string
     {
         return $this->file;
     }
 
     /**
-     * @return array|null
+     * @phpstan-return support_debug_fragment|null
      */
     public function getFragment(): ?array
     {
         return $this->fragment;
     }
 
-    /**
-     * @return string|null
-     */
     public function getFunctionLink(): ?string
     {
         return $this->functionLink;
     }
 
-    /**
-     * @return string
-     */
     public function getFunctionName(): string
     {
         return $this->functionName;
     }
 
-    /**
-     * @return int|null
-     */
     public function getLine(): ?int
     {
         return $this->line;
     }
 
-    /**
-     * @return string|null
-     */
     public function getType(): ?string
     {
         return $this->type;
     }
 
-    /**
-     * @return bool
-     */
     public function hasArgs(): bool
     {
         return $this->hasArgs;

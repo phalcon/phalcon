@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -81,5 +81,39 @@ Clearly, the song is: <?= $this->getContent() ?>.
         $this->assertFileContentsEqual($compiledFile, $expected);
 
         $this->safeDeleteFile($compiledFile);
+    }
+
+    /**
+     * The template is compiled to a temporary file that is then renamed to
+     * the compiled file. The compiled file that exists is replaced and no
+     * temporary file stays in the directory.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17839
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-18
+     */
+    public function testMvcViewEngineVoltCompilerCompileFileNoTemporaryFile(): void
+    {
+        $viewFile    = Talon::settings()->supportPath('assets/views/layouts/compiler.volt');
+        $compileFile = $viewFile . '.php';
+
+        file_put_contents($compileFile, 'stale');
+
+        $volt = new Compiler();
+
+        $volt->compileFile($viewFile, $compileFile);
+
+        $actual    = file_get_contents($compileFile);
+        $temporary = glob($compileFile . '.tmp.*');
+
+        $this->safeDeleteFile($compileFile);
+
+        $expected = '<?php if ($some_eval) { ?>
+Clearly, the song is: <?= $this->getContent() ?>.
+<?php } ?>';
+
+        $this->assertSame($expected, $actual);
+        $this->assertSame([], $temporary);
     }
 }

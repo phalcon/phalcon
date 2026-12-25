@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,10 +21,10 @@ trait TranslateCsvTrait
     {
 
         return ['en' => ['content' => Talon::settings()->supportPath('assets/translation/csv/en.csv'),],
-            'es' => ['content' => Talon::settings()->supportPath('assets/translation/csv/es_ES.csv'),],
-            'fr' => ['content' => Talon::settings()->supportPath('assets/translation/csv/fr_FR.csv'),
-                'delimiter' => '|',
-                'enclosure' => "'",],
+            'es'     => ['content' => Talon::settings()->supportPath('assets/translation/csv/es_ES.csv'),],
+            'fr'     => ['content' => Talon::settings()->supportPath('assets/translation/csv/fr_FR.csv'),
+                'delimiter'        => '|',
+                'enclosure'        => "'",],
             'ru' => ['content' => Talon::settings()->supportPath('assets/translation/csv/ru_RU.csv'),],];
     }
 }

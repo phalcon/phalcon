@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -26,6 +26,7 @@ use Phalcon\Tests\Unit\Auth\Fake\FakeStreamAdapter;
 final class StreamTest extends AbstractUnitTestCase
 {
     private string $hashedPassword;
+
     private Security $security;
 
     protected function setUp(): void

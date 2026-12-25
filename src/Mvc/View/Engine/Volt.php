@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,56 +13,64 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\View\Engine;
 
+use Countable;
+use Error;
+use Iterator;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
 use Phalcon\Html\Link\Link;
 use Phalcon\Html\Link\Serializer\Header;
+use Phalcon\Http\ResponseInterface;
 use Phalcon\Mvc\View\Engine\Volt\Compiler;
+use Phalcon\Mvc\View\Engine\Volt\Exceptions\InvalidHaystack;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\MacroNotFound;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\MbstringRequired;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Phalcon\Traits\Php\InfoTrait;
 
+use function array_key_exists;
 use function array_slice;
 use function asort;
 use function call_user_func;
+use function extract;
+use function get_defined_vars;
 use function in_array;
 use function is_array;
 use function is_object;
 use function ob_clean;
 use function ob_get_contents;
-use function str_replace;
 
 /**
  * Designer friendly and fast template engine for PHP written in Zephir/C
  */
 class Volt extends AbstractEngine implements EventsAwareInterface
 {
-    /**
-     * @var Compiler|null
-     */
+    use InfoTrait;
+    use WeakTypesTrait;
+
     protected Compiler | null $compiler = null;
 
     /**
-     * @var array
+     * @phpstan-var array<string, callable>
      */
     protected array $macros = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, mixed>
      */
     protected array $options = [];
 
     /**
      * Checks if a macro is defined and calls it
      *
-     * @param string $name
-     * @param array  $arguments
+     * @phpstan-param array<array-key, mixed> $arguments
      *
      * @return mixed
      * @throws MacroNotFound
      */
-    public function callMacro(string $name, array $arguments = []): mixed
+    public function callMacro(string $name, array $arguments = [])
     {
-        if (!isset($this->macros[$name])) {
+        if (!array_key_exists($name, $this->macros)) {
             throw new MacroNotFound($name);
         }
 
@@ -72,11 +80,6 @@ class Volt extends AbstractEngine implements EventsAwareInterface
     /**
      * Performs a string conversion
      *
-     * @param string $text
-     * @param string $from
-     * @param string $to
-     *
-     * @return string
      * @throws MbstringRequired
      */
     public function convertEncoding(string $text, string $from, string $to): string
@@ -85,13 +88,13 @@ class Volt extends AbstractEngine implements EventsAwareInterface
             throw new MbstringRequired();
         }
 
-        return mb_convert_encoding($text, $to, $from);
+        // PHP 8 throws on an unknown encoding. cphalcon returns the false of a
+        // failed detection with no change.
+        return self::weakReturnString(mb_convert_encoding($text, $to, $from));
     }
 
     /**
      * Returns the Volt's compiler
-     *
-     * @return Compiler
      */
     public function getCompiler(): Compiler
     {
@@ -119,7 +122,7 @@ class Volt extends AbstractEngine implements EventsAwareInterface
     /**
      * Return Volt's options
      *
-     * @return array
+     * @phpstan-return array<string, mixed>
      */
     public function getOptions(): array
     {
@@ -128,13 +131,8 @@ class Volt extends AbstractEngine implements EventsAwareInterface
 
     /**
      * Checks if the needle is included in the haystack
-     *
-     * @param mixed        $needle
-     * @param array|string $haystack
-     *
-     * @return bool
      */
-    public function isIncluded(mixed $needle, array | string $haystack): bool
+    public function isIncluded(mixed $needle, mixed $haystack): bool
     {
         if (null === $needle) {
             $needle = "";
@@ -144,15 +142,23 @@ class Volt extends AbstractEngine implements EventsAwareInterface
             return in_array($needle, $haystack);
         }
 
-        return mb_strpos($haystack, $needle) !== false;
+        if (is_string($haystack)) {
+            // A string haystack needs a string needle.
+            /** @var string $needle */
+            if ($this->phpFunctionExists("mb_strpos")) {
+                return self::weakCallArray('mb_strpos', [$haystack, $needle]) !== false;
+            }
+
+            return self::weakCallArray('strpos', [$haystack, $needle]) !== false;
+        }
+
+        throw new InvalidHaystack();
     }
 
     /**
      * Length filter. If an array/object is passed a count is performed otherwise a strlen/mb_strlen
      *
-     * @param mixed $item
-     *
-     * @return int
+     * @phpstan-param array<array-key, mixed>|Countable|string|null $item
      */
     public function length(mixed $item): int
     {
@@ -164,11 +170,18 @@ class Volt extends AbstractEngine implements EventsAwareInterface
             return count($item);
         }
 
-        return mb_strlen($item);
+        /** @var int */
+        return self::weakCallArray('mb_strlen', [$item]);
     }
 
     /**
      * Parses the preload element passed and sets the necessary link headers
+
+     *
+     * @phpstan-param array{
+     *     0?: string,
+     *     1?: array<string, array<string>|bool|float|int|string|null>
+     * }|string $parameters
      *
      * @todo find a better way to handle this
      */
@@ -190,7 +203,13 @@ class Volt extends AbstractEngine implements EventsAwareInterface
         /**
          * Check if we have the response object in the container
          */
-        if ($this->container->has("response")) {
+        /**
+         * Check if we have the response object in the container. Without a
+         * container the href is given back as it is.
+         */
+        $container = $this->container;
+
+        if (null !== $container && $container->has("response")) {
             if (isset($params[1])) {
                 $attributes = $params[1];
             } else {
@@ -200,26 +219,23 @@ class Volt extends AbstractEngine implements EventsAwareInterface
             /**
              * href comes wrapped with ''. Remove them
              */
-            $response = $this->container->get("response");
-            $link     = new Link(
-                "preload",
-                str_replace("'", "", $href),
-                $attributes
-            );
+            /** @var ResponseInterface $response */
+            $response = $container->get("response");
+            /** @var string $linkHref */
+            $linkHref = self::weakCallArray('str_replace', ["'", "", $href]);
+            $link     = new Link("preload", $linkHref, $attributes);
             $header   = "Link: " . (new Header())->serialize([$link]);
 
             $response->setRawHeader($header);
         }
 
-        return $href;
+        return self::weakReturnString($href);
     }
 
     /**
      * Renders a view using the template engine
      *
-     * @param string $path
-     * @param mixed  $params
-     * @param bool   $mustClean
+     * @param bool $mustClean
      *
      * TODO: Make params array
      *
@@ -251,29 +267,49 @@ class Volt extends AbstractEngine implements EventsAwareInterface
         $compiledTemplatePath = $compiler->getCompiledTemplatePath();
 
         /**
-         * Export the variables the current symbol table
+         * Include the compiled template inside a closure whose only locals
+         * carry reserved names, so a parameter cannot replace the file path.
+         * The closure is bound to $this, so templates keep using it. The
+         * shared scope goes in first and the variables of the template go
+         * back to it, so the next templates can use them.
          */
-        if (is_array($params)) {
-            foreach ($params as $key => $value) {
-                ${$key} = $value;
+        $include = function (string $__path, mixed $__params): void {
+            /**
+             * As in cphalcon: a parameter named "this" cannot become a
+             * variable of the template
+             */
+            if (is_array($__params) && array_key_exists("this", $__params)) {
+                throw new Error('Cannot re-assign $this');
             }
-        }
 
-        require $compiledTemplatePath;
+            extract(
+                is_array($__params) ? $__params + $this->getScope() : $this->getScope(),
+                EXTR_SKIP
+            );
+
+            require $__path;
+
+            unset($__path, $__params);
+
+            $this->setScope(get_defined_vars() + $this->getScope());
+        };
+
+        $include->call($this, $compiledTemplatePath, $params);
 
         if ($mustClean) {
-            $this->view->setContent(ob_get_contents());
+            // The view starts the buffer before it calls the engine.
+            self::weakCallMethod($this->view, 'setContent', [ob_get_contents()]);
         }
     }
 
     /**
      * Set Volt's options
      *
-     * @param array $options
+     * @phpstan-param array<string, mixed> $options
      *
      * @return void
      */
-    public function setOptions(array $options): void
+    public function setOptions(array $options)
     {
         $this->options = $options;
     }
@@ -281,13 +317,13 @@ class Volt extends AbstractEngine implements EventsAwareInterface
     /**
      * Extracts a slice from a string/array/traversable object value
      *
-     * @param mixed      $value
-     * @param int        $start
-     * @param mixed|null $end
+     * @phpstan-param array<array-key, mixed>|string|(Countable&Iterator<array-key, mixed>) $value
+     * @phpstan-param int|null $end
      *
-     * @return array | string
+     * @return array|string
+     * @phpstan-return array<array-key, mixed>|string
      */
-    public function slice(mixed $value, int $start = 0, mixed $end = null): array | string
+    public function slice(mixed $value, int $start = 0, mixed $end = null)
     {
         /**
          * Objects must implement a Traversable interface
@@ -333,15 +369,16 @@ class Volt extends AbstractEngine implements EventsAwareInterface
         /**
          * Use mb_substr if available
          */
-        return mb_substr($value, $start, $length);
+        /** @var string */
+        return self::weakCallArray('mb_substr', [$value, $start, $length]);
     }
 
     /**
      * Sorts an array
      *
-     * @param array $value
+     * @phpstan-param array<array-key, mixed> $value
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function sort(array $value): array
     {

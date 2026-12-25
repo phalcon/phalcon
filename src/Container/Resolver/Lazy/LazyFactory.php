@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,19 +33,29 @@ declare(strict_types=1);
 
 namespace Phalcon\Container\Resolver\Lazy;
 
+use Phalcon\Contracts\Container\ContainerTypes;
+
+/**
+ * @phpstan-import-type container_arguments from ContainerTypes
+ * @phpstan-import-type container_values from ContainerTypes
+ */
 class LazyFactory
 {
     /**
-     * @param array<array-key, mixed> $values
-     *
-     * @return ArrayValues
+     * @phpstan-param container_values $values
      */
     public static function arrayValues(array $values): ArrayValues
     {
         return new ArrayValues($values);
     }
 
-    public static function call(callable $callableObject): Call
+    /**
+     * A value that cannot be called fails when the service is resolved, the
+     * same as cphalcon.
+     *
+     * @phpstan-param callable $callableObject
+     */
+    public static function call(mixed $callableObject): Call
     {
         return new Call($callableObject);
     }
@@ -76,10 +86,8 @@ class LazyFactory
     }
 
     /**
-     * @param string                  $function
-     * @param array<array-key, mixed> $args
-     *
-     * @return FunctionCall
+     * @phpstan-param callable-string     $functionName
+     * @phpstan-param container_arguments $args
      */
     public static function functionCall(string $functionName, array $args): FunctionCall
     {
@@ -92,11 +100,7 @@ class LazyFactory
     }
 
     /**
-     * @param string                  $id
-     * @param string                  $method
-     * @param array<array-key, mixed> $args
-     *
-     * @return GetCall
+     * @phpstan-param container_arguments $args
      */
     public static function getCall(string $id, string $method, array $args): GetCall
     {
@@ -104,11 +108,7 @@ class LazyFactory
     }
 
     /**
-     * @param string                  $id
-     * @param string                  $method
-     * @param array<array-key, mixed> $args
-     *
-     * @return NewCall
+     * @phpstan-param container_arguments $args
      */
     public static function newCall(string $id, string $method, array $args): NewCall
     {
@@ -121,11 +121,7 @@ class LazyFactory
     }
 
     /**
-     * @param string                  $className
-     * @param string                  $method
-     * @param array<array-key, mixed> $args
-     *
-     * @return StaticCall
+     * @phpstan-param container_arguments $args
      */
     public static function staticCall(string $className, string $method, array $args): StaticCall
     {

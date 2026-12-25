@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,14 +14,11 @@ declare(strict_types=1);
 namespace Phalcon\Di;
 
 use Phalcon\Annotations\Adapter\Memory as AnnotationsMemory;
-use Phalcon\Annotations\Annotations;
 use Phalcon\Assets\Manager as AssetsManager;
-use Phalcon\Db\Event\Factory;
 use Phalcon\Encryption\Crypt;
 use Phalcon\Encryption\Security;
 use Phalcon\Events\Manager as EventsManager;
 use Phalcon\Filter\Filter;
-use Phalcon\Filter\FilterFactory;
 use Phalcon\Flash\Direct;
 use Phalcon\Flash\Session;
 use Phalcon\Html\Escaper;
@@ -36,7 +33,6 @@ use Phalcon\Mvc\Model\Transaction\Manager as TransactionManager;
 use Phalcon\Mvc\Router;
 use Phalcon\Mvc\Url;
 use Phalcon\Queue\QueueFactory;
-use Phalcon\Storage\SerializerFactory;
 use Phalcon\Support\HelperFactory;
 use Phalcon\Support\Settings;
 
@@ -46,15 +42,13 @@ use Phalcon\Support\Settings;
  * developer does not need to register each service individually providing a
  * full stack framework
  *
- * @property Annotations        $annotations
- * @property AnnotationsMemory  $annotationsMemory
+ * @property AnnotationsMemory  $annotations
  * @property AssetsManager      $assets
  * @property Crypt              $crypt
  * @property Cookies            $cookies
  * @property Dispatcher         $dispatcher
  * @property Escaper            $escaper
  * @property EventsManager      $eventsManager
- * @property Factory            $modelsEventFactory
  * @property Direct             $flash
  * @property Session            $flashSession
  * @property Filter             $filter
@@ -67,7 +61,6 @@ use Phalcon\Support\Settings;
  * @property Router             $router
  * @property Security           $security
  * @property Settings           $settings
- * @property SerializerFactory  $storageSerializer
  * @property TagFactory         $tag
  * @property TransactionManager $transactionManager
  * @property Url                $url
@@ -81,33 +74,8 @@ class FactoryDefault extends Di
     {
         parent::__construct();
 
-        $filterFactory = new FilterFactory();
-
         $this->services = [
-            'annotations'        => new Service(
-                [
-                    'className' => Annotations::class,
-                    'arguments' => [
-                        [
-                            'type' => 'service',
-                            'name' => 'annotationsMemory',
-                        ],
-                    ],
-                ],
-                true
-            ),
-            'annotationsMemory'  => new Service(
-                [
-                    'className' => AnnotationsMemory::class,
-                    'arguments' => [
-                        [
-                            'type' => 'service',
-                            'name' => 'storageSerializer',
-                        ],
-                    ],
-                ],
-                true
-            ),
+            'annotations'        => new Service(AnnotationsMemory::class, true),
             'assets'             => new Service(
                 [
                     'className' => AssetsManager::class,
@@ -127,10 +95,20 @@ class FactoryDefault extends Di
             'eventsManager'      => new Service(EventsManager::class, true),
             'flash'              => new Service(Direct::class, true),
             'flashSession'       => new Service(Session::class, true),
-            'filter'             => new Service($filterFactory->newInstance(), true),
+            'filter'             => new Service(
+                [
+                    'className' => Filter::class,
+                    'arguments' => [
+                        [
+                            'type'  => 'parameter',
+                            'value' => Filter::getDefaultMapper(),
+                        ],
+                    ],
+                ],
+                true
+            ),
             'helper'             => new Service(HelperFactory::class, true),
             'settings'           => new Service(Settings::class, true),
-            'modelsEventFactory' => new Service(Factory::class, true),
             'modelsManager'      => new Service(ModelsManager::class, true),
             'modelsMetadata'     => new Service(MetadataManager::class, true),
             'queueFactory'       => new Service(QueueFactory::class, true),
@@ -138,7 +116,6 @@ class FactoryDefault extends Di
             'response'           => new Service(Response::class, true),
             'router'             => new Service(Router::class, true),
             'security'           => new Service(Security::class, true),
-            'storageSerializer'  => new Service(SerializerFactory::class, true),
             'tag'                => new Service(
                 [
                     'className' => TagFactory::class,

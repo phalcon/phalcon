@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -52,6 +52,7 @@ final class AddColumnDefaultExpressionTest extends AbstractDatabaseTestCase
             $actual
         );
     }
+
     /**
      * MySQL - a RawValue default is emitted unquoted (used for expressions
      * like `(UUID())` introduced in MySQL 8.0.13).
@@ -100,7 +101,7 @@ final class AddColumnDefaultExpressionTest extends AbstractDatabaseTestCase
 
         $actual = $dialect->addColumn('table', 'schema', $column);
 
-        $this->assertStringContainsString('DEFAULT "active"', $actual);
+        $this->assertStringContainsString('DEFAULT \'active\'', $actual);
     }
 
     /**

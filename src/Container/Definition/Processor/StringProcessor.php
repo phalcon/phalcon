@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -43,10 +43,6 @@ class StringProcessor implements Processor
 {
     /**
      * Whether the definition is a class string
-     *
-     * @param mixed $definition
-     *
-     * @return bool
      */
     public function canProcess(mixed $definition): bool
     {
@@ -55,18 +51,13 @@ class StringProcessor implements Processor
 
     /**
      * Process the class string
-     *
-     * @param string $name
-     * @param mixed  $definition
-     * @param object $container
-     *
-     * @return ServiceDefinition
      */
     public function process(
         string $name,
         mixed $definition,
         object $container
     ): ServiceDefinition {
+        /** @var class-string $definition */
         $def = new ServiceDefinition($name, DefinitionType::STRING_TYPE, $definition);
         $def->setClass($definition);
         $def->setIsCacheable(true);

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Db;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Exceptions\ConflictTargetColumnRequired;
 use Phalcon\Db\Exceptions\ConflictUpdateColumnRequired;
 use Phalcon\Db\Exceptions\InvalidGroupByExpression;
@@ -21,21 +22,25 @@ use Phalcon\Db\Exceptions\InvalidOrderByExpression;
 use Phalcon\Db\Exceptions\InvalidSqlExpression;
 use Phalcon\Db\Exceptions\InvalidSqlExpressionType;
 use Phalcon\Db\Exceptions\InvalidUnaryExpression;
-use Phalcon\Db\Exceptions\InvalidWhereConditions;
 use Phalcon\Db\Exceptions\MaterializedViewsNotSupported;
 use Phalcon\Db\Exceptions\MissingDefinitionKey;
 use Phalcon\Db\Exceptions\ReturningNotSupported;
-use Phalcon\Db\Exceptions\ReturningRequiresColumn;
 use Phalcon\Db\Exceptions\UnsupportedOperator;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Stringable;
 
 use function explode;
 use function implode;
 use function in_array;
 use function is_array;
+use function is_iterable;
 use function is_string;
 use function range;
+use function str_contains;
+use function str_ends_with;
 use function str_replace;
+use function str_starts_with;
 use function strlen;
 use function strtoupper;
 use function trim;
@@ -43,29 +48,43 @@ use function trim;
 /**
  * This is the base class to each database dialect. This implements
  * common methods to transform intermediate code into its RDBMS related syntax
+ *
+ * @phpstan-import-type db_bind_counts from DbTypes
+ * @phpstan-import-type db_column_list from DbTypes
+ * @phpstan-import-type db_column_names from DbTypes
+ * @phpstan-import-type db_custom_functions from DbTypes
+ * @phpstan-import-type db_expression from DbTypes
+ * @phpstan-import-type db_limit_expression from DbTypes
+ * @phpstan-import-type db_joins from DbTypes
+ * @phpstan-import-type db_limit_number from DbTypes
+ * @phpstan-import-type db_select_definition from DbTypes
+ * @phpstan-import-type db_table_name from DbTypes
+ * @phpstan-import-type db_view_definition from DbTypes
  */
 abstract class Dialect implements DialectInterface
 {
+    use WeakTypesTrait;
+
     /**
-     * @var array
+     * @var db_custom_functions
      */
     protected array $customFunctions = [];
-    /**
-     * @var string
-     */
-    protected string $escapeChar;
+
+    protected string | null $escapeChar = null;
+
     /**
      * Dialect-specific operators that a concrete dialect must opt into via
      * $supportedOperators; using one elsewhere throws.
      *
-     * @var array
+     * @var list<string>
      */
     protected array $guardedOperators = ["@@", "@>", "<@", "&&", "||", "->", "->>", "#>", "#>>"];
+
     /**
      * Subset of $guardedOperators that this dialect emits. Overridden per
      * dialect.
      *
-     * @var array
+     * @var list<string>
      */
     protected array $supportedOperators = [];
 
@@ -73,11 +92,8 @@ abstract class Dialect implements DialectInterface
      * Generates SQL to create a materialized view. Supported by PostgreSQL;
      * MySQL and SQLite inherit this throw.
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
+     * @phpstan-param db_view_definition $definition
      *
-     * @return string
      * @throws Exception
      */
     public function createMaterializedView(
@@ -90,10 +106,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Generate SQL to create a new savepoint
-     *
-     * @param string $name
-     *
-     * @return string
      */
     public function createSavepoint(string $name): string
     {
@@ -103,11 +115,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Generates SQL to drop a materialized view (PostgreSQL only).
      *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return string
      * @throws Exception
      */
     public function dropMaterializedView(
@@ -120,33 +127,49 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Escape identifiers
-     *
-     * @param string $input
-     * @param string $escapeChar
-     *
-     * @return string
      */
     final public function escape(
-        string $input,
-        string $escapeChar = ""
+        string $str,
+        string | null $escapeChar = null
     ): string {
-        $identifiers = Settings::get("db.escape_identifiers");
-        if (true !== $identifiers) {
-            return $input;
+        if (!Settings::get("db.escape_identifiers")) {
+            return $str;
         }
 
-        $escapeChar = (!empty($escapeChar)) ? $escapeChar : $this->escapeChar;
-        if (true !== str_contains($input, ".")) {
-            if ("" !== $escapeChar && "*" !== $input) {
+        $escapeChar = (!empty($escapeChar)) ? $escapeChar : (string) $this->escapeChar;
+        if (true !== str_contains($str, ".")) {
+            if ("" !== $escapeChar && "*" !== $str) {
                 return $escapeChar
-                    . str_replace($escapeChar, $escapeChar . $escapeChar, $input)
+                    . str_replace($escapeChar, $escapeChar . $escapeChar, $str)
                     . $escapeChar;
             }
 
-            return $input;
+            return $str;
         }
 
-        $parts    = explode(".", trim($input, $escapeChar));
+        $trimmed = trim($str, $escapeChar);
+
+        /**
+         * A name with no escape character, no "*" and no empty part: put the
+         * escape character on the two sides of each part with one
+         * str_replace(). The result is the same as the result of the loop
+         * below, and no array is necessary.
+         */
+        if (
+            "" !== $escapeChar &&
+            "" !== $trimmed &&
+            true !== str_contains($trimmed, $escapeChar) &&
+            true !== str_contains($trimmed, "*") &&
+            true !== str_contains($trimmed, "..") &&
+            true !== str_starts_with($trimmed, ".") &&
+            true !== str_ends_with($trimmed, ".")
+        ) {
+            return $escapeChar
+                . str_replace(".", $escapeChar . "." . $escapeChar, $trimmed)
+                . $escapeChar;
+        }
+
+        $parts    = explode(".", $trimmed);
         $newParts = $parts;
         foreach ($parts as $key => $part) {
             if ("" === $escapeChar || "" === $part || "*" === $part) {
@@ -163,23 +186,23 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Escape Schema
-     *
-     * @param string $input
-     * @param string $escapeChar
-     *
-     * @return string
      */
     final public function escapeSchema(
-        string $input,
-        string $escapeChar = ""
+        string $str,
+        string | null $escapeChar = null
     ): string {
-        $identifiers = Settings::get("db.escape_identifiers");
-        if (true !== $identifiers) {
-            return $input;
+        if (!Settings::get("db.escape_identifiers")) {
+            return $str;
         }
-        $escapeChar = (!empty($escapeChar)) ? $escapeChar : $this->escapeChar;
+        $escapeChar = (!empty($escapeChar)) ? $escapeChar : (string) $this->escapeChar;
 
-        return $escapeChar . trim($input, $escapeChar) . $escapeChar;
+        /**
+         * Double the escape character in the name, so that a name cannot end
+         * the identifier
+         */
+        return $escapeChar
+            . str_replace($escapeChar, $escapeChar . $escapeChar, trim($str, $escapeChar))
+            . $escapeChar;
     }
 
     /**
@@ -196,11 +219,6 @@ abstract class Dialect implements DialectInterface
      * );
      * echo $sql; // SELECT * FROM co_invoices FOR UPDATE NOWAIT
      *```
-     *
-     * @param string $sqlQuery
-     * @param string $modifier
-     *
-     * @return string
      */
     public function forUpdate(string $sqlQuery, string $modifier = ''): string
     {
@@ -223,22 +241,26 @@ abstract class Dialect implements DialectInterface
      * );
      * ```
      *
-     * @param array  $columnList
-     * @param string $escapeChar
-     * @param array  $bindCounts
+     * @phpstan-param db_column_list $columnList
+     * @phpstan-param db_bind_counts $bindCounts
      *
-     * @return string
      * @throws Exception
      */
     final public function getColumnList(
         array $columnList,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         $columns = [];
 
         foreach ($columnList as $column) {
-            $columns[] = $this->getSqlColumn($column, $escapeChar, $bindCounts);
+            /** @var string $columnSql */
+            $columnSql = self::weakCallMethod(
+                $this,
+                'getSqlColumn',
+                [$column, $escapeChar, $bindCounts]
+            );
+            $columns[] = $columnSql;
         }
 
         return implode(", ", $columns);
@@ -247,7 +269,7 @@ abstract class Dialect implements DialectInterface
     /**
      * Returns registered functions
      *
-     * @return array
+     * @phpstan-return db_custom_functions
      */
     public function getCustomFunctions(): array
     {
@@ -257,26 +279,36 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve Column expressions
      *
-     * @param array|string $column
-     * @param string       $escapeChar
-     * @param array        $bindCounts
+     * @phpstan-param db_expression|scalar|null $column
+     * @phpstan-param db_bind_counts $bindCounts
      *
-     * @return string
      * @throws Exception
      */
     final public function getSqlColumn(
-        array | string $column,
-        string $escapeChar = "",
+        mixed $column,
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        if (is_string($column)) {
-            return $this->prepareQualified($column, "", $escapeChar);
+        /**
+         * As in cphalcon: a value that is not an array goes to the string
+         * parameter of prepareQualified() in weak mode. A null value is an
+         * empty string (cphalcon also gives a deprecation for it)
+         */
+        if (!is_array($column)) {
+            /** @var string */
+            return self::weakCallMethod(
+                $this,
+                'prepareQualified',
+                [$column ?? '', null, $escapeChar]
+            );
         }
 
         $columnExpression = $column;
         if (!isset($column["type"])) {
             /**
              * The index "0" is the column field
+             *
+             * @var array<array-key, mixed>|string $columnField
              */
             $columnField = $column[0];
             if (is_array($columnField)) {
@@ -289,10 +321,45 @@ abstract class Dialect implements DialectInterface
                     "type" => "all",
                 ];
             } else {
-                $columnExpression = [
-                    "type" => "qualified",
-                    "name" => $columnField,
-                ];
+                /**
+                 * A plain column. prepareQualified() gives the same SQL as
+                 * getSqlExpression() for a "qualified" expression. Thus, no
+                 * expression array is necessary.
+                 *
+                 * The index "1" is the domain column. An empty domain is no
+                 * domain.
+                 *
+                 * @var string|null $columnDomain
+                 */
+                $columnDomain = $column[1] ?? null;
+                if ($columnDomain === "") {
+                    $columnDomain = null;
+                }
+
+                /** @var string $columnSql */
+                $columnSql = self::weakCallMethod(
+                    $this,
+                    'prepareQualified',
+                    [$columnField, $columnDomain, $escapeChar]
+                );
+
+                /**
+                 * The index "2" is the column alias
+                 */
+                if (isset($column[2]) && $column[2]) {
+                    /** @var string */
+                    return self::weakCallMethod(
+                        $this,
+                        'prepareColumnAlias',
+                        [$columnSql, $column[2], $escapeChar]
+                    );
+                }
+
+                /**
+                 * With no alias, prepareColumnAlias() returns the SQL
+                 * unchanged
+                 */
+                return $columnSql;
             }
 
             /**
@@ -313,7 +380,7 @@ abstract class Dialect implements DialectInterface
         /**
          * Resolve column expressions
          */
-        $column = $this->getSqlExpression(
+        $columnSql = $this->getSqlExpression(
             $columnExpression,
             $escapeChar,
             $bindCounts
@@ -323,35 +390,43 @@ abstract class Dialect implements DialectInterface
          * Escape alias and concatenate to value SQL
          */
         if (isset($columnExpression["sqlAlias"]) || isset($columnExpression["alias"])) {
+            /** @var string|null $columnAlias */
             $columnAlias = $columnExpression["sqlAlias"] ?? null;
             $columnAlias = (null === $columnAlias) ? $columnExpression["alias"] : $columnAlias;
 
-            return $this->prepareColumnAlias($column, $columnAlias, $escapeChar);
+            /** @var string */
+            return self::weakCallMethod(
+                $this,
+                'prepareColumnAlias',
+                [$columnSql, $columnAlias, $escapeChar]
+            );
         }
 
-        return $this->prepareColumnAlias($column, "", $escapeChar);
+        /**
+         * With no alias, prepareColumnAlias() returns the SQL unchanged
+         */
+        return $columnSql;
     }
 
     /**
      * Transforms an intermediate representation for an expression into a
      * database system valid expression
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
+     * @phpstan-param db_expression  $expression
+     * @phpstan-param db_bind_counts $bindCounts
      *
-     * @return string
      * @throws Exception
      */
     public function getSqlExpression(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         if (!isset($expression["type"])) {
             throw new InvalidSqlExpression();
         }
 
+        /** @var string $type */
         $type = $expression["type"];
         switch ($type) {
             /**
@@ -364,9 +439,9 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve object expressions
-             */
+                /**
+                 * Resolve object expressions
+                 */
             case "object":
                 return $this->getSqlExpressionObject(
                     $expression,
@@ -374,24 +449,37 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve qualified expressions
-             */
+                /**
+                 * Resolve qualified expressions
+                 */
             case "qualified":
                 return $this->getSqlExpressionQualified($expression, $escapeChar);
 
-            /**
-             * Resolve literal OR placeholder expressions
-             */
+                /**
+                 * Resolve literal OR placeholder expressions
+                 */
             case "literal":
-                return $expression["value"];
+                $literal = $expression["value"];
+
+                if (isset($expression["escape"]) && $expression["escape"]) {
+                    /** @var string $escaped */
+                    $escaped = self::weakCallMethod($this, 'escapeStringLiteral', [$literal]);
+
+                    return "'" . $escaped . "'";
+                }
+
+                return self::weakReturnString($literal);
 
             case "placeholder":
+                /** @var string $value */
+                $value = $expression["value"];
+
                 if (isset($expression["times"])) {
                     $placeholders = [];
-                    $rawValue     = $expression["rawValue"];
-                    $value        = $expression["value"];
-                    $times        = $expression["times"];
+                    /** @var string $rawValue */
+                    $rawValue = $expression["rawValue"];
+                    /** @var int $times */
+                    $times = $expression["times"];
 
                     if (isset($bindCounts[$rawValue])) {
                         $times = $bindCounts[$rawValue];
@@ -404,11 +492,11 @@ abstract class Dialect implements DialectInterface
                     return implode(", ", $placeholders);
                 }
 
-                return $expression["value"];
+                return self::weakReturnString($value);
 
-            /**
-             * Resolve binary operations expressions
-             */
+                /**
+                 * Resolve binary operations expressions
+                 */
             case "binary-op":
                 return $this->getSqlExpressionBinaryOperations(
                     $expression,
@@ -416,9 +504,9 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve unary operations expressions
-             */
+                /**
+                 * Resolve unary operations expressions
+                 */
             case "unary-op":
                 return $this->getSqlExpressionUnaryOperations(
                     $expression,
@@ -426,21 +514,20 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve parentheses
-             */
+                /**
+                 * Resolve parentheses
+                 */
             case "parentheses":
+                /** @var db_expression $left */
+                $left = $expression["left"];
+
                 return "("
-                    . $this->getSqlExpression(
-                        $expression["left"],
-                        $escapeChar,
-                        $bindCounts
-                    )
+                    . $this->getSqlExpression($left, $escapeChar, $bindCounts)
                     . ")";
 
-            /**
-             * Resolve function calls
-             */
+                /**
+                 * Resolve function calls
+                 */
             case "functionCall":
                 return $this->getSqlExpressionFunctionCall(
                     $expression,
@@ -448,9 +535,9 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve lists
-             */
+                /**
+                 * Resolve lists
+                 */
             case "list":
                 return $this->getSqlExpressionList(
                     $expression,
@@ -458,32 +545,33 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve *
-             */
+                /**
+                 * Resolve *
+                 */
             case "all":
                 return $this->getSqlExpressionAll($expression, $escapeChar);
 
-            /**
-             * Resolve SELECT
-             *
-             * Propagate the outer bindCounts into the nested SELECT
-             * definition so that array placeholders inside a sub-select
-             * are re-expanded against the current bind values instead of
-             * the parse-time `times` baked into the cached irPhql. The
-             * local copy avoids mutating the cached intermediate. See
-             * issue #17004.
-             */
+                /**
+                 * Resolve SELECT
+                 *
+                 * Propagate the outer bindCounts into the nested SELECT
+                 * definition so that array placeholders inside a sub-select
+                 * are re-expanded against the current bind values instead of
+                 * the parse-time `times` baked into the cached irPhql. The
+                 * local copy avoids mutating the cached intermediate. See
+                 * issue #17004.
+                 */
             case "select":
+                /** @var db_select_definition $nestedDefinition */
                 $nestedDefinition = $expression["value"];
-                if (count($bindCounts)) {
+                if (!empty($bindCounts)) {
                     $nestedDefinition["bindCounts"] = $bindCounts;
                 }
                 return "(" . $this->select($nestedDefinition) . ")";
 
-            /**
-             * Resolve CAST of values
-             */
+                /**
+                 * Resolve CAST of values
+                 */
             case "cast":
                 return $this->getSqlExpressionCastValue(
                     $expression,
@@ -491,9 +579,9 @@ abstract class Dialect implements DialectInterface
                     $bindCounts
                 );
 
-            /**
-             * Resolve CONVERT of values encodings
-             */
+                /**
+                 * Resolve CONVERT of values encodings
+                 */
             case "convert":
                 return $this->getSqlExpressionConvertValue(
                     $expression,
@@ -511,39 +599,45 @@ abstract class Dialect implements DialectInterface
 
         /**
          * Expression type wasn't found
+         *
+         * @var InvalidSqlExpressionType $exception
          */
-        throw new InvalidSqlExpressionType($type);
+        $exception = self::weakNew(InvalidSqlExpressionType::class, [$type]);
+        throw $exception;
     }
 
     /**
      * Transform an intermediate representation of a schema/table into a
      * database system valid expression
      *
-     * @param array|string $tableName
-     * @param string       $escapeChar
-     *
-     * @return string
+     * @phpstan-param db_table_name|null $table
      */
     final public function getSqlTable(
-        array | string $tableName,
-        string $escapeChar = ""
+        mixed $table,
+        string | null $escapeChar = null
     ): string {
-        if (is_array($tableName)) {
+        if (is_array($table)) {
             /**
              * The index "0" is the table name
              * The index "1" is the schema name
              * The index "2" is the table alias
              */
 
-            return $this->prepareTable(
-                $tableName[0] ?? null,
-                $tableName[1] ?? null,
-                $tableName[2] ?? '',
-                $escapeChar
+            /** @var string */
+            return self::weakCallMethod(
+                $this,
+                'prepareTable',
+                [$table[0], $table[1] ?? null, $table[2] ?? null, $escapeChar]
             );
         }
 
-        return $this->escape($tableName, $escapeChar);
+        /**
+         * As in cphalcon: a value that is not an array goes to the string
+         * parameter of escape() in weak mode. A null value is an empty string
+         * (cphalcon also gives a deprecation for it)
+         */
+        /** @var string */
+        return self::weakCallMethod($this, 'escape', [$table ?? '', $escapeChar]);
     }
 
     /**
@@ -563,24 +657,30 @@ abstract class Dialect implements DialectInterface
      * );
      * ```
      *
-     * @param string    $sqlQuery
-     * @param array|int $number
-     *
-     * @return string
+     * @phpstan-param db_limit_number $number
      */
-    public function limit(string $sqlQuery, array | int $number): string
+    public function limit(string $sqlQuery, mixed $number): string
     {
+        /**
+         * A bound placeholder (":name" / "?N") is emitted unchanged so it can
+         * be bound by PDO; any other value is coerced to an integer, so a
+         * request-derived pagination value reaching this low-level API cannot
+         * inject SQL.
+         */
         if (is_array($number)) {
-            $sqlQuery .= " LIMIT " . $number[0];
+            $sqlQuery .= " LIMIT " . $this->getLimitValue($number[0]);
 
-            if (isset($number[1]) && strlen((string) $number[1])) {
-                $sqlQuery .= " OFFSET " . $number[1];
+            /** @var scalar|null $offset */
+            $offset = $number[1] ?? null;
+
+            if (null !== $offset && strlen((string) $offset)) {
+                $sqlQuery .= " OFFSET " . $this->getLimitValue($offset);
             }
 
             return $sqlQuery;
         }
 
-        return $sqlQuery . " LIMIT " . $number;
+        return $sqlQuery . " LIMIT " . $this->getLimitValue($number);
     }
 
     /**
@@ -589,11 +689,9 @@ abstract class Dialect implements DialectInterface
      * PostgreSQL 9.5+ and SQLite 3.24+. MySQL overrides this method to
      * throw.
      *
-     * @param string $sqlQuery
-     * @param array  $conflictColumns
-     * @param array  $updateColumns
+     * @phpstan-param db_column_names $conflictColumns
+     * @phpstan-param db_column_names $updateColumns
      *
-     * @return string
      * @throws Exception
      */
     public function onConflictUpdate(
@@ -615,6 +713,7 @@ abstract class Dialect implements DialectInterface
             $assignments[] = $escaped . ' = excluded.' . $escaped;
         }
 
+        /** @var db_column_list $conflictColumns */
         return $sqlQuery
             . ' ON CONFLICT (' . $this->getColumnList($conflictColumns) . ')'
             . ' DO UPDATE SET ' . implode(', ', $assignments);
@@ -623,11 +722,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Generates SQL to refresh a materialized view (PostgreSQL only).
      *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $concurrent
-     *
-     * @return string
      * @throws Exception
      */
     public function refreshMaterializedView(
@@ -639,16 +733,16 @@ abstract class Dialect implements DialectInterface
     }
 
     /**
-     * Registers custom SQL functions
-     *
-     * @param string   $name
-     * @param callable $customFunction
+     * Registers custom SQL functions. A value that cannot be called fails
+     * when the SQL is made, the same as cphalcon.
      *
      * @return $this
+     *
+     * @phpstan-param callable $customFunction
      */
     public function registerCustomFunction(
         string $name,
-        callable $customFunction
+        mixed $customFunction
     ): static {
         $this->customFunctions[$name] = $customFunction;
 
@@ -657,10 +751,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Generate SQL to release a savepoint
-     *
-     * @param string $name
-     *
-     * @return string
      */
     public function releaseSavepoint(string $name): string
     {
@@ -671,10 +761,8 @@ abstract class Dialect implements DialectInterface
      * Returns a SQL statement extended with a `RETURNING` clause.
      * Supported by PostgreSQL and SQLite 3.35+; MySQL inherits the throw.
      *
-     * @param string $sqlQuery
-     * @param array  $columns
+     * @phpstan-param db_column_names $columns
      *
-     * @return string
      * @throws Exception
      */
     public function returning(string $sqlQuery, array $columns): string
@@ -684,10 +772,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Generate SQL to rollback a savepoint
-     *
-     * @param string $name
-     *
-     * @return string
      */
     public function rollbackSavepoint(string $name): string
     {
@@ -697,9 +781,8 @@ abstract class Dialect implements DialectInterface
     /**
      * Builds a SELECT statement
      *
-     * @param array $definition
+     * @phpstan-param db_select_definition $definition
      *
-     * @return string
      * @throws Exception
      */
     public function select(array $definition): string
@@ -712,8 +795,11 @@ abstract class Dialect implements DialectInterface
             throw new MissingDefinitionKey("columns");
         }
 
+        /** @var db_bind_counts $bindCounts */
         $bindCounts = $definition["bindCounts"] ?? [];
-        $columns    = $definition["columns"];
+        /** @var db_column_list $columns */
+        $columns = $definition["columns"];
+        /** @var array<array-key, db_table_name>|string $tableNames */
         $tableNames = $definition["tables"];
         $escapeChar = $this->escapeChar;
 
@@ -729,8 +815,15 @@ abstract class Dialect implements DialectInterface
 
         /**
          * Resolve FROM
+         *
+         * @var string $fromSql
          */
-        $sql .= " " . $this->getSqlExpressionFrom($tableNames, $escapeChar);
+        $fromSql = self::weakCallMethod(
+            $this,
+            'getSqlExpressionFrom',
+            [$tableNames, $escapeChar]
+        );
+        $sql .= " " . $fromSql;
 
         /**
          * Resolve JOINs
@@ -739,12 +832,11 @@ abstract class Dialect implements DialectInterface
             isset($definition["joins"]) &&
             !empty($definition["joins"])
         ) {
+            /** @var db_joins $joins */
+            $joins = $definition["joins"];
+
             $sql .= " "
-                . $this->getSqlExpressionJoins(
-                    $definition["joins"],
-                    $escapeChar,
-                    $bindCounts
-                );
+                . $this->getSqlExpressionJoins($joins, $escapeChar, $bindCounts);
         }
 
         /**
@@ -754,12 +846,16 @@ abstract class Dialect implements DialectInterface
             isset($definition["where"]) &&
             !empty($definition["where"])
         ) {
-            $sql .= " "
-                . $this->getSqlExpressionWhere(
-                    $definition["where"],
-                    $escapeChar,
-                    $bindCounts
-                );
+            /** @var db_expression|string $where */
+            $where = $definition["where"];
+
+            /** @var string $whereSql */
+            $whereSql = self::weakCallMethod(
+                $this,
+                'getSqlExpressionWhere',
+                [$where, $escapeChar, $bindCounts]
+            );
+            $sql .= " " . $whereSql;
         }
 
         /**
@@ -769,11 +865,16 @@ abstract class Dialect implements DialectInterface
             isset($definition["group"]) &&
             !empty($definition["group"])
         ) {
-            $sql .= " "
-                . $this->getSqlExpressionGroupBy(
-                    $definition["group"],
-                    $escapeChar
-                );
+            /** @var array<array-key, db_expression>|string $group */
+            $group = $definition["group"];
+
+            /** @var string $groupSql */
+            $groupSql = self::weakCallMethod(
+                $this,
+                'getSqlExpressionGroupBy',
+                [$group, $escapeChar]
+            );
+            $sql .= " " . $groupSql;
         }
 
         /**
@@ -783,12 +884,11 @@ abstract class Dialect implements DialectInterface
             isset($definition["having"]) &&
             !empty($definition["having"])
         ) {
+            /** @var db_expression $having */
+            $having = $definition["having"];
+
             $sql .= " "
-                . $this->getSqlExpressionHaving(
-                    $definition["having"],
-                    $escapeChar,
-                    $bindCounts
-                );
+                . $this->getSqlExpressionHaving($having, $escapeChar, $bindCounts);
         }
 
         /**
@@ -798,12 +898,16 @@ abstract class Dialect implements DialectInterface
             isset($definition["order"]) &&
             !empty($definition["order"])
         ) {
-            $sql .= " "
-                . $this->getSqlExpressionOrderBy(
-                    $definition["order"],
-                    $escapeChar,
-                    $bindCounts
-                );
+            /** @var array<array-key, db_expression>|string $order */
+            $order = $definition["order"];
+
+            /** @var string $orderSql */
+            $orderSql = self::weakCallMethod(
+                $this,
+                'getSqlExpressionOrderBy',
+                [$order, $escapeChar, $bindCounts]
+            );
+            $sql .= " " . $orderSql;
         }
 
         /**
@@ -842,8 +946,6 @@ abstract class Dialect implements DialectInterface
      * keys, and check constraints. SQLite returns false - those operations
      * throw a dedicated `Sqlite*NotSupported` exception there (basic
      * `ADD COLUMN` remains available).
-     *
-     * @return bool
      */
     public function supportsAlterTable(): bool
     {
@@ -853,8 +955,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Checks whether the platform supports materialized views. Only PostgreSQL
      * returns true; `createMaterializedView()` throws on the other dialects.
-     *
-     * @return bool
      */
     public function supportsMaterializedViews(): bool
     {
@@ -864,8 +964,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Checks whether the platform supports the `ON CONFLICT (...) DO UPDATE`
      * upsert clause. MySQL returns false; `onConflictUpdate()` throws there.
-     *
-     * @return bool
      */
     public function supportsOnConflictUpdate(): bool
     {
@@ -874,8 +972,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Checks whether the platform supports releasing savepoints.
-     *
-     * @return bool
      */
     public function supportsReleaseSavepoints(): bool
     {
@@ -885,8 +981,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Checks whether the platform supports the `RETURNING` clause. MySQL
      * returns false; `returning()` throws there.
-     *
-     * @return bool
      */
     public function supportsReturning(): bool
     {
@@ -895,8 +989,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Checks whether the platform supports savepoints
-     *
-     * @return bool
      */
     public function supportsSavepoints(): bool
     {
@@ -906,9 +998,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Checks the column type and if not string it returns the type reference
      *
-     * @param ColumnInterface $column
-     *
-     * @return int
      * @todo this always returns the type beceuse type is never string
      */
     protected function checkColumnType(ColumnInterface $column): int
@@ -923,9 +1012,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Checks the column type and returns the updated SQL statement
      *
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @todo check this one also
      */
     protected function checkColumnTypeSql(ColumnInterface $column): string
@@ -938,13 +1024,18 @@ abstract class Dialect implements DialectInterface
     }
 
     /**
+     * Escape a string literal for a single quoted SQL string. The standard
+     * way doubles the single quotes. A dialect where the backslash is an
+     * escape character must override this method.
+     */
+    protected function escapeStringLiteral(string $value): string
+    {
+        return str_replace("'", "''", $value);
+    }
+
+    /**
      * Builds a CHECK constraint clause from a `CheckInterface`, using the
      * provided escape character for the constraint name.
-     *
-     * @param CheckInterface $check
-     * @param string         $escapeChar
-     *
-     * @return string
      */
     protected function getCheckClause(
         CheckInterface $check,
@@ -962,10 +1053,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Returns the size of the column enclosed in parentheses
-     *
-     * @param ColumnInterface $column
-     *
-     * @return string
      */
     protected function getColumnSize(ColumnInterface $column): string
     {
@@ -974,10 +1061,6 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Returns the column size and scale enclosed in parentheses
-     *
-     * @param ColumnInterface $column
-     *
-     * @return string
      */
     protected function getColumnSizeAndScale(ColumnInterface $column): string
     {
@@ -989,11 +1072,6 @@ abstract class Dialect implements DialectInterface
      * generated/computed column. Returns an empty string when the column is
      * not generated. When `forceStored` is `true` the clause is always
      * emitted as `STORED` (PostgreSQL uses this).
-     *
-     * @param ColumnInterface $column
-     * @param bool            $forceStored
-     *
-     * @return string
      */
     protected function getGeneratedClause(
         ColumnInterface $column,
@@ -1014,11 +1092,6 @@ abstract class Dialect implements DialectInterface
     /**
      * Builds the per-index parenthesized column list, honoring per-column
      * sort directions and `RawValue` expression entries.
-     *
-     * @param IndexInterface $index
-     * @param bool           $wrapExpressions
-     *
-     * @return string
      */
     protected function getIndexColumnList(
         IndexInterface $index,
@@ -1036,6 +1109,7 @@ abstract class Dialect implements DialectInterface
         }
 
         if (!$hasExpression && empty($directions)) {
+            /** @var db_column_list $columns */
             return $this->getColumnList($columns);
         }
 
@@ -1048,7 +1122,8 @@ abstract class Dialect implements DialectInterface
                     ? '(' . $column->getValue() . ')'
                     : $column->getValue();
             } else {
-                $rendered = $this->escape($column);
+                /** @var string $rendered */
+                $rendered = self::weakCallMethod($this, 'escape', [$column]);
             }
 
             if (!empty($directions)) {
@@ -1066,41 +1141,54 @@ abstract class Dialect implements DialectInterface
     }
 
     /**
+     * Renders a LIMIT/OFFSET value: a bound placeholder passes through, any
+     * other value is coerced to an integer to prevent SQL injection.
+     */
+    protected function getLimitValue(mixed $value): string
+    {
+        if (
+            is_string($value) &&
+            (substr($value, 0, 1) === ":" || substr($value, 0, 1) === "?")
+        ) {
+            return $value;
+        }
+
+        /** @var scalar|null $value */
+
+        return (string) (int) $value;
+    }
+
+    /**
      * Resolve *
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     *
-     * @return string
+     * @phpstan-param db_expression $expression
      */
     final protected function getSqlExpressionAll(
         array $expression,
-        string $escapeChar = ""
+        string | null $escapeChar = null
     ): string {
-        $domain = $expression["domain"] ?? '';
-
-        return $this->prepareQualified(
-            "*",
-            $domain,
-            $escapeChar
+        /** @var string */
+        return self::weakCallMethod(
+            $this,
+            'prepareQualified',
+            ["*", $expression["domain"] ?? null, $escapeChar]
         );
     }
 
     /**
      * Resolve binary operations expressions
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionBinaryOperations(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
+        /** @var string $operator */
         $operator = $expression["op"];
 
         if (
@@ -1110,17 +1198,13 @@ abstract class Dialect implements DialectInterface
             throw new UnsupportedOperator($operator);
         }
 
-        $left = $this->getSqlExpression(
-            $expression["left"],
-            $escapeChar,
-            $bindCounts
-        );
+        /** @var db_expression $leftNode */
+        $leftNode = $expression["left"];
+        /** @var db_expression $rightNode */
+        $rightNode = $expression["right"];
 
-        $right = $this->getSqlExpression(
-            $expression["right"],
-            $escapeChar,
-            $bindCounts
-        );
+        $left  = $this->getSqlExpression($leftNode, $escapeChar, $bindCounts);
+        $right = $this->getSqlExpression($rightNode, $escapeChar, $bindCounts);
 
         return $left . " " . $operator . " " . $right;
     }
@@ -1128,29 +1212,38 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve CASE expressions
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionCase(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        $sql = "CASE " . $this->getSqlExpression($expression["expr"], $escapeChar, $bindCounts);
+        /** @var db_expression $caseExpr */
+        $caseExpr = $expression["expr"];
+        /** @var array<array-key, db_expression> $whenClauses */
+        $whenClauses = $expression["when-clauses"];
 
-        foreach ($expression["when-clauses"] as $whenClause) {
+        $sql = "CASE " . $this->getSqlExpression($caseExpr, $escapeChar, $bindCounts);
+
+        foreach ($whenClauses as $whenClause) {
+            /** @var db_expression $whenExpr */
+            $whenExpr = $whenClause["expr"];
+
             if ("when" === $whenClause["type"]) {
+                /** @var db_expression $whenThen */
+                $whenThen = $whenClause["then"];
+
                 $sql .= " WHEN "
-                    . $this->getSqlExpression($whenClause["expr"], $escapeChar, $bindCounts)
+                    . $this->getSqlExpression($whenExpr, $escapeChar, $bindCounts)
                     . " THEN "
-                    . $this->getSqlExpression($whenClause["then"], $escapeChar, $bindCounts);
+                    . $this->getSqlExpression($whenThen, $escapeChar, $bindCounts);
             } else {
                 $sql .= " ELSE "
-                    . $this->getSqlExpression($whenClause["expr"], $escapeChar, $bindCounts);
+                    . $this->getSqlExpression($whenExpr, $escapeChar, $bindCounts);
             }
         }
 
@@ -1160,29 +1253,23 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve CAST of values
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionCastValue(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        $left = $this->getSqlExpression(
-            $expression["left"],
-            $escapeChar,
-            $bindCounts
-        );
+        /** @var db_expression $leftNode */
+        $leftNode = $expression["left"];
+        /** @var db_expression $rightNode */
+        $rightNode = $expression["right"];
 
-        $right = $this->getSqlExpression(
-            $expression["right"],
-            $escapeChar,
-            $bindCounts
-        );
+        $left  = $this->getSqlExpression($leftNode, $escapeChar, $bindCounts);
+        $right = $this->getSqlExpression($rightNode, $escapeChar, $bindCounts);
 
         return "CAST(" . $left . " AS " . $right . ")";
     }
@@ -1190,29 +1277,23 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve CONVERT of values encodings
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionConvertValue(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        $left = $this->getSqlExpression(
-            $expression["left"],
-            $escapeChar,
-            $bindCounts
-        );
+        /** @var db_expression $leftNode */
+        $leftNode = $expression["left"];
+        /** @var db_expression $rightNode */
+        $rightNode = $expression["right"];
 
-        $right = $this->getSqlExpression(
-            $expression["right"],
-            $escapeChar,
-            $bindCounts
-        );
+        $left  = $this->getSqlExpression($leftNode, $escapeChar, $bindCounts);
+        $right = $this->getSqlExpression($rightNode, $escapeChar, $bindCounts);
 
         return "CONVERT(" . $left . " USING " . $right . ")";
     }
@@ -1220,50 +1301,50 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve a FROM clause
      *
-     * @param array|string $expression
-     * @param string       $escapeChar
-     *
-     * @return string
+     * @phpstan-param array<array-key, db_table_name>|string $expression
      */
     final protected function getSqlExpressionFrom(
-        array | string $expression,
-        string $escapeChar = ""
+        mixed $expression,
+        string | null $escapeChar = null
     ): string {
-        $tableNames = $expression;
         if (is_array($expression)) {
-            $tableNames = [];
+            $tables = [];
 
             foreach ($expression as $tableName) {
-                $tableNames[] = $this->getSqlTable($tableName, $escapeChar);
+                /** @var string $tableSql */
+                $tableSql = self::weakCallMethod($this, 'getSqlTable', [$tableName, $escapeChar]);
+                $tables[] = $tableSql;
             }
 
-            $tableNames = implode(", ", $tableNames);
+            return "FROM " . implode(", ", $tables);
         }
 
-        return "FROM " . $tableNames;
+        /** @var scalar|Stringable|null $expression */
+        return "FROM " . $expression;
     }
 
     /**
      * Resolve function calls
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionFunctionCall(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
+        /** @var string $name */
         $name = $expression["name"];
 
         if (isset($this->customFunctions[$name])) {
             $customFunction = $this->customFunctions[$name];
 
-            return $customFunction($this, $expression, $escapeChar);
+            return self::weakReturnString(
+                self::weakInvoke($customFunction, [$this, $expression, $escapeChar])
+            );
         }
 
         if (
@@ -1293,20 +1374,16 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve a GROUP BY clause
      *
-     * @param array|string $expression
-     * @param string       $escapeChar
-     * @param array        $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed>|string $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionGroupBy(
-        array | string $expression,
-        string $escapeChar = "",
+        mixed $expression,
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        $fields = $expression;
-
         if (is_array($expression)) {
             $fields = [];
             foreach ($expression as $field) {
@@ -1321,25 +1398,24 @@ abstract class Dialect implements DialectInterface
                 );
             }
 
-            $fields = implode(", ", $fields);
+            return "GROUP BY " . implode(", ", $fields);
         }
 
-        return "GROUP BY " . $fields;
+        /** @var scalar|Stringable|null $expression */
+        return "GROUP BY " . $expression;
     }
 
     /**
      * Resolve a HAVING clause
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionHaving(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         return "HAVING " . $this->getSqlExpression($expression, $escapeChar, $bindCounts);
@@ -1350,30 +1426,38 @@ abstract class Dialect implements DialectInterface
      *
      * @todo Isn't expression just an array?
      *
-     * @param array|string $expression
-     * @param string       $escapeChar
-     * @param array        $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionJoins(
-        array | string $expression,
-        string $escapeChar = "",
+        mixed $expression,
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
+        /**
+         * The same exception as the loop of cphalcon
+         */
+        if (!is_iterable($expression)) {
+            throw new \Exception('The argument is not initialized or iterable()');
+        }
+
         $sql = "";
 
-        foreach ($expression as $join) {
+        /** @var db_joins $joins */
+        $joins = $expression;
+
+        foreach ($joins as $join) {
             /**
              * Check if the join has conditions
              */
-            $joinCondition = 1;
+            $joinCondition = "1";
             $joinType      = "";
             if (
                 isset($join["conditions"]) &&
                 !empty($join["conditions"])
             ) {
+                /** @var db_expression $joinConditionsArray */
                 $joinConditionsArray = $join["conditions"];
                 if (!isset($joinConditionsArray[0])) {
                     $joinCondition = $this->getSqlExpression(
@@ -1382,24 +1466,28 @@ abstract class Dialect implements DialectInterface
                         $bindCounts
                     );
                 } else {
-                    $joinCondition = [];
+                    $conditions = [];
                     foreach ($joinConditionsArray as $condition) {
-                        $joinCondition[] = $this->getSqlExpression(
+                        /** @var db_expression $condition */
+                        $conditions[] = $this->getSqlExpression(
                             $condition,
                             $escapeChar,
                             $bindCounts
                         );
                     }
 
-                    $joinCondition = implode(" AND ", $joinCondition);
+                    $joinCondition = implode(" AND ", $conditions);
                 }
             }
 
             if (isset($join["type"]) && $join["type"]) {
-                $joinType = $join["type"] . " ";
+                /** @var string $type */
+                $type     = $join["type"];
+                $joinType = $type . " ";
             }
 
-            $joinTable = $this->getSqlTable($join["source"], $escapeChar);
+            /** @var string $joinTable */
+            $joinTable = self::weakCallMethod($this, 'getSqlTable', [$join["source"], $escapeChar]);
 
             $sql .= " " . $joinType
                 . "JOIN " . $joinTable
@@ -1412,25 +1500,27 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve a LIMIT clause
      *
-     * @param array|string $expression
-     * @param string       $escapeChar
-     * @param array        $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_limit_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionLimit(
-        array | string $expression,
-        string $escapeChar = "",
+        mixed $expression,
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         $sql    = "";
         $offset = null;
 
-        $value = $expression["value"];
+        /** @var db_limit_expression $limitExpression */
+        $limitExpression = $expression;
 
-        if (isset($expression["sql"])) {
-            $sql = $expression["sql"];
+        $value = $limitExpression["value"];
+
+        if (isset($limitExpression["sql"])) {
+            /** @var string $sql */
+            $sql = $limitExpression["sql"];
         }
 
         $limit = $value;
@@ -1462,22 +1552,21 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve Lists
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionList(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         $items     = [];
         $separator = ", ";
 
         if (isset($expression["separator"])) {
+            /** @var string $separator */
             $separator = $expression["separator"];
         }
 
@@ -1486,6 +1575,7 @@ abstract class Dialect implements DialectInterface
             (isset($expression["value"]) && is_array($expression["value"]))
         ) {
             $values = $expression[0] ?? null;
+            /** @var array<array-key, db_expression> $values */
             $values = (null === $values) ? $expression["value"] : $values;
 
             foreach ($values as $item) {
@@ -1508,29 +1598,23 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve object expressions
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionObject(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         $objectExpression = [
             "type" => "all",
         ];
 
-        if (
-            isset($expression["column"]) ||
-            (isset($expression["domain"]) && "" !== $expression["domain"])
-        ) {
-            $domain = $expression["column"] ?? null;
-            $domain = (null !== $domain) ? $expression["domain"] : $domain;
+        $domain = $expression["column"] ?? $expression["domain"] ?? null;
 
+        if (null !== $domain && "" !== $domain) {
             $objectExpression["domain"] = $domain;
         }
 
@@ -1544,20 +1628,16 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve an ORDER BY clause
      *
-     * @param array|string $expression
-     * @param string       $escapeChar
-     * @param array        $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed>|string $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionOrderBy(
-        array | string $expression,
-        string $escapeChar = "",
+        mixed $expression,
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        $fields = $expression;
-
         if (is_array($expression)) {
             $fields = [];
             foreach ($expression as $field) {
@@ -1565,8 +1645,10 @@ abstract class Dialect implements DialectInterface
                     throw new InvalidOrderByExpression();
                 }
 
-                $fieldSql = $this->getSqlExpression(
-                    $field[0],
+                /** @var db_expression $fieldExpression */
+                $fieldExpression = $field[0];
+                $fieldSql        = $this->getSqlExpression(
+                    $fieldExpression,
                     $escapeChar,
                     $bindCounts
                 );
@@ -1575,57 +1657,60 @@ abstract class Dialect implements DialectInterface
                  * In the numeric 1 position could be ASC/DESC clause
                  */
                 if (isset($field[1]) && "" !== $field[1]) {
-                    $fieldSql .= " " . $field[1];
+                    /** @var string $direction */
+                    $direction = $field[1];
+                    $fieldSql .= " " . $direction;
                 }
 
                 $fields[] = $fieldSql;
             }
 
-            $fields = implode(", ", $fields);
+            return "ORDER BY " . implode(", ", $fields);
         }
 
-        return "ORDER BY " . $fields;
+        /** @var scalar|Stringable|null $expression */
+        return "ORDER BY " . $expression;
     }
 
     /**
      * Resolve qualified expressions
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     *
-     * @return string
+     * @phpstan-param db_expression $expression
      */
     final protected function getSqlExpressionQualified(
         array $expression,
-        string $escapeChar = ""
+        string | null $escapeChar = null
     ): string {
+        /** @var string $column */
         $column = $expression["name"];
 
         /**
          * A domain could be a table/schema
+         *
+         * @var string|null $domain
          */
-        $domain = $expression["domain"] ?? "";
+        $domain = $expression["domain"] ?? null;
 
-        return $this->prepareQualified($column, $domain, $escapeChar);
+        /** @var string */
+        return self::weakCallMethod($this, 'prepareQualified', [$column, $domain, $escapeChar]);
     }
 
     /**
      * Resolve Column expressions
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionScalar(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         if (isset($expression["column"])) {
-            return $this->getSqlColumn($expression["column"]);
+            /** @var string */
+            return self::weakCallMethod($this, 'getSqlColumn', [$expression["column"]]);
         }
 
         if (!isset($expression["value"])) {
@@ -1637,42 +1722,49 @@ abstract class Dialect implements DialectInterface
             return $this->getSqlExpression($value, $escapeChar, $bindCounts);
         }
 
-        return $value;
+        return self::weakReturnString($value);
     }
 
     /**
      * Resolve unary operations expressions
      *
-     * @param array  $expression
-     * @param string $escapeChar
-     * @param array  $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionUnaryOperations(
         array $expression,
-        string $escapeChar = "",
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
         /**
          * Some unary operators use the left operand...
          */
+        /** @var string $operator */
+        $operator = $expression["op"];
+
         if (isset($expression["left"])) {
+            /** @var db_expression $leftNode */
+            $leftNode = $expression["left"];
+
             return $this->getSqlExpression(
-                $expression["left"],
+                $leftNode,
                 $escapeChar,
                 $bindCounts
-            ) . " " . $expression["op"];
+            ) . " " . $operator;
         }
 
         /**
          * ...Others use the right operand
          */
         if (isset($expression["right"])) {
-            return $expression["op"] . " "
+            /** @var db_expression $rightNode */
+            $rightNode = $expression["right"];
+
+            return $operator . " "
                 . $this->getSqlExpression(
-                    $expression["right"],
+                    $rightNode,
                     $escapeChar,
                     $bindCounts
                 );
@@ -1684,43 +1776,35 @@ abstract class Dialect implements DialectInterface
     /**
      * Resolve a WHERE clause
      *
-     * @param array|string $expression
-     * @param string       $escapeChar
-     * @param array        $bindCounts
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param db_expression|string $expression
+     * @phpstan-param db_bind_counts $bindCounts
      */
     final protected function getSqlExpressionWhere(
-        array | string $expression,
-        string $escapeChar = "",
+        mixed $expression,
+        string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        $whereSql = $expression;
         if (is_array($expression)) {
-            $whereSql = $this->getSqlExpression(
+            return "WHERE " . $this->getSqlExpression(
                 $expression,
                 $escapeChar,
                 $bindCounts
             );
         }
 
-        return "WHERE " . $whereSql;
+        /** @var scalar|Stringable|null $expression */
+        return "WHERE " . $expression;
     }
 
     /**
      * Prepares column for this RDBMS
-     *
-     * @param string $qualified
-     * @param string $alias
-     * @param string $escapeChar
-     *
-     * @return string
      */
     protected function prepareColumnAlias(
         string $qualified,
-        string $alias = "",
-        string $escapeChar = ""
+        string | null $alias = null,
+        string | null $escapeChar = null
     ): string {
         if (!empty($alias)) {
             return $qualified . " AS " . $this->escape($alias, $escapeChar);
@@ -1731,19 +1815,13 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Prepares qualified for this RDBMS
-     *
-     * @param string $column
-     * @param string $domain
-     * @param string $escapeChar
-     *
-     * @return string
      */
     protected function prepareQualified(
         string $column,
-        string $domain = "",
-        string $escapeChar = ""
+        string | null $domain = null,
+        string | null $escapeChar = null
     ): string {
-        if ("" !== $domain) {
+        if (null !== $domain && "" !== $domain) {
             return $this->escape($domain . "." . $column, $escapeChar);
         }
 
@@ -1752,37 +1830,30 @@ abstract class Dialect implements DialectInterface
 
     /**
      * Prepares table for this RDBMS
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     * @param string      $alias
-     * @param string      $escapeChar
-     *
-     * @return string
      */
     protected function prepareTable(
-        string $tableName,
-        string | null $schemaName = null,
-        string $alias = "",
-        string $escapeChar = ""
+        string $table,
+        string | null $schema = null,
+        string | null $alias = null,
+        string | null $escapeChar = null
     ): string {
-        $tableName = $this->escape($tableName, $escapeChar);
+        $table = $this->escape($table, $escapeChar);
 
         /**
          * Schema
          */
-        if (!empty($schemaName)) {
-            $tableName = $this->escapeSchema($schemaName, $escapeChar)
-                . "." . $tableName;
+        if (!empty($schema)) {
+            $table = $this->escapeSchema($schema, $escapeChar)
+                . "." . $table;
         }
 
         /**
          * Alias
          */
         if (!empty($alias)) {
-            $tableName .= " AS " . $this->escape($alias, $escapeChar);
+            $table .= " AS " . $this->escape($alias, $escapeChar);
         }
 
-        return $tableName;
+        return $table;
     }
 }

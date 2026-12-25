@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,14 +15,20 @@ namespace Phalcon\Cli;
 
 use Exception;
 use Phalcon\Cli\Dispatcher\Exception as DispatcherException;
+use Phalcon\Contracts\Cli\CliTypes;
 use Phalcon\Di\DiInterface;
 use Phalcon\Dispatcher\AbstractDispatcher as CliDispatcher;
-use Phalcon\Filter\Exception as FilterException;
-use Phalcon\Filter\Filter;
+use Phalcon\Filter\FilterInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use ReflectionMethod;
 
+use function array_keys;
 use function array_merge;
 use function array_values;
-use function call_user_func_array;
+use function count;
+use function is_object;
+use function is_string;
+use function method_exists;
 
 /**
  * Dispatching is the process of taking the command-line arguments, extracting
@@ -45,24 +51,21 @@ use function call_user_func_array;
  *
  * $handle = $dispatcher->dispatch();
  * ```
+ *
+ * @phpstan-import-type cli_options from CliTypes
  */
 class Dispatcher extends CliDispatcher implements DispatcherInterface
 {
-    /**
-     * @var string
-     */
-    protected string $defaultAction = "main";
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
+    protected string $defaultAction  = "main";
+
     protected string $defaultHandler = "main";
-    /**
-     * @var string
-     */
-    protected string $handlerSuffix = "Task";
+
+    protected string $handlerSuffix  = "Task";
 
     /**
-     * @var array
+     * @phpstan-var cli_options
      */
     protected array $options = [];
 
@@ -73,62 +76,102 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
      * positional `parameters` before the call, so a task action receives any
      * options as trailing arguments after its declared parameters.
      *
-     * @param mixed  $handler
-     * @param string $actionMethod
-     * @param array  $parameters
-     *
-     * @return mixed
+     * An option with an integer key goes after the parameters, by position.
+     * An option with a name goes to the parameter with the same name. The
+     * dispatcher removes each option that the action cannot accept by name.
      */
     public function callActionMethod(
         mixed $handler,
         string $actionMethod,
-        array $parameters = []
+        array $params = []
     ): mixed {
+        $isVariadic = false;
+
         // This is to make sure that the parameters are zero-indexed and
         // their order isn't overridden by any options when we merge the array.
-        $params = array_values($parameters);
-        $params = array_merge($params, $this->options);
+        $localOptions = [];
+        $localParams  = array_values($params);
 
-        return call_user_func_array(
-            [$handler, $actionMethod],
-            $params
-        );
+        // Since PHP 8, call_user_func_array() sends a string key as a named
+        // argument, and all positional arguments must come before the named
+        // arguments. Thus, put the options with an integer key after the
+        // parameters, and keep the options with a name for the end.
+        foreach ($this->options as $name => $option) {
+            if (is_string($name)) {
+                $localOptions[$name] = $option;
+            } else {
+                $localParams[] = $option;
+            }
+        }
+
+        // PHP stops with an error for a name that the action does not declare,
+        // or for a name that a positional argument fills. Remove these
+        // options. A variadic action accepts the unknown names, and an action
+        // that __call() handles accepts all names.
+        if (
+            !empty($localOptions) &&
+            (is_object($handler) || is_string($handler)) &&
+            method_exists($handler, $actionMethod)
+        ) {
+            $accepted   = [];
+            $reflection = new ReflectionMethod($handler, $actionMethod);
+
+            foreach ($reflection->getParameters() as $parameter) {
+                if ($parameter->isVariadic()) {
+                    $isVariadic = true;
+
+                    continue;
+                }
+
+                $accepted[$parameter->getName()] = $parameter->getPosition() >= count($localParams);
+            }
+
+            foreach (array_keys($localOptions) as $name) {
+                if (!($accepted[$name] ?? $isVariadic)) {
+                    unset($localOptions[$name]);
+                }
+            }
+        }
+
+        $localParams = array_merge($localParams, $localOptions);
+
+        $callable = [$handler, $actionMethod];
+
+        return self::weakCallArray($callable, $localParams);
     }
 
     /**
      * Returns the active task in the dispatcher
-     *
-     * @return TaskInterface|null
      */
-    public function getActiveTask(): ?TaskInterface
+    public function getActiveTask(): TaskInterface
     {
-        return $this->activeHandler;
+        /** @var TaskInterface $activeHandler */
+        $activeHandler = $this->activeHandler;
+
+        return $activeHandler;
     }
 
     /**
      * Returns the latest dispatched controller
-     *
-     * @return TaskInterface|null
      */
-    public function getLastTask(): ?TaskInterface
+    public function getLastTask(): TaskInterface
     {
-        return $this->lastHandler;
+        /** @var TaskInterface $lastHandler */
+        $lastHandler = $this->lastHandler;
+
+        return $lastHandler;
     }
 
     /**
      * Gets an option by its name or numeric index
      *
-     * @param int|string   $option
-     * @param array|string $filters
-     * @param mixed|null   $defaultValue
-     *
-     * @return mixed
-     * @throws DispatcherException
-     * @throws FilterException
+     * @phpstan-param array-key $option
+     * @phpstan-param mixed     $filters
+     * @phpstan-param mixed     $defaultValue
      */
     public function getOption(
-        int | string $option,
-        array | string | null $filters = null,
+        mixed $option,
+        mixed $filters = null,
         mixed $defaultValue = null
     ): mixed {
         if (!isset($this->options[$option])) {
@@ -140,18 +183,18 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
             return $optionValue;
         }
 
-        $this->checkContainer(
-            Exception::class,
-            "the 'filter' service",
-            DispatcherException::EXCEPTION_NO_DI
-        );
-
-        /** @var Filter $filter */
-        if ($this->container instanceof DiInterface) {
-            $filter = $this->container->getShared("filter");
-        } else {
-            $filter = $this->container->get("filter");
+        if (null === $this->container) {
+            $this->throwDispatchException(
+                "A dependency injection container is required to access the 'filter' service",
+                DispatcherException::EXCEPTION_NO_DI
+            );
         }
+
+        /** @var DiInterface $container */
+        $container = $this->container;
+        /** @var FilterInterface $filter */
+        $filter = $container->getShared("filter");
+        /** @var array<array-key, array<array-key, mixed>|string>|string $filters */
 
         return $filter->sanitize($optionValue, $filters);
     }
@@ -159,7 +202,7 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
     /**
      * Get dispatched options
      *
-     * @return array
+     * @phpstan-return cli_options
      */
     public function getOptions(): array
     {
@@ -168,8 +211,6 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
 
     /**
      * Gets last dispatched task name
-     *
-     * @return string
      */
     public function getTaskName(): string
     {
@@ -178,8 +219,6 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
 
     /**
      * Gets the default task suffix
-     *
-     * @return string
      */
     public function getTaskSuffix(): string
     {
@@ -189,21 +228,15 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
     /**
      * Check if an option exists
      *
-     * @param int|string $option
-     *
-     * @return bool
+     * @phpstan-param array-key $option
      */
-    public function hasOption(int | string $option): bool
+    public function hasOption(mixed $option): bool
     {
         return isset($this->options[$option]);
     }
 
     /**
      * Sets the default task name
-     *
-     * @param string $taskName
-     *
-     * @return void
      */
     public function setDefaultTask(string $taskName): void
     {
@@ -213,9 +246,7 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
     /**
      * Set the options to be dispatched
      *
-     * @param array $options
-     *
-     * @return void
+     * @phpstan-param cli_options $options
      */
     public function setOptions(array $options): void
     {
@@ -224,10 +255,6 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
 
     /**
      * Sets the task name to be dispatched
-     *
-     * @param string $taskName
-     *
-     * @return void
      */
     public function setTaskName(string $taskName): void
     {
@@ -236,10 +263,6 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
 
     /**
      * Sets the default task suffix
-     *
-     * @param string $taskSuffix
-     *
-     * @return void
      */
     public function setTaskSuffix(string $taskSuffix): void
     {
@@ -248,10 +271,6 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
 
     /**
      * Handles a user exception
-     *
-     * @param Exception $exception
-     *
-     * @return false|void
      */
     protected function handleException(Exception $exception)
     {
@@ -262,12 +281,6 @@ class Dispatcher extends CliDispatcher implements DispatcherInterface
 
     /**
      * Throws an internal exception
-     *
-     * @param string $message
-     * @param int    $exceptionCode
-     *
-     * @return false
-     * @throws DispatcherException
      */
     protected function throwDispatchException(string $message, int $exceptionCode = 0)
     {

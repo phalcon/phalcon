@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -27,19 +27,19 @@ final class ReduceSlashesTest extends AbstractUnitTestCase
         $object = new ReduceSlashes();
 
         $expected = 'app/controllers/IndexController';
-        $actual = $object('app/controllers//IndexController');
+        $actual   = $object('app/controllers//IndexController');
         $this->assertSame($expected, $actual);
 
         $expected = 'http://foo/bar/baz/buz';
-        $actual = $object('http://foo//bar/baz/buz');
+        $actual   = $object('http://foo//bar/baz/buz');
         $this->assertSame($expected, $actual);
 
         $expected = 'php://memory';
-        $actual = $object('php://memory');
+        $actual   = $object('php://memory');
         $this->assertSame($expected, $actual);
 
         $expected = 'http/https';
-        $actual = $object('http//https');
+        $actual   = $object('http//https');
         $this->assertSame($expected, $actual);
     }
 }

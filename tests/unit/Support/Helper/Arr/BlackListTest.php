@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -52,7 +52,7 @@ final class BlackListTest extends AbstractUnitTestCase
             'key-3',
         ];
 
-        $object = new Blacklist();
+        $object   = new Blacklist();
         $expected = [
             'value-1',
             12        => 'value-5',

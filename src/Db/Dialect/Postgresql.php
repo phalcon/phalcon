@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Dialect;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\CheckInterface;
 use Phalcon\Db\Column;
 use Phalcon\Db\ColumnInterface;
@@ -24,35 +25,31 @@ use Phalcon\Db\Exceptions\UnrecognizedDataType;
 use Phalcon\Db\IndexInterface;
 use Phalcon\Db\RawValue;
 use Phalcon\Db\ReferenceInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
-use function addcslashes;
 use function is_array;
 use function strtoupper;
 use function substr;
 
 /**
  * Generates database specific SQL for the PostgreSQL RDBMS
+ *
+ * @phpstan-import-type db_column_list from DbTypes
+ * @phpstan-import-type db_table_options from DbTypes
  */
 class Postgresql extends Dialect
 {
-    /**
-     * @var string
-     */
-    protected string $escapeChar = "\"";
+    use WeakTypesTrait;
+
+    protected string | null $escapeChar = "\"";
 
     /**
-     * @var array
+     * @var list<string>
      */
     protected array $supportedOperators = ["@@", "@>", "<@", "&&", "||", "->", "->>", "#>", "#>>"];
 
     /**
      * Generates SQL to add a CHECK constraint to an existing table.
-     *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param CheckInterface $check
-     *
-     * @return string
      */
     public function addCheck(
         string $tableName,
@@ -67,11 +64,6 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to add a column to a table
      *
-     * @param string          $tableName
-     * @param string          $schemaName
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     public function addColumn(
@@ -105,11 +97,6 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to add an index to a table
      *
-     * @param string             $tableName
-     * @param string             $schemaName
-     * @param ReferenceInterface $reference
-     *
-     * @return string
      * @throws Exception
      */
     public function addForeignKey(
@@ -149,11 +136,6 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to add an index to a table
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return string
      * @throws Exception
      */
     public function addIndex(
@@ -195,11 +177,6 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to add the primary key to a table
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return string
      * @throws Exception
      */
     public function addPrimaryKey(
@@ -207,23 +184,21 @@ class Postgresql extends Dialect
         string $schemaName,
         IndexInterface $index
     ): string {
+        /** @var db_column_list $columns */
+        $columns = $index->getColumns();
+
         return "ALTER TABLE "
             . $this->prepareTable($tableName, $schemaName)
             . " ADD CONSTRAINT \""
             . $tableName
             . "_PRIMARY\" PRIMARY KEY ("
-            . $this->getColumnList($index->getColumns())
+            . $this->getColumnList($columns)
             . ")";
     }
 
     /**
      * Generates SQL to create a materialized view.
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
-     *
-     * @return string
      * @throws Exception
      */
     public function createMaterializedView(
@@ -243,11 +218,6 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to create a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param array  $definition
-     *
-     * @return string
      * @throws Exception
      */
     public function createTable(
@@ -259,11 +229,13 @@ class Postgresql extends Dialect
             throw new MissingDefinitionKey("columns");
         }
 
-        $tableName = $this->prepareTable($tableName, $schemaName);
-        $options      = $definition["options"] ?? [];
+        $tableName    = $this->prepareTable($tableName, $schemaName);
+        /** @var db_table_options $options */
+        $options = $definition["options"] ?? [];
+        /** @var string $tableComment */
         $tableComment = $options["TABLE_COMMENT"] ?? "";
         $temporary    = $options["temporary"] ?? "";
-        $temporary = empty($temporary) ? "" : " TEMPORARY";
+        $temporary    = empty($temporary) ? "" : " TEMPORARY";
         /**
          * Create a temporary or normal table
          */
@@ -421,11 +393,6 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to create a view
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
-     *
-     * @return string
      * @throws Exception
      */
     public function createView(
@@ -451,18 +418,13 @@ class Postgresql extends Dialect
      *     $dialect->describeColumns("posts")
      * );
      * ```
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function describeColumns(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
-        if (empty($schemaName)) {
-            $schemaName = "public";
+        if (empty($schema)) {
+            $schema = "public";
         }
 
         return "SELECT DISTINCT c.column_name AS Field, "
@@ -499,22 +461,19 @@ class Postgresql extends Dialect
             . "JOIN pg_namespace ON pg_class.relnamespace = pg_namespace.oid ) des "
             . "ON ( des.objsubid = C.ordinal_position "
             . "AND C.table_schema = des.nspname AND C.TABLE_NAME = des.relname ) "
-            . "WHERE c.table_schema='" . $schemaName
-            . "' AND c.table_name='" . $tableName
+            . "WHERE c.table_schema='" . $this->escapeStringLiteral($schema)
+            . "' AND c.table_name='" . $this->escapeStringLiteral($table)
             . "' ORDER BY c.ordinal_position";
     }
 
     /**
      * Generates SQL to query indexes on a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
+     * @param string $schema
      */
     public function describeIndexes(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
         return "SELECT 0 as c0, "
             . "t.relname as table_name, "
@@ -527,57 +486,64 @@ class Postgresql extends Dialect
             . "AND a.attrelid = t.oid "
             . "AND a.attnum = ANY(ix.indkey) "
             . "AND t.relkind = 'r' "
-            . "AND t.relname = '" . $tableName . "' "
+            . "AND t.relname = '" . $this->escapeStringLiteral($table) . "' "
             . "ORDER BY t.relname, i.relname;";
     }
 
     /**
      * Generates SQL to query foreign keys on a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function describeReferences(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
-        if (empty($schemaName)) {
-            $schemaName = "public";
+        if (empty($schema)) {
+            $schema = "public";
         }
 
-        return "SELECT DISTINCT tc.table_name AS TABLE_NAME, "
-            . "kcu.column_name AS COLUMN_NAME, "
-            . "tc.constraint_name AS CONSTRAINT_NAME, "
-            . "tc.table_catalog AS REFERENCED_TABLE_SCHEMA, "
-            . "ccu.table_name AS REFERENCED_TABLE_NAME, "
-            . "ccu.column_name AS REFERENCED_COLUMN_NAME, "
-            . "rc.update_rule AS UPDATE_RULE, "
-            . "rc.delete_rule AS DELETE_RULE "
-            . "FROM information_schema.table_constraints AS tc "
-            . "JOIN information_schema.key_column_usage AS kcu "
-            . "ON tc.constraint_name = kcu.constraint_name "
-            . "JOIN information_schema.constraint_column_usage AS ccu "
-            . "ON ccu.constraint_name = tc.constraint_name "
-            . "JOIN information_schema.referential_constraints rc "
-            . "ON tc.constraint_catalog = rc.constraint_catalog "
-            . "AND tc.constraint_schema = rc.constraint_schema "
-            . "AND tc.constraint_name = rc.constraint_name "
-            . "AND tc.constraint_type = 'FOREIGN KEY' "
-            . "WHERE constraint_type = 'FOREIGN KEY' "
-            . "AND tc.table_schema = '" . $schemaName . "' "
-            . "AND tc.table_name='" . $tableName . "'";
+        /**
+         * Read pg_constraint, not information_schema. The information
+         * schema identifies a constraint only by schema and name, but
+         * PostgreSQL makes foreign key names unique only per table. The
+         * columns of the key and the referenced columns are paired by their
+         * position in conkey and confkey (cphalcon issue [#17680]). The
+         * referenced schema is the namespace of the referenced table
+         * (cphalcon issue [#17816]).
+         */
+
+        return "SELECT c.relname AS TABLE_NAME, "
+            . "a.attname AS COLUMN_NAME, "
+            . "con.conname AS CONSTRAINT_NAME, "
+            . "fn.nspname AS REFERENCED_TABLE_SCHEMA, "
+            . "fc.relname AS REFERENCED_TABLE_NAME, "
+            . "fa.attname AS REFERENCED_COLUMN_NAME, "
+            . "CASE con.confupdtype WHEN 'c' THEN 'CASCADE' "
+            . "WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT' "
+            . "WHEN 'r' THEN 'RESTRICT' WHEN 'a' THEN 'NO ACTION' "
+            . "END AS UPDATE_RULE, "
+            . "CASE con.confdeltype WHEN 'c' THEN 'CASCADE' "
+            . "WHEN 'n' THEN 'SET NULL' WHEN 'd' THEN 'SET DEFAULT' "
+            . "WHEN 'r' THEN 'RESTRICT' WHEN 'a' THEN 'NO ACTION' "
+            . "END AS DELETE_RULE "
+            . "FROM pg_catalog.pg_constraint AS con "
+            . "JOIN pg_catalog.pg_class AS c ON c.oid = con.conrelid "
+            . "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
+            . "JOIN pg_catalog.pg_class AS fc ON fc.oid = con.confrelid "
+            . "JOIN pg_catalog.pg_namespace AS fn ON fn.oid = fc.relnamespace "
+            . "CROSS JOIN LATERAL unnest(con.conkey, con.confkey) "
+            . "WITH ORDINALITY AS k(colnum, refcolnum, colpos) "
+            . "JOIN pg_catalog.pg_attribute AS a "
+            . "ON a.attrelid = con.conrelid AND a.attnum = k.colnum "
+            . "JOIN pg_catalog.pg_attribute AS fa "
+            . "ON fa.attrelid = con.confrelid AND fa.attnum = k.refcolnum "
+            . "WHERE con.contype = 'f' "
+            . "AND n.nspname = '" . $this->escapeStringLiteral($schema) . "' "
+            . "AND c.relname = '" . $this->escapeStringLiteral($table) . "' "
+            . "ORDER BY con.conname, k.colpos";
     }
 
     /**
      * Generates SQL to delete a CHECK constraint from a table.
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $checkName
-     *
-     * @return string
      */
     public function dropCheck(
         string $tableName,
@@ -593,12 +559,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to delete a column from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $columnName
-     *
-     * @return string
      */
     public function dropColumn(
         string $tableName,
@@ -614,12 +574,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to delete a foreign key from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $referenceName
-     *
-     * @return string
      */
     public function dropForeignKey(
         string $tableName,
@@ -635,12 +589,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to delete an index from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $indexName
-     *
-     * @return string
      */
     public function dropIndex(
         string $tableName,
@@ -652,12 +600,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to drop a materialized view.
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return string
      */
     public function dropMaterializedView(
         string $viewName,
@@ -675,11 +617,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to delete primary key from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
      */
     public function dropPrimaryKey(
         string $tableName,
@@ -694,12 +631,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to drop a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return string
      */
     public function dropTable(
         string $tableName,
@@ -718,11 +649,7 @@ class Postgresql extends Dialect
     /**
      * Generates SQL to drop a view
      *
-     * @param string $viewName
      * @param string $schemaName
-     * @param bool   $ifExists
-     *
-     * @return string
      */
     public function dropView(
         string $viewName,
@@ -741,9 +668,6 @@ class Postgresql extends Dialect
     /**
      * Gets the column name in PostgreSQL
      *
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     public function getColumnDefinition(ColumnInterface $column): string
@@ -1000,9 +924,9 @@ class Postgresql extends Dialect
                     if (is_array($typeValues)) {
                         $valueSql = "";
                         foreach ($typeValues as $value) {
-                            $valueSql .= "'"
-                                . addcslashes($value, "\'")
-                                . "', ";
+                            /** @var string $escapedValue */
+                            $escapedValue = self::weakCallMethod($this, 'escapeStringLiteral', [$value]);
+                            $valueSql    .= "'" . $escapedValue . "', ";
                         }
 
                         $columnSql .= "("
@@ -1010,7 +934,7 @@ class Postgresql extends Dialect
                             . ")";
                     } else {
                         $columnSql .= "('"
-                            . addcslashes($typeValues, "\'")
+                            . $this->escapeStringLiteral((string) $typeValues)
                             . "')";
                     }
                 }
@@ -1031,10 +955,6 @@ class Postgresql extends Dialect
      *     $dialect->listTables("blog")
      * );
      * ```
-     *
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function listTables(string | null $schemaName = null): string
     {
@@ -1042,18 +962,20 @@ class Postgresql extends Dialect
             $schemaName = "public";
         }
 
-        return "SELECT table_name "
-            . "FROM information_schema.tables "
-            . "WHERE table_schema = '" . $schemaName . "' "
-            . "ORDER BY table_name";
+        /**
+         * information_schema.tables lists partitions. Remove them.
+         */
+        return "SELECT t.table_name "
+            . "FROM information_schema.tables t "
+            . "JOIN pg_namespace n ON n.nspname = t.table_schema "
+            . "JOIN pg_class c ON c.relnamespace = n.oid AND c.relname = t.table_name "
+            . "WHERE t.table_schema = '" . $this->escapeStringLiteral($schemaName) . "' "
+            . "AND NOT c.relispartition "
+            . "ORDER BY t.table_name";
     }
 
     /**
      * Generates the SQL to list all views of a schema or user
-     *
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function listViews(string | null $schemaName = null): string
     {
@@ -1063,19 +985,13 @@ class Postgresql extends Dialect
 
         return "SELECT viewname AS view_name "
             . "FROM pg_views "
-            . "WHERE schemaname = '" . $schemaName . "' "
+            . "WHERE schemaname = '" . $this->escapeStringLiteral($schemaName) . "' "
             . "ORDER BY view_name";
     }
 
     /**
      * Generates SQL to modify a column in a table
      *
-     * @param string               $tableName
-     * @param string               $schemaName
-     * @param ColumnInterface      $column
-     * @param ColumnInterface|null $currentColumn
-     *
-     * @return string
      * @throws Exception
      */
     public function modifyColumn(
@@ -1169,12 +1085,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to refresh a materialized view.
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $concurrent
-     *
-     * @return string
      */
     public function refreshMaterializedView(
         string $viewName,
@@ -1194,10 +1104,6 @@ class Postgresql extends Dialect
      * Appends a `RETURNING` clause to the supplied INSERT/UPDATE/DELETE
      * statement.
      *
-     * @param string $sqlQuery
-     * @param array  $columns
-     *
-     * @return string
      * @throws Exception
      */
     public function returning(string $sqlQuery, array $columns): string
@@ -1216,10 +1122,6 @@ class Postgresql extends Dialect
     /**
      * Returns a SQL modified a shared lock statement. For now this method
      * returns the original query
-     *
-     * @param string $sqlQuery
-     *
-     * @return string
      */
     public function sharedLock(string $sqlQuery, string $modifier = ''): string
     {
@@ -1232,8 +1134,6 @@ class Postgresql extends Dialect
 
     /**
      * PostgreSQL supports materialized views (`CREATE MATERIALIZED VIEW`).
-     *
-     * @return bool
      */
     public function supportsMaterializedViews(): bool
     {
@@ -1242,8 +1142,6 @@ class Postgresql extends Dialect
 
     /**
      * PostgreSQL supports the `RETURNING` clause.
-     *
-     * @return bool
      */
     public function supportsReturning(): bool
     {
@@ -1258,11 +1156,6 @@ class Postgresql extends Dialect
      *
      * echo $dialect->tableExists("posts");
      * ```
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function tableExists(
         string $tableName,
@@ -1275,29 +1168,24 @@ class Postgresql extends Dialect
         return "SELECT CASE "
             . "WHEN COUNT(*) > 0 THEN 1 ELSE 0 END "
             . "FROM information_schema.tables "
-            . "WHERE table_schema = '" . $schemaName . "' "
-            . "AND table_name='" . $tableName . "'";
+            . "WHERE table_schema = '" . $this->escapeStringLiteral($schemaName) . "' "
+            . "AND table_name='" . $this->escapeStringLiteral($tableName) . "'";
     }
 
     /**
      * Generates the SQL to describe the table creation options
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function tableOptions(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
         $sql = "SELECT obj_description(c.oid, 'pg_class') AS table_comment "
             . "FROM pg_class c "
             . "JOIN pg_namespace n ON n.oid = c.relnamespace "
-            . "WHERE c.relname = '" . $tableName . "' AND ";
+            . "WHERE c.relname = '" . $this->escapeStringLiteral($table) . "' AND ";
 
-        if (!empty($schemaName)) {
-            return $sql . "n.nspname = '" . $schemaName . "'";
+        if (!empty($schema)) {
+            return $sql . "n.nspname = '" . $this->escapeStringLiteral($schema) . "'";
         }
 
         return $sql . "n.nspname = current_schema()";
@@ -1305,11 +1193,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL to truncate a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function truncateTable(
         string $tableName,
@@ -1320,11 +1203,6 @@ class Postgresql extends Dialect
 
     /**
      * Generates SQL checking for the existence of a schema.view
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function viewExists(
         string $viewName,
@@ -1337,18 +1215,16 @@ class Postgresql extends Dialect
         return "SELECT "
             . "CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END "
             . "FROM pg_views "
-            . "WHERE viewname='" . $viewName
-            . "' AND schemaname='" . $schemaName . "'";
+            . "WHERE viewname='" . $this->escapeStringLiteral($viewName)
+            . "' AND schemaname='" . $this->escapeStringLiteral($schemaName) . "'";
     }
 
     /**
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     protected function castDefault(ColumnInterface $column): string
     {
+        /** @var RawValue|scalar|null $defaultValue */
         $defaultValue = $column->getDefault();
 
         /**
@@ -1385,7 +1261,7 @@ class Postgresql extends Dialect
             $preparedValue = (string)$defaultValue;
         } else {
             $preparedValue = "'"
-                . addcslashes($defaultValue, "\'")
+                . $this->escapeStringLiteral((string) $defaultValue)
                 . "'";
         }
 
@@ -1393,9 +1269,7 @@ class Postgresql extends Dialect
     }
 
     /**
-     * @param array $definition
-     *
-     * @return string
+     * @phpstan-param array{options: db_table_options} $definition
      */
     protected function getTableOptions(array $definition): string
     {

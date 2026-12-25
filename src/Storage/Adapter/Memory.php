@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Storage\Adapter;
 
-use DateInterval;
 use Exception as BaseException;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Storage\SerializerFactory;
 
 use function array_key_exists;
@@ -24,8 +24,12 @@ use function is_int;
 /**
  * Memory adapter
  *
- * @property array $data
- * @property array $options
+ * @phpstan-import-type storage_adapter_options from StorageTypes
+ * @phpstan-import-type storage_keys from StorageTypes
+ * @phpstan-import-type storage_memory_data from StorageTypes
+ *
+ * @phpstan-property storage_memory_data $data
+ * @phpstan-property storage_adapter_options $options
  *
  * Capabilities:
  * - Scope: per-request, in-process; nothing is shared across requests or
@@ -37,7 +41,9 @@ use function is_int;
 class Memory extends AbstractAdapter
 {
     /**
-     * @var array
+     * @var array<string, mixed>
+     *
+     * @phpstan-var storage_memory_data
      */
     protected array $data = [];
 
@@ -45,16 +51,13 @@ class Memory extends AbstractAdapter
      * Maximum number of items retained in the in-memory store.
      * 0 (default) keeps the original unbounded behavior; a positive
      * value drops the oldest entry FIFO before a new key is stored.
-     *
-     * @var int
      */
     protected int $maxItems = 0;
 
     /**
      * Memory constructor.
      *
-     * @param SerializerFactory $factory
-     * @param array             $options
+     * @phpstan-param storage_adapter_options $options
      *
      * @throws BaseException
      */
@@ -80,9 +83,7 @@ class Memory extends AbstractAdapter
     /**
      * Stores data in the adapter
      *
-     * @param string $prefix
-     *
-     * @return array
+     * @phpstan-return storage_keys
      */
     public function getKeys(string $prefix = ''): array
     {
@@ -91,8 +92,6 @@ class Memory extends AbstractAdapter
 
     /**
      * Returns the configured store cap (0 = unlimited). See setMaxItems().
-     *
-     * @return int
      */
     public function getMaxItems(): int
     {
@@ -102,11 +101,6 @@ class Memory extends AbstractAdapter
     /**
      * Stores data in the adapter forever. The key needs to manually deleted
      * from the adapter.
-     *
-     * @param string $key
-     * @param mixed  $data
-     *
-     * @return bool
      */
     public function setForever(string $key, mixed $data): bool
     {
@@ -118,10 +112,6 @@ class Memory extends AbstractAdapter
      * 0 disables the cap (the default; preserves the original
      * unbounded behavior). When the cap is exceeded, the oldest
      * entry is evicted FIFO before a new key is stored.
-     *
-     * @param int $maxItems
-     *
-     * @return static
      */
     public function setMaxItems(int $maxItems): static
     {
@@ -132,11 +122,6 @@ class Memory extends AbstractAdapter
 
     /**
      * Decrements a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     protected function doDecrement(string $key, int $value = 1): false | int
     {
@@ -144,6 +129,7 @@ class Memory extends AbstractAdapter
         $result      = array_key_exists($prefixedKey, $this->data);
 
         if (true === $result) {
+            /** @var float|int|string $current */
             $current  = $this->data[$prefixedKey];
             $newValue = (int)$current - $value;
             $result   = $newValue;
@@ -156,10 +142,6 @@ class Memory extends AbstractAdapter
 
     /**
      * Deletes data from the adapter
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     protected function doDelete(string $key): bool
     {
@@ -171,11 +153,6 @@ class Memory extends AbstractAdapter
         return $exists;
     }
 
-    /**
-     * @param string $key
-     *
-     * @return mixed
-     */
     protected function doGetData(string $key): mixed
     {
         return $this->data[$this->getPrefixedKey($key)];
@@ -183,10 +160,6 @@ class Memory extends AbstractAdapter
 
     /**
      * Checks if an element exists in the cache
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     protected function doHas(string $key): bool
     {
@@ -197,11 +170,6 @@ class Memory extends AbstractAdapter
 
     /**
      * Increments a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     protected function doIncrement(string $key, int $value = 1): false | int
     {
@@ -209,6 +177,7 @@ class Memory extends AbstractAdapter
         $result      = array_key_exists($prefixedKey, $this->data);
 
         if ($result) {
+            /** @var float|int|string $current */
             $current  = $this->data[$prefixedKey];
             $newValue = (int)$current + $value;
             $result   = $newValue;
@@ -225,12 +194,6 @@ class Memory extends AbstractAdapter
      * is `0` or a negative number, a `delete()` will be issued, since this
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
-     *
-     * @param string                $key
-     * @param mixed                 $value
-     * @param DateInterval|int|null $ttl
-     *
-     * @return bool
      */
     protected function doSet(string $key, mixed $value, mixed $ttl = null): bool
     {
@@ -246,10 +209,7 @@ class Memory extends AbstractAdapter
             && !array_key_exists($prefixedKey, $this->data)
             && count($this->data) >= $this->maxItems
         ) {
-            $firstKey = array_key_first($this->data);
-            if (null !== $firstKey) {
-                unset($this->data[$firstKey]);
-            }
+            unset($this->data[array_key_first($this->data)]);
         }
 
         $this->data[$prefixedKey] = $content;

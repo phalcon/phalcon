@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -35,6 +35,7 @@ namespace Phalcon\Tests\Unit\Container;
 
 use Phalcon\Container\Container;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
+use Phalcon\Tests\Unit\Container\Fake\FakeServiceWithContainer;
 use Phalcon\Tests\Unit\Container\Fake\InjectionAwareComponent;
 use stdClass;
 
@@ -53,6 +54,7 @@ final class ContainerAutoInjectTest extends AbstractUnitTestCase
         $obj = $container->get('stdClass');
         $this->assertInstanceOf(stdClass::class, $obj);
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-04-19
@@ -68,5 +70,24 @@ final class ContainerAutoInjectTest extends AbstractUnitTestCase
 
         // Container must have injected itself - no Di involved
         $this->assertSame($container, $component->getDI());
+    }
+
+    /**
+     * A service whose constructor receives the container must resolve without
+     * calling the container's private resolve() from ServiceDefinition.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-07-23
+     */
+    public function testResolvesServiceThatReceivesTheContainer(): void
+    {
+        $container = new Container();
+        $container->set(FakeServiceWithContainer::class, FakeServiceWithContainer::class);
+
+        // Must not throw "Call to private method Phalcon\Container\Container::resolve()"
+        $service = $container->get(FakeServiceWithContainer::class);
+
+        $this->assertInstanceOf(FakeServiceWithContainer::class, $service);
+        $this->assertInstanceOf(Container::class, $service->container);
     }
 }

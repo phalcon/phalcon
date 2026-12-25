@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -46,6 +46,21 @@ final class AddComponentAccessTest extends AbstractUnitTestCase
 
         $acl = new Memory();
         $acl->addComponentAccess('Post', ['update']);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-25
+     */
+    public function testAclAdapterMemoryAddComponentAccessWithDelimiterThrowsException(): void
+    {
+        $acl = new Memory();
+        $acl->addComponent('Post', ['update']);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage("The access name cannot contain '!'");
+
+        $acl->addComponentAccess('Post', ['invoices!read']);
     }
 
     /**

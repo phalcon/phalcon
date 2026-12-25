@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,12 +17,10 @@ use DateTime;
 use DateTimeZone;
 use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
-use Phalcon\Di\Injectable;
+use Phalcon\Di\InjectionAwareInterface;
 use Phalcon\Events\EventsAwareInterface;
-use Phalcon\Events\Exception as EventsException;
 use Phalcon\Events\Traits\EventsAwareTrait;
-use Phalcon\Http\Message\Interfaces\ResponseStatusCodeInterface;
-use Phalcon\Http\Message\ResponseStatusCodeInterface as RootResponseStatusCodeInterface;
+use Phalcon\Http\Message\ResponseStatusCodeInterface;
 use Phalcon\Http\Response\CookiesInterface;
 use Phalcon\Http\Response\Exception;
 use Phalcon\Http\Response\Exceptions\NonStandardStatusCodeRequiresMessage;
@@ -35,8 +33,10 @@ use Phalcon\Mvc\Url\UrlInterface;
 use Phalcon\Mvc\ViewInterface;
 use Phalcon\Support\Helper\File\Basename;
 use Phalcon\Support\Helper\Json\Encode;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\InfoTrait;
 use Phalcon\Traits\Php\UrlTrait;
+use Stringable;
 
 use function addcslashes;
 use function array_keys;
@@ -46,7 +46,6 @@ use function mb_detect_order;
 use function preg_match;
 use function readfile;
 use function strlen;
-use function strtolower;
 use function substr;
 
 // @todo this will also be removed when traits are available
@@ -65,62 +64,39 @@ use function substr;
  * $response->send();
  *```
  */
-class Response extends Injectable implements
-    EventsAwareInterface,
-    ResponseInterface,
-    ResponseStatusCodeInterface,
-    RootResponseStatusCodeInterface
+class Response implements ResponseInterface, InjectionAwareInterface, EventsAwareInterface, ResponseStatusCodeInterface
 {
     use EventsAwareTrait;
     use InfoTrait;
     use StatusPhrasesTrait;
     use UrlTrait;
+    use WeakTypesTrait;
 
     private const DATETIME_FORMAT = 'D, d M Y H:i:s';
 
-    /**
-     * @var string|null
-     */
-    protected string | null $content = null;
+    protected DiInterface | null $container = null;
 
-    /**
-     * @var CookiesInterface|null
-     */
-    protected ?CookiesInterface $cookies = null;
+    protected string | null $content        = null;
 
-    /**
-     * @var Encode
-     */
+    protected ?CookiesInterface $cookies    = null;
+
     protected Encode $encode;
 
-    /**
-     * @var string|null
-     */
     protected string | null $file = null;
 
-    /**
-     * @var Headers
-     */
     protected Headers $headers;
 
-    /**
-     * @var bool
-     */
     protected bool $sent = false;
 
     /**
      * Constructor
      *
-     * @param string|null $content
-     * @param int|null    $code
-     * @param string|null $status
-     *
      * @throws Exception
      */
     public function __construct(
         string | null $content = null,
-        int | null $code = null,
-        string | null $status = null
+        mixed $code = null,
+        mixed $status = null
     ) {
         // A Phalcon\Http\Response\Headers bag is temporary used to manage
         // the headers before sent them to the client
@@ -131,29 +107,37 @@ class Response extends Injectable implements
             $this->setContent($content);
         }
 
+        /**
+         * As in cphalcon: the code is given to setStatusCode() in weak mode,
+         * and a status that is not null is cast to string
+         */
         if (null !== $code) {
-            $this->setStatusCode($code, $status);
+            /** @var scalar|Stringable|null $message */
+            $message = $status;
+
+            self::weakCallMethod(
+                $this,
+                'setStatusCode',
+                [$code, null === $message ? null : (string) $message]
+            );
         }
     }
 
     /**
      * Appends a string to the HTTP response body
-     *
-     * @param mixed $content
-     *
-     * @return ResponseInterface
      */
     public function appendContent(mixed $content): ResponseInterface
     {
-        $this->content = $this->getContent() . $content;
+        /** @var scalar|Stringable|null $appended */
+        $appended = $content;
+
+        $this->content = $this->getContent() . $appended;
 
         return $this;
     }
 
     /**
      * Gets the HTTP response body
-     *
-     * @return string
      */
     public function getContent(): string
     {
@@ -163,26 +147,24 @@ class Response extends Injectable implements
 
     /**
      * Returns cookies set by the user
-     *
-     * @return CookiesInterface
      */
     public function getCookies(): CookiesInterface
     {
-        return $this->cookies;
+        /** @var CookiesInterface $cookies */
+        $cookies = $this->cookies;
+
+        return $cookies;
     }
 
     /**
      * Returns the internal dependency injector
-     *
-     * @return DiInterface
-     * @throws UrlServiceUnavailable
      */
     public function getDI(): DiInterface
     {
-        /** @var DiInterface|null $container */
         $container = $this->container;
 
         if (null === $container) {
+            /** @var DiInterface|null $container */
             $container = Di::getDefault();
 
             if (null === $container) {
@@ -197,8 +179,6 @@ class Response extends Injectable implements
 
     /**
      * Returns headers set by the user
-     *
-     * @return HeadersInterface
      */
     public function getHeaders(): HeadersInterface
     {
@@ -211,8 +191,6 @@ class Response extends Injectable implements
      *```php
      * echo $response->getReasonPhrase();
      *```
-     *
-     * @return string|null
      */
     public function getReasonPhrase(): string | null
     {
@@ -227,8 +205,6 @@ class Response extends Injectable implements
      *```php
      * echo $response->getStatusCode();
      *```
-     *
-     * @return int|null
      */
     public function getStatusCode(): int | null
     {
@@ -243,10 +219,6 @@ class Response extends Injectable implements
      *```php
      * $response->hasHeader("Content-Type");
      *```
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasHeader(string $name): bool
     {
@@ -255,8 +227,6 @@ class Response extends Injectable implements
 
     /**
      * Check if the response is already sent
-     *
-     * @return bool
      */
     public function isSent(): bool
     {
@@ -281,16 +251,9 @@ class Response extends Injectable implements
      *     ]
      * );
      *```
-     *
-     * @param string|null $location
-     * @param bool        $externalRedirect
-     * @param int         $statusCode
-     *
-     * @return ResponseInterface
-     * @throws Exception
      */
     public function redirect(
-        string | null $location = null,
+        mixed $location = null,
         bool $externalRedirect = false,
         int $statusCode = 302
     ): ResponseInterface {
@@ -302,11 +265,18 @@ class Response extends Injectable implements
         if (true === $externalRedirect) {
             $header = $location;
         } else {
-            if (str_contains($location, '://')) {
-                $matched = preg_match("/^[^:\\/?#]++:/", $location);
-                if ($matched) {
-                    $header = $location;
-                }
+            /**
+             * A local redirect (externalRedirect = false) must not honor an
+             * absolute or protocol-relative target, otherwise a request-derived
+             * value such as "//evil.tld" or "http://evil.tld" becomes an open
+             * redirect (CWE-601). Drop such a target and route through the local
+             * url service instead.
+             */
+            if (
+                is_string($location) &&
+                preg_match("~^(?:[a-z][a-z0-9+.\\-]*:|//)~i", $location)
+            ) {
+                $location = '';
             }
         }
 
@@ -314,20 +284,12 @@ class Response extends Injectable implements
 
         if (empty($header)) {
             /** @var UrlInterface $url */
-            if ($container instanceof DiInterface) {
-                $url = $container->getShared('url');
-            } else {
-                $url = $container->get('url');
-            }
+            $url    = $container->getShared('url');
             $header = $url->get($location);
         }
 
         if (true === $container->has('view')) {
-            if ($container instanceof DiInterface) {
-                $view = $container->getShared('view');
-            } else {
-                $view = $container->get('view');
-            }
+            $view = $container->getShared('view');
 
             if ($view instanceof ViewInterface) {
                 $view->disable();
@@ -357,10 +319,6 @@ class Response extends Injectable implements
      *```php
      * $response->removeHeader("Expires");
      *```
-     *
-     * @param string $name
-     *
-     * @return ResponseInterface
      */
     public function removeHeader(string $name): ResponseInterface
     {
@@ -371,8 +329,6 @@ class Response extends Injectable implements
 
     /**
      * Resets all the established headers
-     *
-     * @return ResponseInterface
      */
     public function resetHeaders(): ResponseInterface
     {
@@ -383,10 +339,6 @@ class Response extends Injectable implements
 
     /**
      * Prints out HTTP response to the client
-     *
-     * @return ResponseInterface
-     * @throws EventsException
-     * @throws Exception
      */
     public function send(): ResponseInterface
     {
@@ -394,10 +346,10 @@ class Response extends Injectable implements
             throw new ResponseAlreadySent();
         }
 
-        $this
-            ->sendHeaders()
-            ->sendCookies()
-        ;
+        /** @var ResponseInterface $response */
+        $response = $this->sendHeaders();
+
+        $response->sendCookies();
 
         /**
          * Output the response body
@@ -417,8 +369,6 @@ class Response extends Injectable implements
 
     /**
      * Sends cookies to the client
-     *
-     * @return ResponseInterface
      */
     public function sendCookies(): ResponseInterface
     {
@@ -429,13 +379,16 @@ class Response extends Injectable implements
 
     /**
      * Sends headers to the client
-     *
-     * @return ResponseInterface|bool
-     * @throws EventsException
      */
-    public function sendHeaders(): ResponseInterface | bool
+    public function sendHeaders(): bool | ResponseInterface
     {
-        if (false === $this->fireManagerEvent('response:beforeSendHeaders')) {
+        /**
+         * Fire the events only when an events manager is set. With no events
+         * manager, fireManagerEvent() does nothing.
+         */
+        $eventsManager = $this->eventsManager;
+
+        if (null !== $eventsManager && false === $this->fireManagerEvent('response:beforeSendHeaders')) {
             return false;
         }
 
@@ -444,7 +397,7 @@ class Response extends Injectable implements
          */
         $result = $this->headers->send();
 
-        if (true === $result) {
+        if (true === $result && null !== $eventsManager) {
             $this->fireManagerEvent('response:afterSendHeaders');
         }
 
@@ -457,10 +410,6 @@ class Response extends Injectable implements
      *```php
      * $this->response->setCache(60);
      *```
-     *
-     * @param int $minutes
-     *
-     * @return ResponseInterface
      */
     public function setCache(int $minutes): ResponseInterface
     {
@@ -480,10 +429,6 @@ class Response extends Injectable implements
      *```php
      * $response->setContent("<h1>Hello!</h1>");
      *```
-     *
-     * @param string $content
-     *
-     * @return ResponseInterface
      */
     public function setContent(string $content): ResponseInterface
     {
@@ -498,10 +443,6 @@ class Response extends Injectable implements
      *```php
      * $response->setContentLength(2048);
      *```
-     *
-     * @param int $contentLength
-     *
-     * @return ResponseInterface
      */
     public function setContentLength(int $contentLength): ResponseInterface
     {
@@ -517,11 +458,6 @@ class Response extends Injectable implements
      * $response->setContentType("application/pdf");
      * $response->setContentType("text/plain", "UTF-8");
      *```
-     *
-     * @param string      $contentType
-     * @param string|null $charset
-     *
-     * @return ResponseInterface
      */
     public function setContentType(
         string $contentType,
@@ -538,16 +474,20 @@ class Response extends Injectable implements
 
     /**
      * Sets a cookies bag for the response externally
-     *
-     * @param CookiesInterface $cookies
-     *
-     * @return ResponseInterface
      */
     public function setCookies(CookiesInterface $cookies): ResponseInterface
     {
         $this->cookies = $cookies;
 
         return $this;
+    }
+
+    /**
+     * Sets the dependency injector
+     */
+    public function setDI(DiInterface $container): void
+    {
+        $this->container = $container;
     }
 
     /**
@@ -560,10 +500,6 @@ class Response extends Injectable implements
      *     )
      * );
      *```
-     *
-     * @param string $etag
-     *
-     * @return ResponseInterface
      */
     public function setEtag(string $etag): ResponseInterface
     {
@@ -580,10 +516,6 @@ class Response extends Injectable implements
      *     new DateTime()
      * );
      *```
-     *
-     * @param DateTime $datetime
-     *
-     * @return ResponseInterface
      */
     public function setExpires(DateTime $datetime): ResponseInterface
     {
@@ -611,7 +543,7 @@ class Response extends Injectable implements
      */
     public function setFileToSend(
         string $filePath,
-        string | null $attachmentName = null,
+        mixed $attachmentName = null,
         bool $attachment = true
     ): ResponseInterface {
         $basePathEncoding = 'ASCII';
@@ -624,6 +556,7 @@ class Response extends Injectable implements
         if (true === $attachment) {
             // mbstring is a non-default extension
             if ($this->phpFunctionExists('mb_detect_encoding')) {
+                /** @var string $basePathEncoding */
                 $basePathEncoding = mb_detect_encoding(
                     $basePath,
                     mb_detect_order(),
@@ -641,11 +574,13 @@ class Response extends Injectable implements
             // extended one to indicate charset
             if ('ASCII' !== $basePathEncoding) {
                 $basePath = $this->phpRawUrlEncode($basePath);
+                /** @var string $lowerEncoding */
+                $lowerEncoding = self::weakCallArray('strtolower', [$basePathEncoding]);
                 $this->setRawHeader(
                     'Content-Disposition: attachment; filename='
                     . $basePath
                     . "; filename*="
-                    . strtolower($basePathEncoding)
+                    . $lowerEncoding
                     . "''"
                     . $basePath
                 );
@@ -674,42 +609,36 @@ class Response extends Injectable implements
      *```php
      * $response->setHeader("Content-Type", "text/plain");
      *```
-     *
-     * @param string $name
-     * @param string $value
-     *
-     * @return ResponseInterface
      */
     public function setHeader(string $name, mixed $value): ResponseInterface
     {
-        $this->headers->set($name, (string) $value);
+        /** @var scalar|Stringable|null $headerValue */
+        $headerValue = $value;
+
+        $this->headers->set($name, (string) $headerValue);
 
         return $this;
     }
 
     /**
      * Sets a headers bag for the response externally
-     *
-     * @param HeadersInterface $headers
-     *
-     * @return ResponseInterface
      */
     public function setHeaders(HeadersInterface $headers): ResponseInterface
     {
-        $data = $headers->toArray();
+        /** @var Headers $bag */
+        $bag  = $headers;
+        $data = $bag->toArray();
 
         foreach ($data as $name => $value) {
-            $this->headers->set($name, $value);
+            self::weakCallMethod($this->headers, 'set', [$name, (string) $value]);
         }
 
         return $this;
     }
 
     /**
-     * Sets HTTP response body. The parameter is automatically converted to
-     * JSON
-     * and also sets default header: Content-Type: "application/json;
-     * charset=UTF-8"
+     * Sets HTTP response body. The parameter is automatically converted to JSON
+     * and also sets default header: Content-Type: "application/json; charset=UTF-8"
      *
      *```php
      * $response->setJsonContent(
@@ -718,21 +647,18 @@ class Response extends Injectable implements
      *     ]
      * );
      *```
-     *
-     * @param mixed $content
-     * @param int   $jsonOptions
-     * @param int   $depth
-     *
-     * @return ResponseInterface
      */
     public function setJsonContent(
         mixed $content,
         int $jsonOptions = 0,
         int $depth = 512
     ): ResponseInterface {
+        /** @var int<1, max> $jsonDepth */
+        $jsonDepth = $depth;
+
         $this
             ->setContentType('application/json')
-            ->setContent($this->encode->__invoke($content, $jsonOptions, $depth))
+            ->setContent($this->encode->__invoke($content, $jsonOptions, $jsonDepth))
         ;
 
         return $this;
@@ -746,10 +672,6 @@ class Response extends Injectable implements
      *     new DateTime()
      * );
      *```
-     *
-     * @param DateTime $datetime
-     *
-     * @return ResponseInterface
      */
     public function setLastModified(DateTime $datetime): ResponseInterface
     {
@@ -774,9 +696,6 @@ class Response extends Injectable implements
 
     /**
      * Sends a Not-Modified response
-     *
-     * @return ResponseInterface
-     * @throws Exception
      */
     public function setNotModified(): ResponseInterface
     {
@@ -805,12 +724,6 @@ class Response extends Injectable implements
      *```php
      * $response->setStatusCode(404, "Not Found");
      *```
-     *
-     * @param int         $code
-     * @param string|null $message
-     *
-     * @return ResponseInterface
-     * @throws Exception
      */
     public function setStatusCode(
         int $code,
@@ -824,7 +737,7 @@ class Response extends Injectable implements
          * Before that we would like to unset any existing HTTP/x.y headers
          */
         foreach ($currentHeadersRaw as $key) {
-            if (str_contains($key, 'HTTP/')) {
+            if (self::weakCallArray('str_contains', [$key, 'HTTP/'])) {
                 $this->headers->remove($key);
             }
         }

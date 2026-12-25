@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,6 +18,7 @@ use Phalcon\Cache\Cache;
 use Phalcon\Cache\Exception\InvalidArgumentException;
 use Phalcon\Storage\SerializerFactory;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
+use Phalcon\Tests\Support\Fake\FakeCache;
 
 use function uniqid;
 
@@ -35,8 +36,8 @@ final class SetMultipleTest extends AbstractUnitTestCase
 
         $adapter = new Cache($instance);
 
-        $key1 = uniqid();
-        $key2 = uniqid();
+        $key1   = uniqid();
+        $key2   = uniqid();
         $actual = $adapter->setMultiple(
             [
                 $key1 => 'test1',
@@ -90,17 +91,11 @@ final class SetMultipleTest extends AbstractUnitTestCase
         $factory    = new AdapterFactory($serializer);
         $instance   = $factory->newInstance('apcu');
 
-        $mock = $this
-            ->getMockBuilder(Cache::class)
-            ->setConstructorArgs([$instance])
-            ->onlyMethods(['set'])
-            ->getMock()
-        ;
-        $mock->method('set')->willReturn(false);
+        $adapter = new FakeCache($instance);
 
         $key1   = uniqid();
         $key2   = uniqid();
-        $actual = $mock->setMultiple(
+        $actual = $adapter->setMultiple(
             [
                 $key1 => 'test1',
                 $key2 => 'test2',
@@ -108,5 +103,21 @@ final class SetMultipleTest extends AbstractUnitTestCase
         );
 
         $this->assertFalse($actual);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/883
+     */
+    public function testCacheCacheSetMultipleIntKeys(): void
+    {
+        $factory = new AdapterFactory(new SerializerFactory());
+        $adapter = new Cache($factory->newInstance('memory'));
+
+        $this->assertTrue($adapter->setMultiple(['1' => 'one', '2' => 'two']));
+        $this->assertSame('one', $adapter->get('1'));
+        $this->assertSame('two', $adapter->get('2'));
     }
 }

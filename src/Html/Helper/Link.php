@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -17,30 +17,30 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper;
 
+use Phalcon\Contracts\Html\HtmlTypes;
+
 use function array_merge;
 
 /**
  * Creates <link> tags
+ *
+ * @phpstan-import-type html_attributes from HtmlTypes
  */
 class Link extends Style
 {
     /**
      * Add an element to the list
      *
-     * @param string $href
-     * @param array  $attributes
-     * @param int    $position
-     *
-     * @return static
+     * @phpstan-param html_attributes $attributes
      */
-    public function add(string $href, array $attributes = [], int $position = -1): static
+    public function add(string $url, array $attributes = [], int $position = -1): static
     {
         $this->pushOrPlace(
             [
                 'renderTag',
                 [
                     $this->getTag(),
-                    $this->getAttributes($href, $attributes),
+                    $this->getAttributes($url, $attributes),
                     '/',
                 ],
                 $this->indent(),
@@ -54,15 +54,14 @@ class Link extends Style
     /**
      * Returns the necessary attributes
      *
-     * @param string                $href
-     * @param array<string, string> $attributes
+     * @phpstan-param html_attributes $attributes
      *
-     * @return array<string, string>
+     * @phpstan-return html_attributes
      */
-    protected function getAttributes(string $href, array $attributes): array
+    protected function getAttributes(string $url, array $attributes): array
     {
         $required = [
-            'href' => $href,
+            'href' => $url,
         ];
 
         unset($attributes['href']);
@@ -70,9 +69,6 @@ class Link extends Style
         return array_merge($required, $attributes);
     }
 
-    /**
-     * @return string
-     */
     protected function getTag(): string
     {
         return 'link';

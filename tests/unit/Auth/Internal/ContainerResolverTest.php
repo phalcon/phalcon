@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -65,11 +65,56 @@ final class ContainerResolverTest extends AbstractUnitTestCase
         $this->assertInstanceOf(AuthGate::class, $instance);
     }
 
+    public function testResolveFreshBypassesSharedServiceOnDi(): void
+    {
+        $di = new Di();
+        $di->setShared(AuthGate::class, AuthGate::class);
+
+        $first  = ContainerResolver::resolveFresh($di, AuthGate::class);
+        $second = ContainerResolver::resolveFresh($di, AuthGate::class);
+
+        $this->assertInstanceOf(AuthGate::class, $first);
+        $this->assertNotSame($first, $second);
+        $this->assertNotSame($first, $di->getShared(AuthGate::class));
+    }
+
     public function testResolveFreshThrowsContainerExceptionForUnknownClassOnDi(): void
     {
         $this->expectException(ContainerException::class);
 
         ContainerResolver::resolveFresh(new Di(), 'NoSuch\\Class\\AtAll');
+    }
+
+    /**
+     * A non-shared service whose definition is a built object gives back the
+     * same object each time, thus it cannot be fresh.
+     *
+     * @issue  https://github.com/phalcon/cphalcon/issues/17806
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-26
+     */
+    public function testResolveFreshThrowsForInstanceDefinitionOnDi(): void
+    {
+        $di = new Di();
+        $di->set('gate', new AuthGate());
+
+        $this->expectException(ContainerException::class);
+        $this->expectExceptionMessage(
+            "Cannot resolve a fresh 'gate': it is registered in the Di as an instance"
+        );
+
+        ContainerResolver::resolveFresh($di, 'gate');
+    }
+
+    public function testResolveFreshThrowsForSharedInstanceDefinitionOnDi(): void
+    {
+        $di = new Di();
+        $di->setShared('gate', new AuthGate());
+
+        $this->expectException(ContainerException::class);
+        $this->expectExceptionMessage('registered in the Di as a shared instance');
+
+        ContainerResolver::resolveFresh($di, 'gate');
     }
 
     public function testResolveFreshYieldsFreshInstanceOnContainer(): void

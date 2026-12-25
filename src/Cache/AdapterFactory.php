@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Cache;
 
-use Exception as BaseException;
 use Phalcon\Cache\Adapter\AdapterInterface;
 use Phalcon\Cache\Adapter\Apcu;
 use Phalcon\Cache\Adapter\Libmemcached;
@@ -23,21 +22,20 @@ use Phalcon\Cache\Adapter\RedisCluster;
 use Phalcon\Cache\Adapter\Stream;
 use Phalcon\Cache\Adapter\Weak;
 use Phalcon\Cache\Exception\Exception;
+use Phalcon\Contracts\Storage\StorageTypes;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Storage\SerializerFactory;
-use Phalcon\Traits\Factory\FactoryTrait;
 
 /**
  * Factory to create Cache adapters
  *
+ * @phpstan-import-type storage_adapter_options from StorageTypes
  */
-class AdapterFactory
+class AdapterFactory extends AbstractFactory
 {
-    use FactoryTrait;
-
     /**
      * AdapterFactory constructor.
      *
-     * @param SerializerFactory     $serializerFactory
      * @param array<string, string> $services
      */
     public function __construct(
@@ -50,34 +48,34 @@ class AdapterFactory
     /**
      * Create a new instance of the adapter
      *
-     * @param string               $name
-     * @param array<string, mixed> $options = [
-     *                                      'servers' => [
-     *                                      [
-     *                                      'host'   => 'localhost',
-     *                                      'port'   => 11211,
-     *                                      'weight' => 1,
-     *                                      ]
-     *                                      ],
-     *                                      'host'              => '127.0.0.1',
-     *                                      'port'              => 6379,
-     *                                      'index'             => 0,
-     *                                      'persistent'        => false,
-     *                                      'auth'              => '',
-     *                                      'socket'            => '',
-     *                                      'defaultSerializer' => 'Php',
-     *                                      'lifetime'          => 3600,
-     *                                      'serializer'        => null,
-     *                                      'prefix'            => 'phalcon',
-     *                                      'storageDir'        => ''
-     *                                      ]
+     * @param array $options = [
+     *                       'servers' => [
+     *                       [
+     *                       'host'   => 'localhost',
+     *                       'port'   => 11211,
+     *                       'weight' => 1,
+     *                       ]
+     *                       ],
+     *                       'host'              => '127.0.0.1',
+     *                       'port'              => 6379,
+     *                       'index'             => 0,
+     *                       'persistent'        => false,
+     *                       'auth'              => '',
+     *                       'socket'            => '',
+     *                       'defaultSerializer' => 'Php',
+     *                       'lifetime'          => 3600,
+     *                       'serializer'        => null,
+     *                       'prefix'            => 'phalcon',
+     *                       'storageDir'        => ''
+     *                       ]
      *
-     * @return AdapterInterface
-     * @throws BaseException
+     * @phpstan-param storage_adapter_options $options
+     *
+     * @throws Exception
      */
     public function newInstance(string $name, array $options = []): AdapterInterface
     {
-        /** @var class-string $definition */
+        /** @var class-string<AdapterInterface> $definition */
         $definition = $this->getService($name);
 
         return new $definition(
@@ -87,7 +85,7 @@ class AdapterFactory
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -97,7 +95,7 @@ class AdapterFactory
     /**
      * Returns the available adapters
      *
-     * @return string[]
+     * @return array<string, string>
      */
     protected function getServices(): array
     {

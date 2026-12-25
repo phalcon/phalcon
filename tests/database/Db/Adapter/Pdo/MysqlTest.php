@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,7 +15,6 @@ namespace Phalcon\Tests\Database\Db\Adapter\Pdo;
 
 use PDOException;
 use Phalcon\Db\Adapter\Pdo\Mysql;
-use Phalcon\Talon\Talon;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -23,23 +22,19 @@ use PHPUnit\Framework\Attributes\Group;
 final class MysqlTest extends AbstractDatabaseTestCase
 {
     private const CHILD  = 'foreign_key_child';
+
     private const PARENT = 'foreign_key_parent';
 
-    /**
-     * @var Mysql|null
-     */
     private ?Mysql $connection = null;
 
     /**
      * Executed before each test
-     *
-     * @return void
      */
     public function setUp(): void
     {
         try {
             $this->connection = new Mysql(
-                Talon::settings()->getDatabaseOptions('mysql')
+                self::getDatabaseOptions()
             );
         } catch (PDOException $e) {
             $this->markTestSkipped(
@@ -108,13 +103,6 @@ final class MysqlTest extends AbstractDatabaseTestCase
         ];
     }
 
-    /**
-     * @param string $foreignKeyName
-     * @param string $onUpdate
-     * @param string $onDelete
-     *
-     * @return string
-     */
     private static function addForeignKeySql(
         string $foreignKeyName = '',
         string $onUpdate = '',
@@ -139,11 +127,6 @@ final class MysqlTest extends AbstractDatabaseTestCase
         return $sql;
     }
 
-    /**
-     * @param string $foreignKeyName
-     *
-     * @return string
-     */
     private static function getForeignKeySql(string $foreignKeyName): string
     {
         return "SELECT

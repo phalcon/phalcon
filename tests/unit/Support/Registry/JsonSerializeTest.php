@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,11 +23,11 @@ final class JsonSerializeTest extends AbstractRegistryTestCase
      */
     public function testSupportRegistryJsonSerialize(): void
     {
-        $data = $this->getData();
+        $data     = $this->getData();
         $registry = new Registry($data);
 
         $expected = $data;
-        $actual = $registry->jsonSerialize();
+        $actual   = $registry->jsonSerialize();
         $this->assertSame($expected, $actual);
     }
 }

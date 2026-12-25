@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -37,6 +37,23 @@ final class AfterFireTest extends AbstractUnitTestCase
         $expected = [['handled', 'test:event', $source, $data, true]];
         $this->assertSame($expected, $manager->afterCalls);
         $this->assertSame('handled', $result);
+    }
+
+    public function testAfterFireCalledOnEachFire(): void
+    {
+        $manager = new DeferredManager();
+
+        $manager->attach(
+            'test:event',
+            function () {
+                return 'handled';
+            }
+        );
+
+        $manager->fire('test:event', new stdClass());
+        $manager->fire('test:event', new stdClass());
+
+        $this->assertCount(2, $manager->afterCalls);
     }
 
     public function testAfterFireCanTransformResult(): void

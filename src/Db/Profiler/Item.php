@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,10 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Profiler;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Traits\ElapsedTimeTrait;
 
 /**
  * This class identifies each profile in a Phalcon\Db\Profiler
+ *
+ * @phpstan-import-type db_bind_params from DbTypes
+ * @phpstan-import-type db_bind_types from DbTypes
  */
 class Item
 {
@@ -24,63 +28,57 @@ class Item
 
     /**
      * Timestamp when the profile ended
-     *
-     * @var float
      */
-    protected float $finalTime;
+    protected float | null $finalTime = null;
 
     /**
      * Timestamp when the profile started
-     *
-     * @var float
      */
-    protected float $initialTime;
+    protected float | null $initialTime = null;
 
     /**
      * SQL bind types related to the profile
      *
-     * @var array
+     * @var db_bind_types
      */
     protected array $sqlBindTypes;
 
     /**
      * SQL statement related to the profile
-     *
-     * @var string
      */
     protected string $sqlStatement;
 
     /**
      * SQL variables related to the profile
      *
-     * @var array
+     * @var db_bind_params
      */
     protected array $sqlVariables;
 
     /**
      * Return the timestamp when the profile ended
-     *
-     * @return float
      */
     public function getFinalTime(): float
     {
+        // setFinalTime() sets the value. Before that, the return type gives a TypeError, as in cphalcon.
+        /** @var float */
         return $this->finalTime;
     }
 
     /**
      * Return the timestamp when the profile started
-     *
-     * @return float
      */
     public function getInitialTime(): float
     {
+        // setInitialTime() sets the value. Before that, the return type gives a TypeError, as in cphalcon.
+        /** @var float */
         return $this->initialTime;
     }
 
     /**
      * Return the SQL bind types related to the profile
      *
-     * @return array
+     * @phpstan-return db_bind_types
      */
     public function getSqlBindTypes(): array
     {
@@ -89,8 +87,6 @@ class Item
 
     /**
      * Return the SQL statement related to the profile
-     *
-     * @return string
      */
     public function getSqlStatement(): string
     {
@@ -100,7 +96,7 @@ class Item
     /**
      * Return the SQL variables related to the profile
      *
-     * @return array
+     * @phpstan-return db_bind_params
      */
     public function getSqlVariables(): array
     {
@@ -109,8 +105,6 @@ class Item
 
     /**
      * Returns the total time in nanoseconds spent by the profile
-     *
-     * @return float
      */
     public function getTotalElapsedNanoseconds(): float
     {
@@ -119,8 +113,6 @@ class Item
 
     /**
      * Return the timestamp when the profile ended
-     *
-     * @param float $finalTime
      *
      * @return $this
      */
@@ -134,8 +126,6 @@ class Item
     /**
      * Return the timestamp when the profile started
      *
-     * @param float $initialTime
-     *
      * @return $this
      */
     public function setInitialTime(float $initialTime): static
@@ -148,7 +138,7 @@ class Item
     /**
      * Return the SQL bind types related to the profile
      *
-     * @param array $sqlBindTypes
+     * @phpstan-param db_bind_types $sqlBindTypes
      *
      * @return $this
      */
@@ -162,8 +152,6 @@ class Item
     /**
      * Return the SQL statement related to the profile
      *
-     * @param string $sqlStatement
-     *
      * @return $this
      */
     public function setSqlStatement(string $sqlStatement): static
@@ -176,7 +164,7 @@ class Item
     /**
      * Return the SQL variables related to the profile
      *
-     * @param array $sqlVariables
+     * @phpstan-param db_bind_params $sqlVariables
      *
      * @return $this
      */

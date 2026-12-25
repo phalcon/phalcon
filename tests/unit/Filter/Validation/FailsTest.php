@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,11 +14,8 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Unit\Filter\Validation;
 
 use Phalcon\Filter\Validation;
-use Phalcon\Filter\Validation\Validator\Alpha;
 use Phalcon\Filter\Validation\Validator\Email;
-use Phalcon\Filter\Validation\Validator\PresenceOf;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
-use PHPUnit\Framework\Attributes\Test;
 
 final class FailsTest extends AbstractUnitTestCase
 {
@@ -36,6 +33,7 @@ final class FailsTest extends AbstractUnitTestCase
         $validation->validate(['email' => 'user@example.com']);
         $this->assertFalse($validation->fails());
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2025-08-02

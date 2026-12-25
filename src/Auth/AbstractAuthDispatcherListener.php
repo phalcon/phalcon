@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -18,7 +18,9 @@ namespace Phalcon\Auth;
 
 use Phalcon\Auth\Exceptions\AccessDenied;
 use Phalcon\Contracts\Auth\Access\Access;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\Manager;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Shared enforcement algorithm for the Cli, Mvc and Micro auth listeners.
@@ -31,10 +33,13 @@ use Phalcon\Contracts\Auth\Manager;
  * activated via Manager::access() persists across forwards and nested
  * dispatches in the same request until it is replaced.
  *
- * @phpstan-import-type AccessContext from Access
+ * @phpstan-import-type auth_access_context from AuthTypes
+ * @phpstan-import-type auth_forward_target from AuthTypes
  */
 abstract class AbstractAuthDispatcherListener
 {
+    use WeakTypesTrait;
+
     public function __construct(protected Manager $manager)
     {
     }
@@ -47,15 +52,15 @@ abstract class AbstractAuthDispatcherListener
      * The guard is fetched only when an access is active, so the no-op
      * path works without a default guard.
      *
-     * @phpstan-param AccessContext $context
-     * @phpstan-param (callable(array<string, mixed>): void)|null $forwardHandler
+     * @phpstan-param auth_access_context $context
+     * @phpstan-param (callable(auth_forward_target): void)|null $forwardHandler
      *
      * @throws Exception
      */
     protected function enforce(
         string $actionName,
         array $context = [],
-        ?callable $forwardHandler = null
+        mixed $forwardHandler = null
     ): bool {
         $access = $this->manager->getAccess();
         if ($access === null) {
@@ -69,7 +74,7 @@ abstract class AbstractAuthDispatcherListener
         if ($forwardHandler !== null) {
             $target = $access->redirectTo();
             if ($target !== null) {
-                $forwardHandler($target);
+                self::weakInvoke($forwardHandler, [$target]);
 
                 return false;
             }

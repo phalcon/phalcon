@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -43,5 +43,29 @@ final class GetParametersTest extends AbstractUnitTestCase
         $expected = ["param1", "param2"];
         $actual   = $router->getParams();
         $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * A subclass reads the parameters from the cphalcon property name.
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/833
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-18
+     */
+    public function testCliRouterGetParamsFromSubclassProperty(): void
+    {
+        $router = new class () extends Router {
+            /**
+             * @return array<array-key, mixed>
+             */
+            public function readParams(): array
+            {
+                return $this->params;
+            }
+        };
+
+        $router->handle("task action param1 param2");
+
+        $this->assertSame(["param1", "param2"], $router->readParams());
     }
 }

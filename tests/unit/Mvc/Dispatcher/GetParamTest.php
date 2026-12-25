@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -39,6 +39,7 @@ class GetParamTest extends BaseDispatcher
         // Non-empty filters + null container → throwDispatchException at L943
         $dispatcher->getParameter('key', 'string');
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2018-11-13

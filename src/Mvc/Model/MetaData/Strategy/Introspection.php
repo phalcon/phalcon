@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -48,6 +48,8 @@ class Introspection implements StrategyInterface
             $reversedColumnMap = [];
             $orderedColumnMap  = $userColumnMap;
 
+            // A column map pairs the column name with the attribute name.
+            /** @var array<string, string> $userColumnMap */
             foreach ($userColumnMap as $name => $userName) {
                 $reversedColumnMap[$userName] = $name;
             }
@@ -89,7 +91,7 @@ class Introspection implements StrategyInterface
          */
         $columns = $readConnection->describeColumns($table, $schema);
 
-        if (0 === count($columns)) {
+        if (empty($columns)) {
             $completeTable = $table;
             if (null !== $schema) {
                 $completeTable = $schema . "'.'" . $table;

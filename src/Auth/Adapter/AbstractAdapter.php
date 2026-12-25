@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -18,11 +18,12 @@ namespace Phalcon\Auth\Adapter;
 
 use Phalcon\Contracts\Auth\Adapter\Adapter;
 use Phalcon\Contracts\Auth\Adapter\AdapterConfig;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Encryption\Security\Security;
 
 /**
- * @phpstan-import-type AuthCredentials from Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
  *
  * @template TConfig of AdapterConfig
  */
@@ -57,7 +58,7 @@ abstract class AbstractAdapter implements Adapter
     /**
      * Returns the model class name, if configured.
      */
-    public function getModel(): ?string
+    public function getModel(): string | null
     {
         return $this->config->getModel();
     }
@@ -67,7 +68,7 @@ abstract class AbstractAdapter implements Adapter
      * Concrete adapters share this implementation; if your data source needs
      * a different verification strategy, override it.
      *
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      */
     public function validateCredentials(AuthUser $user, array $credentials): bool
     {

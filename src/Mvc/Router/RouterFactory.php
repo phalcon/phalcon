@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,7 +15,11 @@ namespace Phalcon\Mvc\Router;
 
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Mvc\Router;
+use Phalcon\Mvc\Router\Exceptions\InvalidRouterFactoryConfig;
 use Phalcon\Mvc\RouterInterface;
+
+use function is_array;
+use function is_object;
 
 /**
  * Phalcon\Mvc\Router\RouterFactory
@@ -43,13 +47,22 @@ class RouterFactory
      *
      * @param array|ConfigInterface $config
      *
-     * @return RouterInterface
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed>|ConfigInterface $config
      */
-    public function load(array | ConfigInterface $config): RouterInterface
+    public function load(mixed $config): RouterInterface
     {
-        if ($config instanceof ConfigInterface) {
+        if (is_object($config)) {
+            if (!($config instanceof ConfigInterface)) {
+                throw new InvalidRouterFactoryConfig();
+            }
+
             $config = $config->toArray();
+        }
+
+        if (!is_array($config)) {
+            throw new InvalidRouterFactoryConfig();
         }
 
         $defaultRoutes = true;
@@ -65,10 +78,6 @@ class RouterFactory
 
     /**
      * Returns a bare Router instance.
-     *
-     * @param bool $defaultRoutes
-     *
-     * @return RouterInterface
      */
     public function newInstance(bool $defaultRoutes = true): RouterInterface
     {

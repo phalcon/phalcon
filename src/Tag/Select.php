@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,11 +15,14 @@ namespace Phalcon\Tag;
 
 use Closure;
 use Phalcon\Mvc\Model\ResultsetInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Tag as BaseTag;
+use Stringable;
 
+use function array_key_exists;
 use function is_array;
 use function is_object;
-use function is_string;
+use function is_scalar;
 use function method_exists;
 use function str_contains;
 
@@ -28,45 +31,50 @@ use function str_contains;
  *
  * Generates a SELECT HTML tag using a static array of values or a
  * Phalcon\Mvc\Model resultset
+ *
+ * @phpstan-import-type tag_parameters from BaseTag
+ * @phpstan-import-type tag_select_data from BaseTag
  */
 abstract class Select
 {
+    use WeakTypesTrait;
+
     protected const OPTION_CLOSE = '</option>';
+
     protected const SELECT_CLOSE = '</select>';
 
     /**
      * Generates a SELECT tag
      *
-     * @param array<string, mixed>|string $parameters = [
-     *                                                'id'         => '',
-     *                                                'name'       => '',
-     *                                                'value'      => '',
-     *                                                'useEmpty'   => false,
-     *                                                'emptyValue' => '',
-     *                                                'emptyText'  => '',
-     *                                                ]
-     * @param mixed|null                  $data
+     * @phpstan-param tag_parameters|string $parameters
      *
-     * @return string
+     * @param array|string $parameters = [
+     *                                 'id' => '',
+     *                                 'name' => '',
+     *                                 'value' => '',
+     *                                 'useEmpty' => false,
+     *                                 'emptyValue' => '',
+     *                                 'emptyText' => '',
+     *                                 ]
+     *
      * @throws Exception
      */
     public static function selectField(
-        array | string $parameters,
+        mixed $parameters,
         mixed $data = null
     ): string {
         $emptyText  = '';
         $emptyValue = '';
         $params     = $parameters;
-        if (is_string($params)) {
+        if (!is_array($params)) {
             $params = [$parameters, $data];
         }
 
-        $id = null;
-        if (isset($params[0])) {
-            $id = $params[0];
-        } else {
-            $params[0] = $params["id"];
+        if (!isset($params[0])) {
+            $params[0] = $params["id"] ?? "";
         }
+
+        $id = self::toStringValue($params[0]);
 
         /**
          * Automatically assign the id if the name is not an array
@@ -89,15 +97,21 @@ abstract class Select
             unset($params["value"]);
         }
 
-        $useEmpty = $params["useEmpty"] ?? false;
-        if (isset($params["useEmpty"])) {
-            $emptyValue = $params["emptyValue"] ?? "";
-            if (isset($params["emptyValue"])) {
+        /**
+         * A key with a null value is a value, as with Zephir `fetch`
+         */
+        $useEmpty = false;
+        if (array_key_exists("useEmpty", $params)) {
+            $useEmpty   = $params["useEmpty"];
+            $emptyValue = "";
+            if (array_key_exists("emptyValue", $params)) {
+                $emptyValue = $params["emptyValue"];
                 unset($params["emptyValue"]);
             }
 
-            $emptyText = $params["emptyText"] ?? "Choose...";
-            if (true === $params["emptyText"]) {
+            $emptyText = "Choose...";
+            if (array_key_exists("emptyText", $params)) {
+                $emptyText = $params["emptyText"];
                 unset($params["emptyText"]);
             }
 
@@ -108,14 +122,14 @@ abstract class Select
 
         if (is_object($options)) {
             /**
-             * The options parameter is a resultset
+             * The options is a resultset
              */
             $using = $params["using"] ?? null;
             if (null === $using) {
                 throw new Exception("The 'using' parameter is required");
             }
 
-            if (!is_array($using) && is_string($using)) {
+            if (!is_array($using) && !is_object($using)) {
                 throw new Exception(
                     "The 'using' parameter should be an array"
                 );
@@ -128,16 +142,21 @@ abstract class Select
 
         if ($useEmpty) {
             /**
-             * Create an empty value
+             * Create an empty value. Escape it the same way as the real
+             * options so a crafted emptyValue/emptyText cannot inject markup.
              */
-            $code .= self::echoOption($emptyValue)
-                . $emptyText
+            $escaper = BaseTag::getEscaperService();
+            $code .= self::echoOption($escaper->attributes(self::toStringValue($emptyValue)))
+                . $escaper->html(self::toStringValue($emptyText))
                 . self::OPTION_CLOSE . PHP_EOL;
         }
 
         if (is_object($options)) {
             /**
              * Create the SELECT's option from a resultset
+             * An object here is a resultset, as in cphalcon.
+             *
+             * @var ResultsetInterface $options
              */
             $code .= self::optionsFromResultset(
                 $options,
@@ -171,14 +190,23 @@ abstract class Select
     }
 
     /**
+     * Reduces an arbitrary option value to the string the markup needs.
+     * Option data is user supplied, so anything that cannot be expressed as
+     * a string reads back as an empty string rather than aborting the tag.
+     */
+    protected static function toStringValue(mixed $value): string
+    {
+        if (is_scalar($value) || $value instanceof Stringable) {
+            return (string) $value;
+        }
+
+        return "";
+    }
+
+    /**
      * Generate the OPTION tags based on an array
      *
-     * @param array  $data
-     * @param mixed  $value
-     * @param string $closeOption
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param tag_select_data $data
      */
     private static function optionsFromArray(
         array $data,
@@ -189,7 +217,7 @@ abstract class Select
         $escaper = BaseTag::getEscaperService();
 
         foreach ($data as $optionValue => $optionText) {
-            $escaped = $escaper->escapeHtmlAttr((string)$optionValue);
+            $escaped = $escaper->attributes((string)$optionValue);
 
             if (is_array($optionText)) {
                 $code .= "\t<optgroup label=\""
@@ -200,7 +228,7 @@ abstract class Select
                 continue;
             }
 
-            $escapedText = $escaper->html($optionText);
+            $escapedText = $escaper->html(self::toStringValue($optionText));
 
             if (is_array($value)) {
                 if (true === in_array($optionValue, $value)) {
@@ -212,7 +240,7 @@ abstract class Select
                 }
             } else {
                 $strOptionValue = (string)$optionValue;
-                $strValue       = (string)$value;
+                $strValue       = self::toStringValue($value);
 
                 if ($strOptionValue === $strValue) {
                     $code .= self::echoOption($escaped, true)
@@ -230,13 +258,9 @@ abstract class Select
     /**
      * Generate the OPTION tags based on a resultset
      *
-     * @param ResultsetInterface $resultset
-     * @param mixed              $using
-     * @param mixed              $value
-     * @param string             $closeOption
-     *
-     * @return string
-     * @throws Exception
+     * ResultsetInterface does not extend Traversable, but every resultset
+     * this is handed is iterable - the concrete Resultset implements
+     * Iterator. The local annotation below states what the contract omits.
      */
     private static function optionsFromResultset(
         ResultsetInterface $resultset,
@@ -254,20 +278,24 @@ abstract class Select
                 throw new Exception("Parameter 'using' requires two values");
             }
 
-            $usingZero = $using[0];
-            $usingOne  = $using[1];
+            $usingZero = self::toStringValue($using[0]);
+            $usingOne  = self::toStringValue($using[1]);
         }
 
         $escaper = BaseTag::getEscaperService();
-        foreach ($resultset as $option) {
+
+        /** @var iterable<array-key, mixed>&ResultsetInterface $rows */
+        $rows = $resultset;
+
+        foreach ($rows as $option) {
             if (is_array($using)) {
                 if (is_object($option)) {
                     if (true === method_exists($option, "readAttribute")) {
                         $optionValue = $option->readAttribute($usingZero);
                         $optionText  = $option->readAttribute($usingOne);
                     } else {
-                        $optionValue = $option->usingZero;
-                        $optionText  = $option->usingOne;
+                        $optionValue = $option->{$usingZero};
+                        $optionText  = $option->{$usingOne};
                     }
                 } else {
                     if (!is_array($option)) {
@@ -280,8 +308,8 @@ abstract class Select
                     $optionText  = $option[$usingOne];
                 }
 
-                $optionValue = $escaper->attributes($optionValue);
-                $optionText  = $escaper->html($optionText);
+                $optionValue = $escaper->attributes(self::toStringValue($optionValue));
+                $optionText  = $escaper->html(self::toStringValue($optionText));
 
                 /**
                  * If the value is equal to the option's value we mark it as
@@ -299,7 +327,7 @@ abstract class Select
                     }
                 } else {
                     $strOptionValue = $optionValue;
-                    $strValue       = (string)$value;
+                    $strValue       = self::toStringValue($value);
 
                     if ($strOptionValue === $strValue) {
                         $code .= self::echoOption($strOptionValue, true)
@@ -312,10 +340,11 @@ abstract class Select
                 }
             } else {
                 /**
-                 * Render through the developer-supplied closure.
-                 * Restricting this to Closure (rather than any object)
-                 * keeps the invoked callable out of reach of
-                 * user-controlled data: #17210
+                 * Render through the developer-supplied closure. Restricting
+                 * this to Closure (rather than any object) keeps the invoked
+                 * callable out of reach of user-controlled data: a closure is
+                 * defined in application code and can never be a name built
+                 * from request input.
                  */
                 if ($using instanceof Closure) {
                     if (null === $params) {
@@ -323,7 +352,8 @@ abstract class Select
                     }
 
                     $params[0] = $option;
-                    $code      .= call_user_func_array($using, $params);
+                    $executed  = self::weakCallArray($using, $params);
+                    $code      .= self::toStringValue($executed);
                 }
             }
         }

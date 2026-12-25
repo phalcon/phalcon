@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -67,7 +67,7 @@ class FakeAuthUserNoRemember implements AuthUser
     /**
      * @param array{conditions?: string, bind?: array<string, mixed>}|string $parameters
      */
-    public static function findFirst(array | string $parameters = []): static | false
+    public static function findFirst(array | string $parameters = []): false | static
     {
         if (is_string($parameters)) {
             return false;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,44 +13,32 @@ declare(strict_types=1);
 
 namespace Phalcon\Config;
 
+use Phalcon\Contracts\Config\ConfigTypes;
 use Phalcon\Support\Collection\CollectionInterface;
 
 /**
  * Phalcon\Config\ConfigInterface
  *
- * Interface for Phalcon\Config class
+ * Interface for Phalcon\Config\Config class
+ *
+ * @extends CollectionInterface<mixed>
+ *
+ * @phpstan-import-type config_data from ConfigTypes
  */
 interface ConfigInterface extends CollectionInterface
 {
-    /**
-     * @return string
-     */
     public function getPathDelimiter(): string;
 
     /**
-     * @param array|ConfigInterface $toMerge
-     *
-     * @return ConfigInterface
+     * @phpstan-param config_data|ConfigInterface $toMerge
      */
-    public function merge(array | ConfigInterface $toMerge): ConfigInterface;
+    public function merge(mixed $toMerge): ConfigInterface;
 
-    /**
-     * @param string      $path
-     * @param mixed|null  $defaultValue
-     * @param string|null $delimiter
-     *
-     * @return mixed
-     */
     public function path(
         string $path,
         mixed $defaultValue = null,
         string | null $delimiter = null
-    );
+    ): mixed;
 
-    /**
-     * @param string|null $delimiter
-     *
-     * @return ConfigInterface
-     */
     public function setPathDelimiter(string | null $delimiter = null): ConfigInterface;
 }

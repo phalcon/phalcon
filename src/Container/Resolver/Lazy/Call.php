@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,8 +33,15 @@ declare(strict_types=1);
 
 namespace Phalcon\Container\Resolver\Lazy;
 
+use Phalcon\Support\Traits\WeakTypesTrait;
+
 class Call extends Lazy
 {
+    use WeakTypesTrait;
+
+    /**
+     * @param callable $callableObject
+     */
     public function __construct(
         protected mixed $callableObject
     ) {
@@ -42,13 +49,9 @@ class Call extends Lazy
 
     /**
      * Resolve the callable
-     *
-     * @param object $ioc
-     *
-     * @return mixed
      */
     public function resolve(object $ioc): mixed
     {
-        return ($this->callableObject)($ioc);
+        return self::weakInvoke($this->callableObject, [$ioc]);
     }
 }

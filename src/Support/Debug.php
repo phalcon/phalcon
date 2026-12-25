@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,94 +14,68 @@ declare(strict_types=1);
 namespace Phalcon\Support;
 
 use Phalcon\Contracts\Support\Debug\Renderer;
+use Phalcon\Contracts\Support\SupportTypes;
 use Phalcon\Support\Debug\Exceptions\RequestHalted;
 use Phalcon\Support\Debug\Exceptions\RuntimeWarning;
 use Phalcon\Support\Debug\Renderer\HtmlRenderer;
 use Phalcon\Support\Debug\ReportBuilder;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
 use ReflectionException;
 use Throwable;
 
-use function mb_strtolower;
+use const DEBUG_BACKTRACE_IGNORE_ARGS;
 
 /**
  * Listens for uncaught exceptions and renders them. Acts as a thin coordinator
  * delegating data collection to ReportBuilder and presentation to a Renderer.
  *
- * @property array         $blacklist
- * @property array         $data
- * @property bool          $hideDocumentRoot
- * @property bool          $isActive
- * @property Renderer      $renderer
- * @property ReportBuilder $reportBuilder
- * @property bool          $showBackTrace
- * @property bool          $showFileFragment
- * @property bool          $showFiles
- * @property string        $uri
+ * @phpstan-import-type support_debug_blacklist from SupportTypes
+ * @phpstan-import-type support_debug_blacklist_input from SupportTypes
+ * @phpstan-import-type support_debug_variables from SupportTypes
  */
 class Debug
 {
     use GetTrait;
+    use WeakTypesTrait;
+
+    protected static bool $isActive = false;
 
     /**
-     * @var bool
-     */
-    protected static bool $isActive = false;
-    /**
-     * @var array
+     * @phpstan-var support_debug_blacklist
      */
     protected array $blacklist = ["request" => [], "server" => []];
 
     /**
-     * @var array
+     * @phpstan-var support_debug_variables
      */
-    protected array $data = [];
+    protected array $data            = [];
 
-    /**
-     * @var bool
-     */
     protected bool $hideDocumentRoot = false;
 
-    /**
-     * @var Renderer
-     */
+    protected int $outputLevel       = 0;
+
     protected Renderer $renderer;
 
-    /**
-     * @var ReportBuilder
-     */
     protected ReportBuilder $reportBuilder;
 
-    /**
-     * @var bool
-     */
-    protected bool $showBackTrace = true;
+    protected bool $showBackTrace    = true;
 
-    /**
-     * @var bool
-     */
     protected bool $showFileFragment = false;
 
-    /**
-     * @var bool
-     */
-    protected bool $showFiles = true;
+    protected bool $showFiles        = true;
 
-    /**
-     * @var string
-     */
-    protected string $uri = "https://assets.phalcon.io/debug/6.0.x/";
+    protected string $uri            = "https://assets.phalcon.io/debug/6.0.x/";
 
     public function __construct()
     {
+        $this->outputLevel   = ob_get_level();
         $this->renderer      = new HtmlRenderer();
         $this->reportBuilder = new ReportBuilder();
     }
 
     /**
-     * Clears are variables added previously
-     *
-     * @return $this
+     * Clears the variables added previously
      */
     public function clearVars(): static
     {
@@ -112,16 +86,12 @@ class Debug
 
     /**
      * Adds a variable to the debug output
-     *
-     * @param mixed $variable
-     *
-     * @return $this
      */
     public function debugVar(mixed $variable): static
     {
         $this->data[] = [
             $variable,
-            debug_backtrace(),
+            debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS),
             time(),
         ];
 
@@ -130,8 +100,6 @@ class Debug
 
     /**
      * Returns the CSS sources
-     *
-     * @return string
      */
     public function getCssSources(): string
     {
@@ -140,8 +108,6 @@ class Debug
 
     /**
      * Returns the JavaScript sources
-     *
-     * @return string
      */
     public function getJsSources(): string
     {
@@ -150,8 +116,6 @@ class Debug
 
     /**
      * Returns the renderer used to produce the output
-     *
-     * @return Renderer
      */
     public function getRenderer(): Renderer
     {
@@ -160,8 +124,6 @@ class Debug
 
     /**
      * Generates a link to the current version documentation
-     *
-     * @return string
      */
     public function getVersion(): string
     {
@@ -180,11 +142,6 @@ class Debug
 
     /**
      * Listen for uncaught exceptions and non silent notices or warnings
-     *
-     * @param bool $exceptions
-     * @param bool $lowSeverity
-     *
-     * @return Debug
      */
     public function listen(
         bool $exceptions = true,
@@ -203,25 +160,40 @@ class Debug
 
     /**
      * Listen for uncaught exceptions
-     *
-     * @return Debug
      */
     public function listenExceptions(): static
     {
-        set_exception_handler([$this, 'onUncaughtException']);
+        /**
+         * PHP ignores whatever the handler returns, so the `bool` this one
+         * gives back is compatible with the `void` the signature asks for.
+         *
+         * @var callable(Throwable): void $exceptionHandler
+         */
+        $exceptionHandler = [$this, 'onUncaughtException'];
+
+        set_exception_handler($exceptionHandler);
 
         return $this;
     }
 
     /**
      * Listen for non silent notices or warnings
-     *
-     * @return Debug
      */
     public function listenLowSeverity(): static
     {
-        set_error_handler([$this, 'onUncaughtLowSeverity']);
-        set_exception_handler([$this, 'onUncaughtException']);
+        /**
+         * Returning nothing tells PHP to fall through to the standard error
+         * handler, which is exactly what this one does when the severity is
+         * masked out.
+         *
+         * @var callable(int, string, string, int): bool $errorHandler
+         */
+        $errorHandler = [$this, 'onUncaughtLowSeverity'];
+        /** @var callable(Throwable): void $exceptionHandler */
+        $exceptionHandler = [$this, 'onUncaughtException'];
+
+        set_error_handler($errorHandler);
+        set_exception_handler($exceptionHandler);
 
         return $this;
     }
@@ -229,20 +201,18 @@ class Debug
     /**
      * Handles uncaught exceptions
      *
-     * @param Throwable $exception
-     *
-     * @return bool
      * @throws ReflectionException
      */
     public function onUncaughtException(Throwable $exception): bool
     {
-        $obLevel = ob_get_level();
-
         /**
-         * Cancel the output buffer if active
+         * Discard the output buffers that started after this object was
+         * created. Stop if a buffer cannot be discarded.
          */
-        if ($obLevel > 0) {
-            ob_end_clean();
+        $discarded = true;
+
+        while ($discarded && ob_get_level() > $this->outputLevel) {
+            $discarded = ob_end_clean();
         }
 
         /**
@@ -257,7 +227,16 @@ class Debug
             /**
              * Print the HTML, @TODO, add an option to store the HTML
              */
-            echo $this->renderHtml($exception);
+            try {
+                echo $this->renderHtml($exception);
+            } catch (Throwable $ex) {
+                /**
+                 * Unlock the exception renderer if the render fails
+                 */
+                self::$isActive = false;
+
+                throw $ex;
+            }
 
             /**
              * Unlock the exception renderer
@@ -267,18 +246,17 @@ class Debug
             return true;
         }
 
-        echo $exception->getMessage();
+        echo htmlspecialchars(
+            $exception->getMessage(),
+            ENT_QUOTES | ENT_SUBSTITUTE,
+            'UTF-8'
+        );
 
         return false;
     }
 
     /**
      * Throws an exception when a notice or warning is raised
-     *
-     * @param int    $severity
-     * @param string $message
-     * @param string $file
-     * @param int    $line
      *
      * @throws RuntimeWarning
      */
@@ -296,9 +274,6 @@ class Debug
     /**
      * Render exception to html format.
      *
-     * @param Throwable $exception
-     *
-     * @return string
      * @throws ReflectionException
      */
     public function renderHtml(Throwable $exception): string
@@ -317,28 +292,34 @@ class Debug
     }
 
     /**
-     * Sets if files the exception's backtrace must be showed
+     * Sets the keys to remove from the request and the server data. The
+     * array has a request and a server list of keys. A key matches at every
+     * depth.
      *
-     * @param array $blacklist
-     *
-     * @return $this
+     * @phpstan-param support_debug_blacklist_input $blacklist
      */
     public function setBlacklist(array $blacklist): static
     {
+        /** @var array<array-key, string> $area */
         $area     = $this->getArrVal($blacklist, 'request', []);
         $subArray = [];
         $result   = [];
 
         foreach ($area as $value) {
-            $subArray[mb_strtolower($value)] = 1;
+            /** @var string $lower */
+            $lower            = self::weakCallArray('mb_strtolower', [$value]);
+            $subArray[$lower] = 1;
         }
 
         $result['request'] = $subArray;
+        /** @var array<array-key, string> $area */
         $area              = $this->getArrVal($blacklist, 'server', []);
         $subArray          = [];
 
         foreach ($area as $value) {
-            $subArray[mb_strtolower($value)] = 1;
+            /** @var string $lower */
+            $lower            = self::weakCallArray('mb_strtolower', [$value]);
+            $subArray[$lower] = 1;
         }
 
         $result['server'] = $subArray;
@@ -349,10 +330,6 @@ class Debug
 
     /**
      * Sets the renderer used to produce the output
-     *
-     * @param Renderer $renderer
-     *
-     * @return $this
      */
     public function setRenderer(Renderer $renderer): static
     {
@@ -363,10 +340,6 @@ class Debug
 
     /**
      * Sets if files the exception's backtrace must be showed
-     *
-     * @param bool $showBackTrace
-     *
-     * @return $this
      */
     public function setShowBackTrace(bool $showBackTrace): static
     {
@@ -378,10 +351,6 @@ class Debug
     /**
      * Sets if files must be completely opened and showed in the output
      * or just the fragment related to the exception
-     *
-     * @param bool $showFileFragment
-     *
-     * @return Debug
      */
     public function setShowFileFragment(bool $showFileFragment): static
     {
@@ -392,10 +361,6 @@ class Debug
 
     /**
      * Set if files part of the backtrace must be shown in the output
-     *
-     * @param bool $showFiles
-     *
-     * @return Debug
      */
     public function setShowFiles(bool $showFiles): static
     {
@@ -406,10 +371,6 @@ class Debug
 
     /**
      * Change the base URI for static resources
-     *
-     * @param string $uri
-     *
-     * @return $this
      */
     public function setUri(string $uri): static
     {

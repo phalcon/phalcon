@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,13 +33,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Container\Provider;
 
-use Phalcon\Annotations\Adapter\Memory as AnnotationsMemory;
-use Phalcon\Annotations\Annotations;
-use Phalcon\Assets\Manager as AssetsManager;
 use Phalcon\Container\Container;
 use Phalcon\Container\ContainerFactory;
 use Phalcon\Container\Provider\Web;
-use Phalcon\Db\Event\Factory as DbEventFactory;
 use Phalcon\Encryption\Crypt;
 use Phalcon\Encryption\Crypt\CryptInterface;
 use Phalcon\Encryption\Security;
@@ -64,7 +60,6 @@ use Phalcon\Mvc\Model\Manager as ModelsManager;
 use Phalcon\Mvc\Model\ManagerInterface as ModelsManagerInterface;
 use Phalcon\Mvc\Model\MetaData\Memory as MetadataMemory;
 use Phalcon\Mvc\Model\MetaDataInterface;
-use Phalcon\Mvc\Model\Transaction\Manager as TransactionManager;
 use Phalcon\Mvc\Model\Transaction\ManagerInterface as TransactionManagerInterface;
 use Phalcon\Mvc\Router;
 use Phalcon\Mvc\RouterInterface;
@@ -106,9 +101,9 @@ final class WebTest extends AbstractUnitTestCase
     public function testContainerProviderWebAllServiceNamesResolvable(): void
     {
         $names = [
-            'annotations', 'annotationsMemory', 'assets', 'cookies', 'crypt',
+            'annotationsMemory', 'assets', 'cookies', 'crypt',
             'dispatcher', 'escaper', 'eventsManager', 'filter', 'flash',
-            'flashSession', 'helper', 'modelsEventFactory', 'modelsManager',
+            'flashSession', 'helper', 'modelsManager',
             'modelsMetadata', 'request', 'response', 'router', 'security',
             'settings', 'storageSerializer', 'tag', 'transactionManager', 'url',
         ];
@@ -250,15 +245,6 @@ final class WebTest extends AbstractUnitTestCase
     public function testContainerProviderWebResolvesHelper(): void
     {
         $this->assertInstanceOf(HelperFactory::class, $this->container->get('helper'));
-    }
-
-    /**
-     * @author Phalcon Team <team@phalcon.io>
-     * @since  2026-04-18
-     */
-    public function testContainerProviderWebResolvesModelsEventFactory(): void
-    {
-        $this->assertInstanceOf(DbEventFactory::class, $this->container->get('modelsEventFactory'));
     }
 
     /**

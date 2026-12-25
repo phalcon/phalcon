@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -35,7 +35,7 @@ abstract class AbstractCollectionTestCase extends AbstractUnitTestCase
      */
     public static function getExamples(): array
     {
-        $sample = new stdClass();
+        $sample      = new stdClass();
         $sample->one = 'two';
 
         return [
@@ -188,9 +188,6 @@ abstract class AbstractCollectionTestCase extends AbstractUnitTestCase
         ];
     }
 
-    /**
-     * @return array
-     */
     protected function getDataKeys(): array
     {
         return array_keys($this->getData());
@@ -208,9 +205,6 @@ abstract class AbstractCollectionTestCase extends AbstractUnitTestCase
         ];
     }
 
-    /**
-     * @return array
-     */
     protected function getDataValues(): array
     {
         return array_values($this->getData());

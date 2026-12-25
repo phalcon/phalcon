@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -26,17 +26,11 @@ interface AttributesInterface
 {
     /**
      * Get Attributes
-     *
-     * @return Attributes
      */
     public function getAttributes(): Attributes;
 
     /**
      * Set Attributes
-     *
-     * @param Attributes $attributes
-     *
-     * @return AttributesInterface
      */
     public function setAttributes(Attributes $attributes): AttributesInterface;
 }

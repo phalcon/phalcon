@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,12 +13,13 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Router;
 
-use Phalcon\Annotations\Adapter\Memory;
-use Phalcon\Annotations\Parser\Annotation;
-use Phalcon\Annotations\Parser\Exception;
-use Phalcon\Di\DiInterface;
+use Phalcon\Annotations\Adapter\AdapterInterface;
+use Phalcon\Annotations\Annotation;
 use Phalcon\Events\Exception as EventsException;
 use Phalcon\Mvc\Router;
+use Phalcon\Mvc\Router\Exceptions\AnnotationsServiceUnavailable;
+use Phalcon\Mvc\Router\Exceptions\InvalidCallbackParameter;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\UncamelizeTrait;
 
 use function array_pop;
@@ -30,11 +31,18 @@ use function is_callable;
 use function is_object;
 use function is_string;
 use function preg_match;
+use function str_contains;
+use function str_ends_with;
 use function str_replace;
+use function str_starts_with;
+use function strlen;
 use function strtolower;
 use function strtoupper;
+use function substr;
 
 /**
+ * Phalcon\Mvc\Router\Annotations
+ *
  * A router that reads routes annotations from classes/resources
  *
  * ```php
@@ -46,8 +54,7 @@ use function strtoupper;
  *         // Use the annotations router
  *         $router = new Annotations(false);
  *
- *         // This will do the same as above but only if the handled uri
- *         // starts with /invoices
+ *         // This will do the same as above but only if the handled uri starts with /invoices
  *         $router->addResource("Invoices", "/invoices");
  *
  *         return $router;
@@ -58,42 +65,30 @@ use function strtoupper;
 class Annotations extends Router
 {
     use UncamelizeTrait;
+    use WeakTypesTrait;
 
     /**
-     * @mixed callable|string|null
+     * @phpstan-var callable|string|null
      */
     protected mixed $actionPreformatCallback = null;
 
-    /**
-     * @mixed string
-     */
     protected string $actionSuffix = "Action";
 
-    /**
-     * @mixed string
-     */
     protected string $controllerSuffix = "Controller";
 
     /**
-     * @mixed array
+     * @phpstan-var list<array{0: string|null, 1: string, 2?: string}>
      */
     protected array $handlers = [];
 
-    /**
-     * @mixed string
-     */
-    protected string $routePrefix = "";
+    protected string | null $routePrefix = "";
 
     /**
      * Adds a resource to the annotations handler
      * A resource is a class that contains routing annotations
      * The class is located in a module
      *
-     * @param string      $module
-     * @param string      $handler
-     * @param string|null $prefix
-     *
-     * @return self
+     * @phpstan-return static
      */
     public function addModuleResource(
         string $module,
@@ -109,10 +104,7 @@ class Annotations extends Router
      * Adds a resource to the annotations handler
      * A resource is a class that contains routing annotations
      *
-     * @param string      $handler
-     * @param string|null $prefix
-     *
-     * @return $this
+     * @phpstan-return static
      */
     public function addResource(
         string $handler,
@@ -126,7 +118,7 @@ class Annotations extends Router
     /**
      * @return callable|string|null
      */
-    public function getActionPreformatCallback(): callable | string | null
+    public function getActionPreformatCallback()
     {
         return $this->actionPreformatCallback;
     }
@@ -134,7 +126,7 @@ class Annotations extends Router
     /**
      * Return the registered resources
      *
-     * @return array
+     * @phpstan-return list<array{0: string|null, 1: string, 2?: string}>
      */
     public function getResources(): array
     {
@@ -144,29 +136,25 @@ class Annotations extends Router
     /**
      * Produce the routing parameters from the rewrite information
      *
-     * @param string $uri
-     *
-     * @return void
-     * @throws Exception|\Phalcon\Mvc\Router\Exception
+     * @throws AnnotationsServiceUnavailable
      * @throws EventsException
+     * @throws Exception
      */
     public function handle(string $uri): void
     {
-        if (null === $this->container) {
-            throw new Exception(
-                "A dependency injection container is required to "
-                . "access the 'annotations' service"
-            );
+        $container = $this->container;
+
+        if (null === $container) {
+            throw new AnnotationsServiceUnavailable();
         }
 
-        /** @var Memory $annotationsService */
-        if ($this->container instanceof DiInterface) {
-            $annotationsService = $this->container->getShared("annotations");
-        } else {
-            $annotationsService = $this->container->get("annotations");
-        }
+        $handlers         = $this->handlers;
+        $controllerSuffix = $this->controllerSuffix;
 
-        foreach ($this->handlers as $scope) {
+        /** @var AdapterInterface $annotationsService */
+        $annotationsService = $container->getShared("annotations");
+
+        foreach ($handlers as $scope) {
             if (!is_array($scope)) {
                 continue;
             }
@@ -184,8 +172,8 @@ class Annotations extends Router
 
                 /**
                  * Compiled patterns can be valid regular expressions.
-                 * In that case We only need to check if it starts with
-                 * the pattern, so we remove to "$" from the end.
+                 * In that case We only need to theck if it starts with
+                 * the pattern so we remove to "$" from the end.
                  */
                 $compiledPattern = str_replace(
                     "$#",
@@ -217,38 +205,46 @@ class Annotations extends Router
                  * Extract the namespace from the namespaced class
                  */
                 $controllerNameArray = explode("\\", $handler);
+                $controllerName      = (string) array_pop($controllerNameArray);
+                $namespaceName       = implode("\\", $controllerNameArray);
 
-                // Extract the real class name from the namespaced class
-                $controllerName = array_pop($controllerNameArray);
-
-                // Extract the namespace from the namespaced class
-                $namespaceName = implode("\\", $controllerNameArray);
+                /**
+                 * Strip the suffix if the FQCN already includes it,
+                 * so we do not end up with e.g. "InvoicesControllerController"
+                 */
+                if (str_ends_with($controllerName, $controllerSuffix)) {
+                    $controllerName = substr(
+                        $controllerName,
+                        0,
+                        strlen($controllerName) - strlen($controllerSuffix)
+                    );
+                }
             } else {
                 $controllerName = $handler;
-
-                $namespaceName = $this->defaultNamespace;
+                $namespaceName  = $this->defaultNamespace;
             }
 
-            $this->routePrefix = '';
+            $this->routePrefix = null;
 
             /**
              * Check if the scope has a module associated
              */
             $moduleName = $scope[2] ?? null;
             $moduleName = $moduleName !== null ? $moduleName : "";
-            $suffixed   = $controllerName . $this->controllerSuffix;
+
+            $sufixed = $controllerName . $controllerSuffix;
 
             /**
              * Add namespace to class if one is set
              */
             if (null !== $namespaceName) {
-                $suffixed = $namespaceName . "\\" . $suffixed;
+                $sufixed = $namespaceName . "\\" . $sufixed;
             }
 
             /**
              * Get the annotations from the class
              */
-            $handlerAnnotations = $annotationsService->get($suffixed);
+            $handlerAnnotations = $annotationsService->get($sufixed);
 
             if (!is_object($handlerAnnotations)) {
                 continue;
@@ -262,8 +258,13 @@ class Annotations extends Router
             if (is_object($classAnnotations)) {
                 $annotations = $classAnnotations->getAnnotations();
 
-                foreach ($annotations as $annotation) {
-                    $this->processControllerAnnotation($annotation);
+                if (is_array($annotations)) {
+                    foreach ($annotations as $annotation) {
+                        $this->processControllerAnnotation(
+                            $controllerName,
+                            $annotation
+                        );
+                    }
                 }
             }
 
@@ -272,21 +273,23 @@ class Annotations extends Router
              */
             $methodAnnotations = $handlerAnnotations->getMethodsAnnotations();
 
-            $lowerControllerName = $this->toUncamelize($controllerName);
+            if (is_array($methodAnnotations)) {
+                $lowerControllerName = $this->toUncamelize($controllerName);
 
-            foreach ($methodAnnotations as $method => $collection) {
-                if (!is_object($collection)) {
-                    continue;
-                }
+                foreach ($methodAnnotations as $method => $collection) {
+                    if (!is_object($collection)) {
+                        continue;
+                    }
 
-                foreach ($collection->getAnnotations() as $annotation) {
-                    $this->processActionAnnotation(
-                        $moduleName,
-                        $namespaceName,
-                        $lowerControllerName,
-                        $method,
-                        $annotation
-                    );
+                    foreach ($collection->getAnnotations() as $annotation) {
+                        $this->processActionAnnotation(
+                            $moduleName,
+                            $namespaceName,
+                            $lowerControllerName,
+                            $method,
+                            $annotation
+                        );
+                    }
                 }
             }
         }
@@ -300,14 +303,7 @@ class Annotations extends Router
     /**
      * Checks for annotations in the public methods of the controller
      *
-     * @param string     $module
-     * @param string     $namespaceName
-     * @param string     $controller
-     * @param string     $action
-     * @param Annotation $annotation
-     *
-     * @return void
-     * @throws Exception|\Phalcon\Mvc\Router\Exception
+     * @throws Exception
      */
     public function processActionAnnotation(
         string $module,
@@ -316,57 +312,57 @@ class Annotations extends Router
         string $action,
         Annotation $annotation
     ): void {
+        $isRoute = false;
+        $methods = null;
         $name    = $annotation->getName();
-        $isRoute = match ($name) {
-            "Route",
-            "Connect",
-            "Delete",
-            "Get",
-            "Head",
-            "Patch",
-            "Post",
-            "Purge",
-            "Put",
-            "Options",
-            "Trace" => true,
-            default => false,
-        };
 
-        $methods = match ($name) {
-            "Connect",
-            "Delete",
-            "Get",
-            "Head",
-            "Patch",
-            "Post",
-            "Purge",
-            "Put",
-            "Options",
-            "Trace" => strtoupper($name),
-            default => null,
-        };
+        /**
+         * Find if the route is for adding routes
+         */
+        switch ($name) {
+            case "Route":
+                $isRoute = true;
+                break;
 
-        if (true !== $isRoute) {
+            case "Connect":
+            case "Delete":
+            case "Get":
+            case "Head":
+            case "Options":
+            case "Patch":
+            case "Post":
+            case "Purge":
+            case "Put":
+            case "Trace":
+                $isRoute = true;
+                $methods = strtoupper((string) $name);
+                break;
+        }
+
+        if (!$isRoute) {
             return;
         }
 
         $proxyActionName = str_replace($this->actionSuffix, "", $action);
+        $routePrefix     = $this->routePrefix;
 
         if (null !== $this->actionPreformatCallback) {
-            $proxyActionName = call_user_func(
-                $this->actionPreformatCallback,
+            /** @var callable $preformatCallback */
+            $preformatCallback = $this->actionPreformatCallback;
+            $proxyActionName   = call_user_func(
+                $preformatCallback,
                 $proxyActionName
             );
         }
 
-        $arguments = $annotation->getArguments();
-
-        $actionName = strtolower($proxyActionName);
+        /** @var string $proxyActionName */
+        /** @var string $actionName */
+        $actionName = self::weakCallArray('strtolower', [$proxyActionName]);
 
         /**
          * Check for existing paths in the annotation
          */
-        $paths = $arguments["paths"] ?? [];
+        $paths = $annotation->getNamedArgument("paths");
 
         if (!is_array($paths)) {
             $paths = [];
@@ -389,37 +385,39 @@ class Annotations extends Router
         $paths["controller"] = $controller;
         $paths["action"]     = $actionName;
 
-        $value = $annotation->hasArgument(0) ?
-            $annotation->getArgument(0) :
-            $annotation->getArgument('route');
+        /** @var string|null $value */
+        $value = $this->resolveArgument($annotation, "route");
 
         /**
          * Create the route using the prefix
          */
         if ($value !== null) {
             if ($value != "/") {
-                $uri = $this->routePrefix . $value;
+                $uri = $routePrefix . $value;
             } else {
-                if (true !== empty($this->routePrefix)) {
-                    $uri = $this->routePrefix;
+                if ($routePrefix !== null) {
+                    $uri = $routePrefix;
                 } else {
                     $uri = $value;
                 }
             }
         } else {
-            $uri = $this->routePrefix . $actionName;
+            $uri = $routePrefix . $actionName;
         }
 
         /**
          * Add the route to the router
+         *
+         * @var array<string, int|string> $paths
          */
-        $route = $this->add($uri, $paths);
+        /** @var RouteInterface $route */
+        $route = self::weakCallMethod($this, 'add', [$uri, $paths]);
 
         /**
          * Add HTTP constraint methods
          */
         if ($methods === null) {
-            $methods = $arguments["methods"] ?? null;
+            $methods = $annotation->getNamedArgument("methods");
         }
 
         if (is_array($methods) || is_string($methods)) {
@@ -429,33 +427,40 @@ class Annotations extends Router
         /**
          * Add the converters
          */
-        $converts = $arguments["converts"] ?? null;
+        $converts = $annotation->getNamedArgument("converts");
+
         if (is_array($converts)) {
             foreach ($converts as $param => $convert) {
-                $route->convert($param, $convert);
+                $route->convert((string) $param, $convert);
             }
         }
 
         /**
          * Add the converters
          */
-        $converts = $arguments["converters"] ?? null;
+        $converts = $annotation->getNamedArgument("converters");
+
         if (is_array($converts)) {
-            foreach ($converts as $param => $convert) {
-                $route->convert($param, $convert);
+            foreach ($converts as $converterParam => $convert) {
+                $route->convert((string) $converterParam, $convert);
             }
         }
 
         /**
          * Add the converters
          */
-        $beforeMatch = $arguments["beforeMatch"] ?? null;
+        $beforeMatch = $annotation->getNamedArgument("beforeMatch");
 
         if (is_array($beforeMatch) || is_string($beforeMatch)) {
+            /**
+             * The annotation names a function or a [class, method] pair.
+             *
+             * @var (array<array-key, mixed>|string)&callable $beforeMatch
+             */
             $route->beforeMatch($beforeMatch);
         }
 
-        $routeName = $arguments["name"] ?? null;
+        $routeName = $annotation->getNamedArgument("name");
 
         if (is_string($routeName)) {
             $route->setName($routeName);
@@ -465,19 +470,21 @@ class Annotations extends Router
     /**
      * Checks for annotations in the controller docblock
      *
-     * @param Annotation $annotation
-     *
      * @return void
      */
-    public function processControllerAnnotation(Annotation $annotation): void
-    {
+    public function processControllerAnnotation(
+        string $handler,
+        Annotation $annotation
+    ) {
         /**
          * @RoutePrefix add a prefix for all the routes defined in the model
          */
-        if ($annotation->getName() === 'RoutePrefix') {
-            $this->routePrefix = $annotation->hasArgument(0) ?
-                $annotation->getArgument(0) :
-                $annotation->getArgument('prefix') ?? '';
+        if ($annotation->getName() == "RoutePrefix") {
+            self::weakWrite(
+                $this,
+                'routePrefix',
+                $this->resolveArgument($annotation, "prefix")
+            );
         }
     }
 
@@ -510,21 +517,20 @@ class Annotations extends Router
      *
      * @param callable|string|null $callback
      *
-     * @return Annotations
-     * @throws Exception
+     * @throws InvalidCallbackParameter
+     *
+     * @phpstan-return static
      */
-    public function setActionPreformatCallback(callable | string | null $callback = null): static
+    public function setActionPreformatCallback(mixed $callback = null): self
     {
         if (is_callable($callback)) {
             $this->actionPreformatCallback = $callback;
         } elseif ($callback === null) {
-            $this->actionPreformatCallback = function ($action) {
+            $this->actionPreformatCallback = function (string $action): string {
                 return $this->toUncamelize($action, "-");
             };
         } else {
-            throw new Exception(
-                "The 'callback' parameter must be either a callable or NULL."
-            );
+            throw new InvalidCallbackParameter();
         }
 
         return $this;
@@ -533,11 +539,9 @@ class Annotations extends Router
     /**
      * Changes the action method suffix
      *
-     * @param string $actionSuffix
-     *
-     * @return Annotations
+     * @phpstan-return static
      */
-    public function setActionSuffix(string $actionSuffix): static
+    public function setActionSuffix(string $actionSuffix): self
     {
         $this->actionSuffix = $actionSuffix;
 
@@ -547,14 +551,27 @@ class Annotations extends Router
     /**
      * Changes the controller class suffix
      *
-     * @param string $controllerSuffix
-     *
-     * @return Annotations
+     * @phpstan-return static
      */
-    public function setControllerSuffix(string $controllerSuffix): static
+    public function setControllerSuffix(string $controllerSuffix): self
     {
         $this->controllerSuffix = $controllerSuffix;
 
         return $this;
+    }
+
+    /**
+     * Returns the argument at position 0, or the named one when position 0
+     * is not there.
+     *
+     * A docblock puts the value at position 0. An attribute puts it at
+     * position 0 too, unless the developer writes the name as a named
+     * argument.
+     */
+    protected function resolveArgument(
+        Annotation $annotation,
+        string $name
+    ): mixed {
+        return $annotation->getArgument(0) ?? $annotation->getArgument($name);
     }
 }

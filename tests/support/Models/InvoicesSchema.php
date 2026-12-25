@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,8 @@ namespace Phalcon\Tests\Support\Models;
 
 use Phalcon\Mvc\Model;
 use Phalcon\Talon\Talon;
+
+use function getenv;
 
 class InvoicesSchema extends Model
 {
@@ -27,7 +29,9 @@ class InvoicesSchema extends Model
 
     public function initialize()
     {
+        $driver = getenv('driver') ?: 'mysql';
+
         $this->setSource('co_invoices');
-        $this->setSchema(Talon::settings()->getDatabaseOptions('mysql')['dbname']);
+        $this->setSchema(Talon::settings()->getDatabaseOptions($driver)['dbname']);
     }
 }

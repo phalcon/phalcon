@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -24,16 +24,27 @@ namespace Phalcon\Queue\Adapter\Memory;
 
 use Phalcon\Contracts\Queue\ConnectionFactory as ConnectionFactoryInterface;
 use Phalcon\Contracts\Queue\Context as ContextInterface;
+use Phalcon\Contracts\Queue\QueueTypes;
 
 /**
  * Builds a MemoryContext. The Memory transport takes no options.
+ *
+ * @phpstan-import-type queue_connection_options from QueueTypes
  */
 class MemoryConnectionFactory implements ConnectionFactoryInterface
 {
+    /**
+     * MemoryConnectionFactory constructor.
+     *
+     * @phpstan-param queue_connection_options $options
+     */
     public function __construct(protected array $options = [])
     {
     }
 
+    /**
+     * Creates a new in-process context.
+     */
     public function createContext(): ContextInterface
     {
         return new MemoryContext();

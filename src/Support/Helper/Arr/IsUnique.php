@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Arr;
 
+use Stringable;
+
 use function array_unique;
 use function count;
 
@@ -23,9 +25,7 @@ use function count;
 class IsUnique
 {
     /**
-     * @param array<array-key, mixed> $collection
-     *
-     * @return bool
+     * @param array<array-key, scalar|Stringable|null> $collection
      */
     public function __invoke(array $collection): bool
     {

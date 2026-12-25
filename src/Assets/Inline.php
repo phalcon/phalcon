@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,55 +13,50 @@ declare(strict_types=1);
 
 namespace Phalcon\Assets;
 
-use function hash;
+use Phalcon\Assets\Traits\AttributesTrait;
+use Phalcon\Contracts\Assets\AssetsTypes;
+use Phalcon\Traits\Php\HashTrait;
 
 /**
  * Represents an inline asset
+ *
+ *```php
+ * $inline = new \Phalcon\Assets\Inline("js", "alert('hello world');");
+ *```
+ *
+ * @phpstan-import-type assets_attributes from AssetsTypes
  */
 class Inline implements AssetInterface
 {
+    use AttributesTrait;
+    use HashTrait;
+
     /**
      * Inline constructor.
      *
-     * @param string                $type
-     * @param string                $content
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
+     * @param assets_attributes $attributes
      */
     public function __construct(
         protected string $type,
         protected string $content,
         protected bool $filter = true,
-        protected array $attributes = []
+        array $attributes = []
     ) {
+        $this->attributes = $attributes;
     }
 
     /**
      * Gets the asset's key.
-     *
-     * @return string
      */
     public function getAssetKey(): string
     {
         $key = $this->getType() . ':' . $this->getContent();
 
-        return hash("sha256", $key);
-    }
-
-    /**
-     * Gets extra HTML attributes.
-     *
-     * @return array<string, string>
-     */
-    public function getAttributes(): array
-    {
-        return $this->attributes;
+        return $this->phpHash("sha256", $key);
     }
 
     /**
      * Gets if the asset content
-     *
-     * @return string
      */
     public function getContent(): string
     {
@@ -70,8 +65,6 @@ class Inline implements AssetInterface
 
     /**
      * Gets if the asset must be filtered or not.
-     *
-     * @return bool
      */
     public function getFilter(): bool
     {
@@ -80,8 +73,6 @@ class Inline implements AssetInterface
 
     /**
      * Gets the asset's type.
-     *
-     * @return string
      */
     public function getType(): string
     {
@@ -91,9 +82,7 @@ class Inline implements AssetInterface
     /**
      * Sets extra HTML attributes
      *
-     * @param array<string, string> $attributes
-     *
-     * @return AssetInterface
+     * @param assets_attributes $attributes
      */
     public function setAttributes(array $attributes): AssetInterface
     {
@@ -104,10 +93,6 @@ class Inline implements AssetInterface
 
     /**
      * Sets if the asset must be filtered or not
-     *
-     * @param bool $filter
-     *
-     * @return AssetInterface
      */
     public function setFilter(bool $filter): AssetInterface
     {
@@ -118,10 +103,6 @@ class Inline implements AssetInterface
 
     /**
      * Sets the inline's type
-     *
-     * @param string $type
-     *
-     * @return AssetInterface
      */
     public function setType(string $type): AssetInterface
     {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,13 +16,13 @@ namespace Phalcon\Mvc\Model;
 use PDOException;
 use Phalcon\Cache\CacheInterface;
 use Phalcon\Cache\Exception\InvalidArgumentException;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Adapter\AdapterInterface;
 use Phalcon\Db\Column;
 use Phalcon\Db\RawValue;
 use Phalcon\Db\ResultInterface;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
 use Phalcon\Mvc\Model\Query\Exceptions\AmbiguousColumn;
 use Phalcon\Mvc\Model\Query\Exceptions\AmbiguousJoinRelation;
 use Phalcon\Mvc\Model\Query\Exceptions\BindParameterNotInPlaceholders;
@@ -45,6 +45,7 @@ use Phalcon\Mvc\Model\Query\Exceptions\InvalidInjectedManager;
 use Phalcon\Mvc\Model\Query\Exceptions\InvalidInjectedMetadata;
 use Phalcon\Mvc\Model\Query\Exceptions\InvalidQueryCacheService;
 use Phalcon\Mvc\Model\Query\Exceptions\InvalidResultsetClass;
+use Phalcon\Mvc\Model\Query\Exceptions\InvalidResultsetRowClass;
 use Phalcon\Mvc\Model\Query\Exceptions\JoinAliasAlreadyUsed;
 use Phalcon\Mvc\Model\Query\Exceptions\JoinFieldCountMismatch;
 use Phalcon\Mvc\Model\Query\Exceptions\MissingCacheKey;
@@ -61,6 +62,7 @@ use Phalcon\Mvc\Model\Query\Exceptions\ReadConnectionMissing;
 use Phalcon\Mvc\Model\Query\Exceptions\RelationshipNotFound;
 use Phalcon\Mvc\Model\Query\Exceptions\ResultsetClassNotFound;
 use Phalcon\Mvc\Model\Query\Exceptions\ResultsetNonCacheable;
+use Phalcon\Mvc\Model\Query\Exceptions\ResultsetRowClassNotFound;
 use Phalcon\Mvc\Model\Query\Exceptions\UnknownBindType;
 use Phalcon\Mvc\Model\Query\Exceptions\UnknownColumnType;
 use Phalcon\Mvc\Model\Query\Exceptions\UnknownJoinType;
@@ -68,16 +70,18 @@ use Phalcon\Mvc\Model\Query\Exceptions\UnknownModelOrAlias;
 use Phalcon\Mvc\Model\Query\Exceptions\UnknownPhqlExpression;
 use Phalcon\Mvc\Model\Query\Exceptions\UnknownPhqlExpressionType;
 use Phalcon\Mvc\Model\Query\Exceptions\UnknownPhqlStatement;
+use Phalcon\Mvc\Model\Query\Exceptions\UnsafeIdentifier;
 use Phalcon\Mvc\Model\Query\Exceptions\UpdateMultipleNotSupported;
 use Phalcon\Mvc\Model\Query\Exceptions\WriteConnectionMissing;
+use Phalcon\Mvc\Model\Query\Lang;
 use Phalcon\Mvc\Model\Query\Status;
 use Phalcon\Mvc\Model\Query\StatusInterface;
 use Phalcon\Mvc\Model\Resultset\Complex;
 use Phalcon\Mvc\Model\Resultset\Simple;
 use Phalcon\Mvc\ModelInterface;
-use Phalcon\Phql\Parser;
 use Phalcon\Phql\Scanner\Opcode;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_merge;
 use function class_exists;
@@ -89,6 +93,7 @@ use function is_object;
 use function is_subclass_of;
 use function lcfirst;
 use function method_exists;
+use function preg_match;
 use function str_replace;
 
 /**
@@ -138,114 +143,106 @@ use function str_replace;
  * $queryWithOutTransaction = new Query($phql, $di);
  * $resultWithOutEntries = $queryWithTransaction->execute();
  *```
+ *
+ * @phpstan-import-type mvc_model_bind_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_types from MvcTypes
+ * @phpstan-import-type mvc_model_cache_options from MvcTypes
+ * @phpstan-import-type mvc_query_ir from MvcTypes
+ * @phpstan-import-type mvc_query_ast from MvcTypes
  */
 class Query implements QueryInterface, InjectionAwareInterface
 {
-    use InjectionAwareTrait;
+    use WeakTypesTrait;
 
     public const TYPE_DELETE = 303;
+
     public const TYPE_INSERT = 306;
+
     public const TYPE_SELECT = 309;
+
     public const TYPE_UPDATE = 300;
 
     /**
-     * @var array|null
+     * @phpstan-var array<array-key, mvc_query_ir>|null
      */
     protected static array | null $internalPhqlCache = null;
 
     /**
      * @var array
-     * TODO: Add default value, instead of null, also remove type check
+     *            TODO: Add default value, instead of null, also remove type check
+     *
+     * @phpstan-var mvc_query_ast
      */
     protected array $ast;
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_params
      */
     protected array $bindParams = [];
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_types
      */
     protected array $bindTypes = [];
 
-    /**
-     * @var CacheInterface|null
-     */
     protected CacheInterface | null $cache = null;
 
     /**
-     * @var array|null
+     * @phpstan-var mvc_model_cache_options|null
      */
     protected array | null $cacheOptions = null;
 
-    /**
-     * @var bool
-     */
+    protected DiInterface | null $container = null;
+
     protected bool $enableImplicitJoins;
 
     /**
-     * @var array|null
+     * @phpstan-var mvc_query_ir|null
      */
     protected array | null $intermediate = null;
 
-    /**
-     * @var ManagerInterface|null
-     */
     protected ManagerInterface | null $manager = null;
 
-    /**
-     * @var MetaDataInterface|null
-     */
     protected MetaDataInterface | null $metaData = null;
 
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $models = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, ModelInterface>
      */
     protected array $modelsInstances = [];
 
-    /**
-     * @var int
-     */
     protected int $nestingLevel = -1;
 
-    /**
-     * @var Parser
-     */
-    protected Parser $parser;
+    protected string $resultsetRowClass = "";
 
-    /**
-     * @var bool
-     */
     protected bool $sharedLock = false;
 
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $sqlAliases = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $sqlAliasesModels = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, ModelInterface>
      */
     protected array $sqlAliasesModelsInstances = [];
 
     /**
-     * @var array
+     * @phpstan-var array<int, array<string, bool>>
      */
     protected array $sqlColumnAliases = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $sqlModelsAliases = [];
 
@@ -254,29 +251,19 @@ class Query implements QueryInterface, InjectionAwareInterface
      * around batch updates and intermediate selects within the transaction.
      * however if a model got a transaction set inside it will use the local
      * transaction instead of this one
-     *
-     * @var TransactionInterface|null
      */
     protected TransactionInterface | null $transaction = null;
 
-    /**
-     * @var int|null
-     */
     protected int | null $type = null;
 
-    /**
-     * @var bool
-     */
     protected bool $uniqueRow = false;
 
     /**
      * Phalcon\Mvc\Model\Query constructor
      *
-     * @param string|null                  $phql
-     * @param DiInterface|null  $container
-     * @param array                        $options
-     *
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $options
      */
     public function __construct(
         protected string | null $phql = null,
@@ -290,32 +277,31 @@ class Query implements QueryInterface, InjectionAwareInterface
         if (isset($options["enable_implicit_joins"])) {
             $this->enableImplicitJoins = ($options["enable_implicit_joins"] == true);
         } else {
-            $this->enableImplicitJoins = Settings::get(
-                "orm.enable_implicit_joins"
+            self::weakWrite(
+                $this,
+                "enableImplicitJoins",
+                Settings::get("orm.enable_implicit_joins")
             );
         }
 
         $this->bindParams = [];
         $this->bindTypes  = [];
-        $this->parser     = new Parser();
     }
 
     /**
-     * Destroys the internal PHQL cache
-     *
-     * @return void
+     * Destroys the internal PHQL cache, and the parsed statements it is keyed
+     * by (Lang::clean())
      */
     public static function clean(): void
     {
         self::$internalPhqlCache = [];
+        Lang::clean();
     }
 
     /**
      * Sets the cache parameters of the query
      *
-     * @param array $cacheOptions
-     *
-     * @return QueryInterface
+     * @phpstan-param mvc_model_cache_options $cacheOptions
      */
     public function cache(array $cacheOptions): QueryInterface
     {
@@ -327,14 +313,14 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Executes a parsed PHQL statement
      *
-     * @param array $bindParams
-     * @param array $bindTypes
-     *
      * @return mixed
      * @throws Exception
      * @throws InvalidArgumentException
+     *
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
-    public function execute(array $bindParams = [], array $bindTypes = []): mixed
+    public function execute(array $bindParams = [], array $bindTypes = [])
     {
         $key          = null;
         $cache        = null;
@@ -350,13 +336,16 @@ class Query implements QueryInterface, InjectionAwareInterface
                 throw new MissingCacheKey();
             }
 
+            /** @var string $key */
             $key          = $cacheOptions["key"];
+            /** @var string $cacheService */
             $cacheService = $cacheOptions["service"] ?? "modelsCache";
 
-            /** @var CacheInterface $cache */
             if ($this->container instanceof DiInterface) {
+                /** @var object $cache */
                 $cache = $this->container->getShared($cacheService);
             } else {
+                /** @var object $cache */
                 $cache = $this->container->get($cacheService);
             }
 
@@ -370,11 +359,17 @@ class Query implements QueryInterface, InjectionAwareInterface
              */
             $adapter       = $cache->getAdapter();
             $cacheLifetime = $adapter->getLifetime();
+            /** @var int|null $lifetime */
             $lifetime      = $cacheOptions["lifetime"] ?? $cacheLifetime;
 
             $result = false;
-            if ($cache->has($key)) {
-                $result = $cache->get($key);
+            if (true === self::weakCallMethod($cache, 'has', [$key])) {
+                /**
+                 * Only a resultset of a SELECT reaches the cache.
+                 *
+                 * @var ResultsetInterface $result
+                 */
+                $result = self::weakCallMethod($cache, 'get', [$key]);
             }
 
             if (!empty($result)) {
@@ -459,11 +454,15 @@ class Query implements QueryInterface, InjectionAwareInterface
                 throw new ResultsetNonCacheable();
             }
 
-            $cache->set($key, $result, $lifetime);
+            self::weakCallMethod($cache, 'set', [$key, $result, $lifetime]);
         }
 
         /**
          * Check if only the first row must be returned
+         *
+         * The unique-row flag applies to a SELECT, which returns a resultset.
+         *
+         * @var ResultsetInterface $result
          */
         if ($uniqueRow) {
             $preparedResult = $result->getFirst();
@@ -477,7 +476,7 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Returns default bind params
      *
-     * @return array
+     * @phpstan-return mvc_model_bind_params
      */
     public function getBindParams(): array
     {
@@ -487,7 +486,7 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Returns default bind types
      *
-     * @return array
+     * @phpstan-return mvc_model_bind_types
      */
     public function getBindTypes(): array
     {
@@ -496,10 +495,8 @@ class Query implements QueryInterface, InjectionAwareInterface
 
     /**
      * Returns the current cache backend instance
-     *
-     * @return CacheInterface|null
      */
-    public function getCache(): CacheInterface | null
+    public function getCache(): \Phalcon\Cache\CacheInterface | null
     {
         return $this->cache;
     }
@@ -507,7 +504,7 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Returns the current cache options
      *
-     * @return array
+     * @phpstan-return mvc_model_cache_options
      */
     public function getCacheOptions(): array
     {
@@ -515,37 +512,69 @@ class Query implements QueryInterface, InjectionAwareInterface
     }
 
     /**
+     * Returns the dependency injection container
+     */
+    public function getDI(): DiInterface | null
+    {
+        return $this->container;
+    }
+
+    /**
      * Returns the intermediate representation of the PHQL statement
      *
-     * @return array
+     * @phpstan-return mvc_query_ir
      */
     public function getIntermediate(): array
     {
-        return $this->intermediate;
+        /**
+         * parse() fills the intermediate representation before any read.
+         */
+        /** @var mvc_query_ir $intermediate */
+        $intermediate = $this->intermediate;
+
+        return $intermediate;
+    }
+
+    /**
+     * Returns the class that will be used to hydrate rows that are not mapped
+     * to a model (custom columns/joins). An empty string means the default
+     * Phalcon\Mvc\Model\Row is used.
+     */
+    public function getResultsetRowClass(): string
+    {
+        return $this->resultsetRowClass;
     }
 
     /**
      * Executes the query returning the first result
      *
-     * @param array $bindParams
-     * @param array $bindTypes
-     *
-     * @return ModelInterface
      * @throws Exception
      * @throws InvalidArgumentException
+     *
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function getSingleResult(
         array $bindParams = [],
         array $bindTypes = []
-    ): ModelInterface {
+    ): ModelInterface | Row | null {
         /**
          * The query is already programmed to return just one row
          */
         if ($this->uniqueRow) {
-            return $this->execute($bindParams, $bindTypes);
+            /** @var ModelInterface|Row|null $singleResult */
+            $singleResult = $this->execute($bindParams, $bindTypes);
+
+            return $singleResult;
         }
 
-        return $this->execute($bindParams, $bindTypes)->getFirst();
+        /** @var ResultsetInterface $resultset */
+        $resultset = $this->execute($bindParams, $bindTypes);
+
+        /** @var ModelInterface|Row|null $firstResult */
+        $firstResult = $resultset->getFirst();
+
+        return $firstResult;
     }
 
     /**
@@ -560,8 +589,9 @@ class Query implements QueryInterface, InjectionAwareInterface
      * ]
      *```
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return array<string, mixed>
      */
     public function getSql(): array
     {
@@ -572,20 +602,24 @@ class Query implements QueryInterface, InjectionAwareInterface
         $intermediate = $this->parse();
 
         if ($this->type == Opcode::SELECT->value) {
-            return $this->executeSelect(
+            /**
+             * A simulated SELECT returns the SQL and its bind data.
+             *
+             * @var array<string, mixed> $simulated
+             */
+            $simulated = $this->executeSelect(
                 $intermediate,
                 $this->bindParams,
                 $this->bindTypes,
                 true
             );
+
+            return $simulated;
         }
 
         throw new MultipleSqlStatementsNotSupported();
     }
 
-    /**
-     * @return TransactionInterface|null
-     */
     public function getTransaction(): TransactionInterface | null
     {
         return $this->transaction;
@@ -593,19 +627,21 @@ class Query implements QueryInterface, InjectionAwareInterface
 
     /**
      * Gets the type of PHQL statement executed
-     *
-     * @return int
      */
     public function getType(): int
     {
-        return $this->type;
+        /**
+         * parse() sets the statement type before any read.
+         */
+        /** @var int $type */
+        $type = $this->type;
+
+        return $type;
     }
 
     /**
      * Check if the query is programmed to get only the first row in the
      * resultset
-     *
-     * @return bool
      */
     public function getUniqueRow(): bool
     {
@@ -619,6 +655,8 @@ class Query implements QueryInterface, InjectionAwareInterface
      *
      * @return array|array[]
      * @throws Exception
+     *
+     * @phpstan-return mvc_query_ir
      */
     public function parse(): array
     {
@@ -631,24 +669,37 @@ class Query implements QueryInterface, InjectionAwareInterface
         /**
          * This function parses the PHQL statement
          */
+        /** @var string $phql */
         $phql = $this->phql;
-        $ast  = $this->parser
-            ->setEnableLiterals((bool) Settings::get('orm.enable_literals'))
-            ->parse($phql);
+        $ast  = Lang::parsePHQL($phql);
 
         $irPhql   = null;
-        $uniqueId = null;
+        $cacheKey = null;
 
+        /**
+         * The parser tags every statement with its own identifier and with
+         * the opcode of the statement.
+         *
+         * @var mvc_query_ast $ast
+         */
         if (is_array($ast)) {
             /**
              * Check if the prepared PHQL is already cached
-             * Parsed ASTs have a unique id
+             * Parsed ASTs have a unique id. The implicit joins option
+             * changes the intermediate representation, thus it is part of
+             * the key.
              */
             if (isset($ast["id"])) {
-                $uniqueId = $ast['id'];
-                if (isset(self::$internalPhqlCache[$uniqueId])) {
-                    $irPhql = self::$internalPhqlCache[$uniqueId];
+                $cacheKey = $ast['id'] . ':' . (int) $this->enableImplicitJoins;
+                if (isset(self::$internalPhqlCache[$cacheKey])) {
+                    $irPhql = self::$internalPhqlCache[$cacheKey];
                     if (is_array($irPhql)) {
+                        /**
+                         * A statement reaches the cache only after it was
+                         * parsed, so it carries its opcode.
+                         *
+                         * @var array{type: int, ...} $ast
+                         */
                         // Assign the type to the query
                         $this->type = $ast["type"];
 
@@ -660,13 +711,17 @@ class Query implements QueryInterface, InjectionAwareInterface
                          * otherwise keep producing SQL with the stale value
                          * baked in at first parse. See issue #17020.
                          */
-                        return $this->refreshSchemasInIntermediate($irPhql);
+                        $this->intermediate = $this->refreshSchemasInIntermediate($irPhql);
+
+                        return $this->intermediate;
                     }
                 }
             }
 
             /**
              * A valid AST must have a type
+             *
+             * @var mvc_query_ast $ast
              */
             if (isset($ast["type"])) {
                 $type       = $ast["type"];
@@ -678,7 +733,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                     Opcode::INSERT->value => $this->prepareInsert(),
                     Opcode::UPDATE->value => $this->prepareUpdate(),
                     Opcode::DELETE->value => $this->prepareDelete(),
-                    default             => throw new UnknownPhqlStatement((string) $type),
+                    default               => throw new UnknownPhqlStatement((string) $type),
                 };
             }
         }
@@ -690,8 +745,8 @@ class Query implements QueryInterface, InjectionAwareInterface
         /**
          * Store the prepared AST in the cache
          */
-        if (is_int($uniqueId)) {
-            self::$internalPhqlCache[$uniqueId] = $irPhql;
+        if (null !== $cacheKey) {
+            self::$internalPhqlCache[$cacheKey] = $irPhql;
         }
 
         $this->intermediate = $irPhql;
@@ -702,10 +757,7 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Set default bind parameters
      *
-     * @param array $bindParams
-     * @param bool  $merge
-     *
-     * @return QueryInterface
+     * @phpstan-param mvc_model_bind_params $bindParams
      */
     public function setBindParams(
         array $bindParams,
@@ -724,10 +776,7 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Set default bind parameters
      *
-     * @param array $bindTypes
-     * @param bool  $merge
-     *
-     * @return QueryInterface
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     public function setBindTypes(
         array $bindTypes,
@@ -745,9 +794,6 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Sets the dependency injection container
      *
-     * @param DiInterface $container
-     *
-     * @return void
      * @throws Exception
      */
     public function setDI(DiInterface $container): void
@@ -772,7 +818,9 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new InvalidInjectedMetadata();
         }
 
+        /** @var ManagerInterface $manager */
         $this->manager  = $manager;
+        /** @var MetaDataInterface $metaData */
         $this->metaData = $metaData;
 
         $this->container = $container;
@@ -781,9 +829,7 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Allows to set the IR to be executed
      *
-     * @param array $intermediate
-     *
-     * @return QueryInterface
+     * @phpstan-param mvc_query_ir $intermediate
      */
     public function setIntermediate(array $intermediate): QueryInterface
     {
@@ -793,11 +839,27 @@ class Query implements QueryInterface, InjectionAwareInterface
     }
 
     /**
+     * Sets the class used to hydrate rows that are not mapped to a model
+     * (custom columns/joins). The class must be a subclass of
+     * Phalcon\Mvc\Model\Row.
+     */
+    public function setResultsetRowClass(string $resultsetRowClass): QueryInterface
+    {
+        if (!class_exists($resultsetRowClass)) {
+            throw new ResultsetRowClassNotFound($resultsetRowClass);
+        }
+
+        if (!is_subclass_of($resultsetRowClass, Row::class)) {
+            throw new InvalidResultsetRowClass($resultsetRowClass);
+        }
+
+        $this->resultsetRowClass = $resultsetRowClass;
+
+        return $this;
+    }
+
+    /**
      * Set SHARED LOCK clause
-     *
-     * @param bool $sharedLock
-     *
-     * @return QueryInterface
      */
     public function setSharedLock(bool $sharedLock = false): QueryInterface
     {
@@ -808,10 +870,6 @@ class Query implements QueryInterface, InjectionAwareInterface
 
     /**
      * allows to wrap a transaction around all queries
-     *
-     * @param TransactionInterface $transaction
-     *
-     * @return QueryInterface
      */
     public function setTransaction(TransactionInterface $transaction): QueryInterface
     {
@@ -822,10 +880,6 @@ class Query implements QueryInterface, InjectionAwareInterface
 
     /**
      * Sets the type of PHQL statement to be executed
-     *
-     * @param int $type
-     *
-     * @return QueryInterface
      */
     public function setType(int $type): QueryInterface
     {
@@ -837,10 +891,6 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Tells to the query if only the first row in the resultset must be
      * returned
-     *
-     * @param bool $uniqueRow
-     *
-     * @return QueryInterface
      */
     public function setUniqueRow(bool $uniqueRow): QueryInterface
     {
@@ -853,18 +903,22 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Executes the DELETE intermediate representation producing a
      * Phalcon\Mvc\Model\Query\Status
      *
-     * @param array $intermediate
-     * @param array $bindParams
-     * @param array $bindTypes
-     *
-     * @return StatusInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ir $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     final protected function executeDelete(
         array $intermediate,
         array $bindParams,
         array $bindTypes
     ): StatusInterface {
+        /**
+         * prepareDelete() stores the model names of the statement.
+         *
+         * @var array{models: array<array-key, string>, ...} $intermediate
+         */
         $models = $intermediate["models"];
 
         if (isset($models[1])) {
@@ -874,16 +928,28 @@ class Query implements QueryInterface, InjectionAwareInterface
         $modelName = $models[0];
 
         /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
+        $manager = $this->manager;
+
+        /**
          * Load the model from the modelsManager or from the modelsInstances property
          */
         if (!isset($this->modelsInstances[$modelName])) {
-            $model = $this->manager->load($modelName);
+            $model = $manager->load($modelName);
         } else {
             $model = $this->modelsInstances[$modelName];
         }
 
         /**
          * Get the records to be deleted
+         *
+         * They come from a SELECT, so they arrive in a resultset.
+         *
+         * @var Resultset<int, ModelInterface> $records
          */
         $records = $this->getRelatedRecords(
             $model,
@@ -914,6 +980,7 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         while ($records->valid()) {
             try {
+                /** @var ModelInterface $record */
                 $record = $records->current();
 
                 /**
@@ -951,22 +1018,44 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Executes the INSERT intermediate representation producing a
      * Phalcon\Mvc\Model\Query\Status
      *
-     * @param array $intermediate
-     * @param array $bindParams
-     * @param array $bindTypes
-     *
-     * @return StatusInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ir $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     final protected function executeInsert(
         array $intermediate,
         array $bindParams,
         array $bindTypes
     ): StatusInterface {
+        /**
+         * prepareInsert() stores the model name, the fields and the values.
+         *
+         * @var array{
+         *     model: string,
+         *     fields?: array<array-key, string>,
+         *     values: array<array-key, array{
+         *         type: int,
+         *         value: array<array-key, mixed>,
+         *     }>,
+         *     ...
+         * } $intermediate
+         */
         $modelName = $intermediate["model"];
 
+        /**
+         * setDI() assigns the models manager and the metadata service. A
+         * query runs only with a container set.
+         *
+         * @var ManagerInterface $manager
+         */
+        $manager = $this->manager;
+        /** @var MetaDataInterface $metaData */
+        $metaData = $this->metaData;
+
         if (!isset($this->modelsInstances[$modelName])) {
-            $model = $this->manager->load($modelName);
+            $model = $manager->load($modelName);
         } else {
             $model = $this->modelsInstances[$modelName];
         }
@@ -978,7 +1067,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $bindTypes
         );
 
-        $attributes      = $this->metaData->getAttributes($model);
+        $attributes      = $metaData->getAttributes($model);
         $automaticFields = false;
 
         /**
@@ -991,7 +1080,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $fields          = $attributes;
 
             if (Settings::get("orm.column_renaming")) {
-                $columnMap = $this->metaData->getColumnMap($model);
+                $columnMap = $metaData->getColumnMap($model);
             }
         } else {
             $fields = $intermediate["fields"];
@@ -1073,7 +1162,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         /**
          * Get model from the Models Manager
          */
-        $insertModel = $this->manager->load($modelName);
+        $insertModel = $manager->load($modelName);
 
         $insertModel->assign($insertValues);
 
@@ -1088,20 +1177,19 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Executes the SELECT intermediate representation producing a
      * Phalcon\Mvc\Model\Resultset
      *
-     * @param array $intermediate
-     * @param array $bindParams
-     * @param array $bindTypes
-     * @param bool  $simulate
-     *
-     * @return ResultsetInterface|array
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ir $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
+     * @phpstan-return array<array-key, mixed>|ResultsetInterface
      */
     final protected function executeSelect(
         array $intermediate,
         array $bindParams,
         array $bindTypes,
         bool $simulate = false
-    ): ResultsetInterface | array {
+    ): array | ResultsetInterface {
         /**
          * Get a database connection
          */
@@ -1109,12 +1197,31 @@ class Query implements QueryInterface, InjectionAwareInterface
         $isSimpleStd     = false;
         $connection      = null;
         $connectionTypes = [];
+        /**
+         * prepareSelect() stores at least one model and one column.
+         *
+         * @var array{
+         *     models: non-empty-array<array-key, string>,
+         *     columns: array<array-key, array<string, mixed>>,
+         *     ...
+         * } $intermediate
+         */
         $models          = $intermediate["models"];
+
+        /**
+         * setDI() assigns the models manager and the metadata service. A
+         * query runs only with a container set.
+         *
+         * @var ManagerInterface $manager
+         */
+        $manager = $this->manager;
+        /** @var MetaDataInterface $metaData */
+        $metaData = $this->metaData;
 
         foreach ($models as $modelName) {
             // Load model if it is not loaded
             if (!isset($this->modelsInstances[$modelName])) {
-                $model                             = $this->manager->load($modelName);
+                $model                             = $manager->load($modelName);
                 $this->modelsInstances[$modelName] = $model;
             } else {
                 $model = $this->modelsInstances[$modelName];
@@ -1200,27 +1307,34 @@ class Query implements QueryInterface, InjectionAwareInterface
 
             // Complete objects are treated in a different way
             if ($column["type"] === "object") {
+                /** @var string $modelName */
                 $modelName = $column["model"];
 
                 /**
                  * Base instance
                  */
                 if (!isset($this->modelsInstances[$modelName])) {
-                    $instance                          = $this->manager->load($modelName);
+                    $instance                          = $manager->load($modelName);
                     $this->modelsInstances[$modelName] = $instance;
                 } else {
                     $instance = $this->modelsInstances[$modelName];
                 }
 
-                $attributes = $this->metaData->getAttributes($instance);
+                $attributes = $metaData->getAttributes($instance);
 
+                /**
+                 * An object column names its source table, so the member
+                 * holds a string.
+                 *
+                 * @var string $sqlColumn
+                 */
                 if ($isComplex) {
                     /**
                      * If the resultset is complex we open every model into
                      * their columns
                      */
                     if (Settings::get("orm.column_renaming")) {
-                        $columnMap = $this->metaData->getColumnMap($instance);
+                        $columnMap = $metaData->getColumnMap($instance);
                     } else {
                         $columnMap = null;
                     }
@@ -1243,7 +1357,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                     $columns1[$aliasCopy]["columnMap"]  = $columnMap;
 
                     // Check if the model keeps snapshots
-                    $isKeepingSnapshots = (bool)$this->manager->isKeepingSnapshots($instance);
+                    $isKeepingSnapshots = (bool)$manager->isKeepingSnapshots($instance);
                     if ($isKeepingSnapshots) {
                         $columns1[$aliasCopy]["keepSnapshots"] = $isKeepingSnapshots;
                     }
@@ -1274,6 +1388,7 @@ class Query implements QueryInterface, InjectionAwareInterface
              */
             if (!$isComplex && $isSimpleStd) {
                 if (isset($column["sqlAlias"])) {
+                    /** @var string $sqlAlias */
                     $sqlAlias                   = $column["sqlAlias"];
                     $simpleColumnMap[$sqlAlias] = $aliasCopy;
                 } else {
@@ -1316,7 +1431,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             }
         }
 
-        if (count($bindCounts)) {
+        if (!empty($bindCounts)) {
             $intermediate["bindCounts"] = $bindCounts;
         }
 
@@ -1333,19 +1448,54 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         /**
          * Embed RawValue bind params directly in the SQL instead of passing
-         * them to PDO, which would quote them as strings.
+         * them to PDO, which would quote them as strings. The value is emitted
+         * verbatim (unescaped), so a RawValue must never wrap untrusted data.
+         * See Phalcon\Db\RawValue.
          */
+        $rawWildcards = [];
         foreach ($processed as $wildcard => $value) {
             if ($value instanceof RawValue) {
-                if (substr((string) $wildcard, 0, 1) === ":") {
-                    $sqlSelect = str_replace((string) $wildcard, (string) $value, $sqlSelect);
-                } else {
-                    $sqlSelect = str_replace(":" . $wildcard, (string) $value, $sqlSelect);
-                }
-
-                unset($processed[$wildcard]);
-                unset($processedTypes[$wildcard]);
+                $rawWildcards[] = $wildcard;
             }
+        }
+
+        /**
+         * Replace the longest wildcard first and anchor the match with a word
+         * boundary, so a name that is a prefix of another (":APL0" vs
+         * ":APL01") cannot corrupt the longer one. A callback keeps the value
+         * literal, avoiding preg_replace back-reference expansion of a "$" or
+         * "\" inside the RawValue.
+         *
+         * With zero or one wildcard, the sort cannot change the order.
+         */
+        if (count($rawWildcards) > 1) {
+            usort(
+                $rawWildcards,
+                function ($a, $b) {
+                    return strlen((string) $b) - strlen((string) $a);
+                }
+            );
+        }
+
+        foreach ($rawWildcards as $wildcard) {
+            /** @var RawValue $rawWildcardValue */
+            $rawWildcardValue = $processed[$wildcard];
+            $rawValue         = (string) $rawWildcardValue;
+            $placeholder      = substr((string) $wildcard, 0, 1) === ":"
+                ? substr((string) $wildcard, 1)
+                : (string) $wildcard;
+
+            /** @var string $sqlSelect */
+            $sqlSelect = preg_replace_callback(
+                "/:" . preg_quote($placeholder, "/") . "\\b/",
+                function ($matches) use ($rawValue) {
+                    return $rawValue;
+                },
+                $sqlSelect
+            );
+
+            unset($processed[$wildcard]);
+            unset($processedTypes[$wildcard]);
         }
 
         /**
@@ -1387,9 +1537,15 @@ class Query implements QueryInterface, InjectionAwareInterface
             if ($isSimpleStd) {
                 /**
                  * If the result is a simple standard object use an
-                 * Phalcon\Mvc\Model\Row as base
+                 * Phalcon\Mvc\Model\Row as base (or a custom subclass when set)
                  */
-                $resultObject = new Row();
+                if ($this->resultsetRowClass !== "") {
+                    $rowClass     = $this->resultsetRowClass;
+                    /** @var Row $resultObject */
+                    $resultObject = new $rowClass();
+                } else {
+                    $resultObject = new Row();
+                }
 
                 /**
                  * Standard objects can't keep snapshots
@@ -1405,15 +1561,15 @@ class Query implements QueryInterface, InjectionAwareInterface
                  * Get the column map
                  */
                 if (!Settings::get("orm.cast_on_hydrate")) {
-                    $simpleColumnMap = $this->metaData->getColumnMap($resultObject);
+                    $simpleColumnMap = $metaData->getColumnMap($resultObject);
                 } else {
-                    $columnMap      = $this->metaData->getColumnMap($resultObject);
-                    $typesColumnMap = $this->metaData->getDataTypes($resultObject);
+                    $columnMap      = $metaData->getColumnMap($resultObject);
+                    $typesColumnMap = $metaData->getDataTypes($resultObject);
 
                     if ($columnMap === null) {
                         $simpleColumnMap = [];
 
-                        foreach ($this->metaData->getAttributes($resultObject) as $attribute) {
+                        foreach ($metaData->getAttributes($resultObject) as $attribute) {
                             $simpleColumnMap[$attribute] = [
                                 $attribute,
                                 $typesColumnMap[$attribute],
@@ -1434,13 +1590,14 @@ class Query implements QueryInterface, InjectionAwareInterface
                 /**
                  * Check if the model keeps snapshots
                  */
-                $isKeepingSnapshots = (bool)$this->manager->isKeepingSnapshots($resultObject);
+                $isKeepingSnapshots = (bool)$manager->isKeepingSnapshots($resultObject);
             }
 
             if (
                 $resultObject instanceof ModelInterface &&
                 method_exists($resultObject, "getResultsetClass")
             ) {
+                /** @var string|null $resultsetClassName */
                 $resultsetClassName = $resultObject->getResultsetClass();
 
                 if ($resultsetClassName) {
@@ -1477,24 +1634,37 @@ class Query implements QueryInterface, InjectionAwareInterface
         /**
          * Complex resultsets may contain complete objects and scalars
          */
-        return new Complex($columns1, $resultData, $cache);
+        return new Complex($columns1, $resultData, $cache, $this->resultsetRowClass);
     }
 
     /**
      * Executes the UPDATE intermediate representation producing a
      * Phalcon\Mvc\Model\Query\Status
      *
-     * @param array $intermediate
-     * @param array $bindParams
-     * @param array $bindTypes
-     *
-     * @return StatusInterface
+     * @phpstan-param mvc_query_ir $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     final protected function executeUpdate(
         array $intermediate,
         array $bindParams,
         array $bindTypes
     ): StatusInterface {
+        /**
+         * prepareUpdate() stores the model names, the assigned columns and
+         * their values. Every column comes from getQualified(), so it has a
+         * name.
+         *
+         * @var array{
+         *     models: array<array-key, string>,
+         *     fields: array<array-key, array{name: string, balias?: string, ...}>,
+         *     values: array<array-key, array{
+         *         type: int,
+         *         value: array<array-key, mixed>,
+         *     }>,
+         *     ...
+         * } $intermediate
+         */
         $models = $intermediate["models"];
 
         if (isset($models[1])) {
@@ -1504,10 +1674,18 @@ class Query implements QueryInterface, InjectionAwareInterface
         $modelName = $models[0];
 
         /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
+        $manager = $this->manager;
+
+        /**
          * Load the model from the modelsManager or from the modelsInstances
          * property
          */
-        $model = $this->modelsInstances[$modelName] ?? $this->manager->load($modelName);
+        $model = $this->modelsInstances[$modelName] ?? $manager->load($modelName);
 
         $connection = $this->getWriteConnection(
             $model,
@@ -1567,11 +1745,11 @@ class Query implements QueryInterface, InjectionAwareInterface
                     unset($selectBindTypes[$wildcard]);
 
                     break;
-                /**
-                 * @todo duplicate branch
-                 */
-//                case Opcode::BPLACEHOLDER->value:
-//                    throw new Exception("Not supported");
+                    /**
+                     * @todo duplicate branch
+                     */
+                    //                case Opcode::BPLACEHOLDER->value:
+                    //                    throw new Exception("Not supported");
 
                 default:
                     $sqlExpr = $dialect->getSqlExpression($exprValue);
@@ -1602,15 +1780,23 @@ class Query implements QueryInterface, InjectionAwareInterface
 
                         foreach ($paramKeys as $paramKey) {
                             if (isset($bindParams[$paramKey])) {
+                                /**
+                                 * A named placeholder inside an expression
+                                 * binds a scalar value.
+                                 *
+                                 * @var float|int|string $paramValue
+                                 */
                                 $paramValue = $bindParams[$paramKey];
 
                                 if (is_int($paramValue) || is_float($paramValue)) {
+                                    /** @var string $sqlExpr */
                                     $sqlExpr = preg_replace(
                                         "/:" . preg_quote($paramKey, "/") . "\b/",
                                         (string) $paramValue,
                                         $sqlExpr
                                     );
                                 } else {
+                                    /** @var string $sqlExpr */
                                     $sqlExpr = preg_replace(
                                         "/:" . preg_quote($paramKey, "/") . "\b/",
                                         $connection->escapeString((string) $paramValue),
@@ -1634,6 +1820,12 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         /**
          * We need to query the records related to the update
+         */
+        /**
+         * The related records come from a SELECT, so they arrive in a
+         * resultset.
+         *
+         * @var Resultset<int, ModelInterface> $records
          */
         $records = $this->getRelatedRecords(
             $model,
@@ -1664,6 +1856,7 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         while ($records->valid()) {
             try {
+                /** @var ModelInterface $record */
                 $record = $records->current();
 
                 $record->assign($updateValues);
@@ -1699,10 +1892,11 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves an expression in a single call argument
      *
-     * @param array $argument
-     *
      * @return array|string[]
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $argument
+     * @phpstan-return array<array-key, mixed>
      */
     final protected function getCallArgument(array $argument): array
     {
@@ -1718,15 +1912,32 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves an expression in a single call argument
      *
-     * @param array $expr
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $expr
+     * @phpstan-return array<string, mixed>
      */
     final protected function getCaseExpression(array $expr): array
     {
+        /**
+         * A CASE node keeps the tested expression on the left and the list of
+         * WHEN clauses on the right. Only an ELSE clause has no right member.
+         *
+         * @var array{
+         *     left: array<array-key, mixed>,
+         *     right: array<array-key, mixed>,
+         *     ...
+         * } $expr
+         */
         $whenClauses = [];
 
+        /**
+         * @var array{
+         *     left: array<array-key, mixed>,
+         *     right?: array<array-key, mixed>,
+         *     ...
+         * } $whenExpr
+         */
         foreach ($expr["right"] as $whenExpr) {
             if (isset($whenExpr["right"])) {
                 $whenClauses[] = [
@@ -1752,11 +1963,11 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves an expression from its intermediate code into an array
      *
-     * @param array $expr
-     * @param bool  $quoting
-     *
      * @return array<array-key, list<array<string>>|string>
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $expr
+     * @phpstan-return array<array-key, mixed>
      */
     final protected function getExpression(array $expr, bool $quoting = true): array
     {
@@ -1764,6 +1975,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         $right = null;
 
         if (isset($expr["type"])) {
+            /** @var int|string $exprType */
             $exprType       = $expr["type"];
             $tempNotQuoting = true;
 
@@ -1772,6 +1984,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                  * Resolving the left part of the expression if any
                  */
                 if (isset($expr["left"])) {
+                    /** @var array<array-key, mixed> $exprLeft */
                     $exprLeft = $expr["left"];
                     $left     = $this->getExpression($exprLeft, $tempNotQuoting);
                 }
@@ -1780,6 +1993,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                  * Resolving the right part of the expression if any
                  */
                 if (isset($expr["right"])) {
+                    /** @var array<array-key, mixed> $exprRight */
                     $exprRight = $expr["right"];
                     $right     = $this->getExpression($exprRight, $tempNotQuoting);
                 }
@@ -1964,9 +2178,11 @@ class Query implements QueryInterface, InjectionAwareInterface
                 case Opcode::INTEGER->value:
                 case Opcode::DOUBLE->value:
                 case Opcode::HINTEGER->value:
+                    /** @var string $value */
+                    $value      = $expr["value"];
                     $exprReturn = [
                         "type"  => "literal",
-                        "value" => $expr["value"],
+                        "value" => $value,
                     ];
 
                     break;
@@ -1988,48 +2204,52 @@ class Query implements QueryInterface, InjectionAwareInterface
                     break;
 
                 case Opcode::STRING->value:
+                    /** @var string $value */
                     $value = $expr["value"];
 
                     if ($quoting) {
                         /**
-                         * Check if static literals have single quotes and
-                         * escape them
+                         * Keep the raw value and let the dialect escape it for
+                         * its own SQL syntax. Escaping here does not know the
+                         * target database, and a wrong escape lets the value
+                         * close the string and add SQL code.
                          */
-                        if (str_contains($value, "'")) {
-                            $escapedValue = $this->ormSingleQuotes($value);
-                        } else {
-                            $escapedValue = $value;
-                        }
-
-                        $exprValue = "'" . $escapedValue . "'";
+                        $exprReturn = [
+                            "type"   => "literal",
+                            "value"  => $value,
+                            "escape" => true,
+                        ];
                     } else {
-                        $exprValue = $value;
+                        $exprReturn = [
+                            "type"  => "literal",
+                            "value" => $value,
+                        ];
                     }
-
-                    $exprReturn = [
-                        "type"  => "literal",
-                        "value" => $exprValue,
-                    ];
 
                     break;
 
                 case Opcode::NPLACEHOLDER->value:
+                    /** @var string $value */
+                    $value      = $expr["value"];
                     $exprReturn = [
                         "type"  => "placeholder",
-                        "value" => str_replace("?", ":", $expr["value"]),
+                        "value" => str_replace("?", ":", $value),
                     ];
 
                     break;
 
                 case Opcode::SPLACEHOLDER->value:
+                    /** @var string $value */
+                    $value      = $expr["value"];
                     $exprReturn = [
                         "type"  => "placeholder",
-                        "value" => ":" . $expr["value"],
+                        "value" => ":" . $value,
                     ];
 
                     break;
 
                 case Opcode::BPLACEHOLDER->value:
+                    /** @var string $value */
                     $value = $expr["value"];
                     if (str_contains($value, ":")) {
                         $valueParts = explode(":", $value);
@@ -2297,9 +2517,24 @@ class Query implements QueryInterface, InjectionAwareInterface
                     break;
 
                 case Opcode::RAW_QUALIFIED->value:
+                    /**
+                     * A raw qualified name reaches this point only as a CAST
+                     * or CONVERT type. It must be a plain identifier, so a
+                     * crafted type cannot add SQL to the compiled statement.
+                     */
+                    /** @var string $exprName */
+                    $exprName = $expr["name"];
+
+                    if (!preg_match('/^\\\\?[a-zA-Z_][a-zA-Z0-9_\\\\:]*$/', $exprName)) {
+                        /** @var string $exprPhql */
+                        $exprPhql = $this->phql;
+
+                        throw new UnsafeIdentifier($exprName, $exprPhql);
+                    }
+
                     $exprReturn = [
                         "type"  => "literal",
-                        "value" => $expr["name"],
+                        "value" => $exprName,
                     ];
 
                     break;
@@ -2315,9 +2550,11 @@ class Query implements QueryInterface, InjectionAwareInterface
                     break;
 
                 case Opcode::SELECT->value:
+                    /** @var mvc_query_ast $subSelect */
+                    $subSelect  = $expr;
                     $exprReturn = [
                         "type"  => "select",
-                        "value" => $this->prepareSelect($expr, true),
+                        "value" => $this->prepareSelect($subSelect, true),
                     ];
 
                     break;
@@ -2432,6 +2669,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         if (isset($expr[0])) {
             $listItems = [];
 
+            /** @var array<array-key, mixed> $exprListItem */
             foreach ($expr as $exprListItem) {
                 $listItems[] = $this->getExpression($exprListItem);
             }
@@ -2448,13 +2686,37 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves an expression in a single call argument
      *
-     * @param array $expr
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $expr
+     * @phpstan-return array<string, mixed>
      */
     final protected function getFunctionCall(array $expr): array
     {
+        /**
+         * A function call node keeps the function name and, when the call has
+         * any, its argument list.
+         *
+         * @var array{
+         *     name: string,
+         *     arguments?: array<array-key, mixed>,
+         *     distinct?: mixed,
+         *     ...
+         * } $expr
+         */
+        $name = $expr["name"];
+
+        /**
+         * A function name must be a plain identifier, so a crafted name
+         * cannot add SQL to the compiled statement.
+         */
+        if (!preg_match('/^\\\\?[a-zA-Z_][a-zA-Z0-9_\\\\:]*$/', $name)) {
+            /** @var string $namePhql */
+            $namePhql = $this->phql;
+
+            throw new UnsafeIdentifier($name, $namePhql);
+        }
+
         if (isset($expr["arguments"])) {
             $arguments = $expr["arguments"];
             $distinct  = isset($expr["distinct"]) ? 1 : 0;
@@ -2463,6 +2725,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                 // There are more than one argument
                 $functionArgs = [];
 
+                /** @var array<array-key, mixed> $argument */
                 foreach ($arguments as $argument) {
                     $functionArgs[] = $this->getCallArgument($argument);
                 }
@@ -2498,10 +2761,11 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Returns a processed group clause for a SELECT statement
      *
-     * @param array $group
-     *
      * @return list<array<list<array<string>>|string>>
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $group
+     * @phpstan-return list<array<array-key, mixed>>
      */
     final protected function getGroupClause(array $group): array
     {
@@ -2511,6 +2775,7 @@ class Query implements QueryInterface, InjectionAwareInterface
              */
             $groupParts = [];
 
+            /** @var array<array-key, mixed> $groupItem */
             foreach ($group as $groupItem) {
                 $groupParts[] = $this->getExpression($groupItem);
             }
@@ -2526,20 +2791,24 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves a JOIN clause checking if the associated models exist
      *
-     * @param ManagerInterface $manager
-     * @param array            $join
-     *
      * @return array{
-     *     schema: null|string,
+     *     schema: string|null,
      *     source: string,
      *     modelName: string,
      *     model: ModelInterface
      * }
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $join
      */
     final protected function getJoin(ManagerInterface $manager, array $join): array
     {
         if (isset($join["qualified"])) {
+            /**
+             * A qualified name node carries the model name.
+             *
+             * @var array{type: int|string, name: string, ...} $qualified
+             */
             $qualified = $join["qualified"];
             if ($qualified["type"] == Opcode::QUALIFIED->value) {
                 $modelName = $qualified["name"];
@@ -2564,10 +2833,10 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Processes the JOINs in the query returning an internal representation for
      * the database dialect
      *
-     * @param array $select
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ir $select
+     * @phpstan-return array<array-key, mixed>
      */
     final protected function getJoins(array $select): array
     {
@@ -2586,8 +2855,15 @@ class Query implements QueryInterface, InjectionAwareInterface
         $joinPreCondition = [];
         $joinPrepared     = [];
 
+        /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
         $manager = $this->manager;
 
+        /** @var array<array-key, mixed> $tables */
         $tables = $select["tables"];
 
         if (!isset($tables[0])) {
@@ -2596,6 +2872,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $selectTables = $tables;
         }
 
+        /** @var array<array-key, mixed> $joins */
         $joins = $select["joins"];
 
         if (!isset($joins[0])) {
@@ -2604,6 +2881,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $selectJoins = $joins;
         }
 
+        /** @var array<array-key, mixed> $joinItem */
         foreach ($selectJoins as $joinItem) {
             /**
              * Check join alias
@@ -2624,6 +2902,7 @@ class Query implements QueryInterface, InjectionAwareInterface
              * Process join alias
              */
             if (isset($joinItem["alias"])) {
+                /** @var array{name: string, ...} $aliasExpr */
                 $aliasExpr = $joinItem["alias"];
                 $alias     = $aliasExpr["name"];
 
@@ -2755,6 +3034,7 @@ class Query implements QueryInterface, InjectionAwareInterface
              * Check for predefined conditions
              */
             if (isset($joinItem["conditions"])) {
+                /** @var array<array-key, mixed> $joinExpr */
                 $joinExpr                         = $joinItem["conditions"];
                 $joinPreCondition[$joinAliasName] = $this->getExpression($joinExpr);
             }
@@ -2767,7 +3047,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             foreach ($joinPrepared as $joinAliasName => $item) {
                 $joinType     = $joinTypes[$joinAliasName];
                 $joinSource   = $joinSources[$joinAliasName];
-                $preCondition = $joinPreCondition[$joinAliasName];
+                $preCondition = $joinPreCondition[$joinAliasName] ?? null;
                 $sqlJoins[]   = [
                     "type"       => $joinType,
                     "source"     => $joinSource,
@@ -2783,6 +3063,7 @@ class Query implements QueryInterface, InjectionAwareInterface
          */
         $fromModels = [];
 
+        /** @var array{qualifiedName: array{name: string, ...}, ...} $tableItem */
         foreach ($selectTables as $tableItem) {
             $fromModels[$tableItem["qualifiedName"]["name"]] = true;
         }
@@ -2855,22 +3136,20 @@ class Query implements QueryInterface, InjectionAwareInterface
                         /**
                          * Generate the conditions based on the type of join
                          */
+                        $joinArguments = [
+                            $joinType,
+                            $joinSource,
+                            $modelAlias,
+                            $joinAlias,
+                            $relation,
+                        ];
+
                         if (!$relation->isThrough()) {
-                            $sqlJoin = $this->getSingleJoin(
-                                $joinType,
-                                $joinSource,
-                                $modelAlias,
-                                $joinAlias,
-                                $relation
-                            );
+                            /** @var array<array-key, mixed> $sqlJoin */
+                            $sqlJoin = self::weakCallMethod($this, 'getSingleJoin', $joinArguments);
                         } else {
-                            $sqlJoin = $this->getMultiJoin(
-                                $joinType,
-                                $joinSource,
-                                $modelAlias,
-                                $joinAlias,
-                                $relation
-                            );
+                            /** @var array<array-key, mixed> $sqlJoin */
+                            $sqlJoin = self::weakCallMethod($this, 'getMultiJoin', $joinArguments);
                         }
 
                         /**
@@ -2916,10 +3195,9 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves a JOIN type
      *
-     * @param array $join
-     *
-     * @return string
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $join
      */
     final protected function getJoinType(array $join): string
     {
@@ -2927,6 +3205,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedSelectAst();
         }
 
+        /** @var int|string $type */
         $type = $join["type"];
         switch ($type) {
             case Opcode::INNERJOIN->value:
@@ -2951,13 +3230,22 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Returns a processed limit clause for a SELECT statement
      *
-     * @param array $limitClause
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $limitClause
+     * @phpstan-return array<string, mixed>
      */
     final protected function getLimitClause(array $limitClause): array
     {
+        /**
+         * Both members of a LIMIT clause are expression nodes.
+         *
+         * @var array{
+         *     number?: array<array-key, mixed>,
+         *     offset?: array<array-key, mixed>,
+         *     ...
+         * } $limitClause
+         */
         $limit = [];
 
         if (isset($limitClause["number"])) {
@@ -2974,14 +3262,12 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves joins involving many-to-many relations
      *
-     * @param string            $joinType
-     * @param string            $joinSource
-     * @param string            $modelAlias
-     * @param string            $joinAlias
-     * @param RelationInterface $relation
+     * @param string $joinSource
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed>|string $joinSource
+     * @phpstan-return array<array-key, mixed>
      */
     final protected function getMultiJoin(
         string $joinType,
@@ -3007,6 +3293,12 @@ class Query implements QueryInterface, InjectionAwareInterface
          */
         $intermediateModelName = $relation->getIntermediateModel();
 
+        /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
         $manager = $this->manager;
 
         /**
@@ -3053,6 +3345,14 @@ class Query implements QueryInterface, InjectionAwareInterface
         $referencedModelName = $relation->getReferencedModel();
 
         if (is_array($fields)) {
+            /**
+             * A relation that names several fields also names several
+             * intermediate fields.
+             *
+             * @var array<array-key, string> $intermediateFieldList
+             */
+            $intermediateFieldList = $intermediateFields;
+
             foreach ($fields as $field => $position) {
                 if (!isset($referencedFields[$position])) {
                     throw new JoinFieldCountMismatch($modelAlias, $joinAlias, (string) $this->phql);
@@ -3061,7 +3361,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                 /**
                  * Get the referenced field in the same position
                  */
-                $intermediateField = $intermediateFields[$position];
+                $intermediateField = $intermediateFieldList[$position];
 
                 /**
                  * Create a binary operation for the join conditions
@@ -3158,13 +3458,17 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Returns a processed order clause for a SELECT statement
      *
-     * @param array|string $order
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return array<array-key, mixed>
      */
-    final protected function getOrderClause(array | string $order): array
+    final protected function getOrderClause(mixed $order): array
     {
+        /**
+         * The parser returns one order item or a list of order items.
+         *
+         * @var array<array-key, mixed> $order
+         */
         if (!isset($order[0])) {
             $orderColumns = [$order];
         } else {
@@ -3173,6 +3477,12 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         $orderParts = [];
 
+        /**
+         * Each entry names the column and, when the statement sets one, the
+         * sort direction.
+         *
+         * @var array{column: array<array-key, mixed>, sort?: int|string, ...} $orderItem
+         */
         foreach ($orderColumns as $orderItem) {
             $orderPartExpr = $this->getExpression($orderItem["column"]);
 
@@ -3199,13 +3509,15 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Replaces the model's name to its source name in a qualified-name
      * expression
      *
-     * @param array $expr
-     *
      * @return string[]
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $expr
+     * @phpstan-return array<string, mixed>
      */
     final protected function getQualified(array $expr): array
     {
+        /** @var string $columnName */
         $columnName   = $expr["name"];
         $nestingLevel = $this->nestingLevel;
 
@@ -3228,12 +3540,19 @@ class Query implements QueryInterface, InjectionAwareInterface
             ];
         }
 
+        /**
+         * setDI() assigns the metadata service. A query runs only with a
+         * container set.
+         *
+         * @var MetaDataInterface $metaData
+         */
         $metaData = $this->metaData;
 
         /**
          * Check if the qualified name has a domain
          */
         if (isset($expr["domain"])) {
+            /** @var string $columnDomain */
             $columnDomain = $expr["domain"];
             $sqlAliases   = $this->sqlAliases;
 
@@ -3364,13 +3683,11 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Gets the read connection from the model if there is no transaction set
      * inside the query object
      *
-     * @param ModelInterface $model
-     * @param array|null     $intermediate
-     * @param array          $bindParams
-     * @param array          $bindTypes
-     *
-     * @return AdapterInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ir|null $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     protected function getReadConnection(
         ModelInterface $model,
@@ -3387,6 +3704,7 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         if (method_exists($model, "selectReadConnection")) {
             // use selectReadConnection() if implemented in extended Model class
+            /** @var AdapterInterface|null $connection */
             $connection = $model->selectReadConnection(
                 $intermediate,
                 $bindParams,
@@ -3406,14 +3724,12 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Query the records on which the UPDATE/DELETE operation will be done
      *
-     * @param ModelInterface $model
-     * @param array          $intermediate
-     * @param array          $bindParams
-     * @param array          $bindTypes
-     *
-     * @return ResultsetInterface
      * @throws Exception
      * @throws InvalidArgumentException
+     *
+     * @phpstan-param mvc_query_ir $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     final protected function getRelatedRecords(
         ModelInterface $model,
@@ -3464,21 +3780,32 @@ class Query implements QueryInterface, InjectionAwareInterface
          */
         $query = new self();
 
-        $query->setDI($this->container);
+        /**
+         * setDI() assigns the container. A query runs only with a container
+         * set.
+         *
+         * @var DiInterface $container
+         */
+        $container = $this->container;
+
+        $query->setDI($container);
         $query->setType(Opcode::SELECT->value);
         $query->setIntermediate($selectIr);
 
-        return $query->execute($bindParams, $bindTypes);
+        /** @var ResultsetInterface $records */
+        $records = $query->execute($bindParams, $bindTypes);
+
+        return $records;
     }
 
     /**
      * Resolves a column from its intermediate representation into an array
      * used to determine if the resultset produced is simple or complex
      *
-     * @param array $column
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $column
+     * @phpstan-return array<array-key, mixed>
      */
     final protected function getSelectColumn(array $column): array
     {
@@ -3486,6 +3813,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedSelectAst();
         }
 
+        /** @var int|string $columnType */
         $columnType = $column["type"];
         $sqlColumns = [];
 
@@ -3506,9 +3834,9 @@ class Query implements QueryInterface, InjectionAwareInterface
                     // Namespaced model names are kept verbatim so callers
                     // can readAttribute(Model::class). Only single-word
                     // model names get lcfirst'd (legacy behavior).
-                    "balias" => (strpos($modelName, '\\') !== false)
+                    "balias" => (self::weakCallArray('strpos', [$modelName, '\\']) !== false)
                         ? $modelName
-                        : lcfirst($modelName),
+                        : self::weakCallArray('lcfirst', [$modelName]),
                 ];
 
                 if ($eager !== null) {
@@ -3535,6 +3863,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             /**
              * We only allow the alias.*
              */
+            /** @var string $columnDomain */
             $columnDomain = $column["column"];
 
             if (!isset($sqlAliases[$columnDomain])) {
@@ -3598,6 +3927,7 @@ class Query implements QueryInterface, InjectionAwareInterface
              * The sql_column is a scalar type returning a simple string
              */
             $sqlColumn     = ["type" => "scalar"];
+            /** @var array<array-key, mixed> $columnData */
             $columnData    = $column["column"];
             $sqlExprColumn = $this->getExpression($columnData);
 
@@ -3627,18 +3957,13 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves joins involving has-one/belongs-to/has-many relations
      *
-     * @param string            $joinType
-     * @param string            $joinSource
-     * @param string            $modelAlias
-     * @param string            $joinAlias
-     * @param RelationInterface $relation
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return array<string, mixed>
      */
     final protected function getSingleJoin(
         string $joinType,
-        string $joinSource,
+        mixed $joinSource,
         string $modelAlias,
         string $joinAlias,
         RelationInterface $relation
@@ -3736,20 +4061,21 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Resolves a table in a SELECT statement checking if the model exists
      *
-     * @param ManagerInterface $manager
-     * @param array            $qualifiedName
-     *
      * @return array|string
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $qualifiedName
+     * @phpstan-return array<array-key, mixed>|string
      */
     final protected function getTable(
         ManagerInterface $manager,
         array $qualifiedName
-    ): array | string {
+    ) {
         if (!isset($qualifiedName["name"])) {
             throw new CorruptedSelectAst();
         }
 
+        /** @var string $modelName */
         $modelName = $qualifiedName["name"];
         $model     = $manager->load($modelName);
         $source    = $model->getSource();
@@ -3766,13 +4092,11 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Gets the write connection from the model if there is no transaction
      * inside the query object
      *
-     * @param ModelInterface $model
-     * @param array|null     $intermediate
-     * @param array          $bindParams
-     * @param array          $bindTypes
-     *
-     * @return AdapterInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ir|null $intermediate
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-param mvc_model_bind_types $bindTypes
      */
     protected function getWriteConnection(
         ModelInterface $model,
@@ -3788,6 +4112,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         }
 
         if (method_exists($model, "selectWriteConnection")) {
+            /** @var AdapterInterface|null $connection */
             $connection = $model->selectWriteConnection(
                 $intermediate,
                 $bindParams,
@@ -3808,8 +4133,9 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Analyzes a DELETE intermediate code and produces an array to be executed
      * later
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return mvc_query_ir
      */
     final protected function prepareDelete(): array
     {
@@ -3819,12 +4145,14 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedDeleteAst();
         }
 
+        /** @var array<array-key, mixed> $delete */
         $delete = $ast["delete"];
 
         if (!isset($delete["tables"])) {
             throw new CorruptedDeleteAst();
         }
 
+        /** @var array<array-key, mixed> $tables */
         $tables = $delete["tables"];
 
         /**
@@ -3845,8 +4173,15 @@ class Query implements QueryInterface, InjectionAwareInterface
             $deleteTables = $tables;
         }
 
+        /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
         $manager = $this->manager;
 
+        /** @var array{qualifiedName: array{name: string, ...}, alias?: string, ...} $table */
         foreach ($deleteTables as $table) {
             $qualifiedName = $table["qualifiedName"];
             $modelName     = $qualifiedName["name"];
@@ -3909,8 +4244,9 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Analyzes an INSERT intermediate code and produces an array to be executed
      * later
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return mvc_query_ir
      */
     final protected function prepareInsert(): array
     {
@@ -3923,6 +4259,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedInsertAst();
         }
 
+        /** @var array{name?: string, ...} $qualifiedName */
         $qualifiedName = $ast["qualifiedName"];
 
         // Check if the related model exists
@@ -3930,6 +4267,12 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedInsertAst();
         }
 
+        /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
         $manager   = $this->manager;
         $modelName = $qualifiedName["name"];
 
@@ -3944,6 +4287,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         $notQuoting = false;
         $exprValues = [];
 
+        /** @var array{type: int|string, ...} $exprValue */
         foreach ($ast["values"] as $exprValue) {
             // Resolve every expression in the "values" clause
             $exprValues[] = [
@@ -3957,12 +4301,20 @@ class Query implements QueryInterface, InjectionAwareInterface
             "table" => $source,
         ];
 
+        /**
+         * setDI() assigns the metadata service. A query runs only with a
+         * container set.
+         *
+         * @var MetaDataInterface $metaData
+         */
         $metaData = $this->metaData;
 
         if (isset($ast["fields"])) {
+            /** @var array<array-key, mixed> $fields */
             $fields    = $ast["fields"];
             $sqlFields = [];
 
+            /** @var array{name: string, ...} $field */
             foreach ($fields as $field) {
                 $name = $field["name"];
 
@@ -3986,11 +4338,10 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Analyzes a SELECT intermediate code and produces an array to be executed later
      *
-     * @param mixed|null $ast
-     * @param bool       $merge
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-param mvc_query_ast|null $ast
+     * @phpstan-return mvc_query_ir
      */
     final protected function prepareSelect(
         mixed $ast = null,
@@ -4000,6 +4351,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $ast = $this->ast;
         }
 
+        /** @var array<string, mixed> $select */
         $select = $ast["select"] ?? $ast;
 
         if (
@@ -4009,7 +4361,9 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedSelectAst();
         }
 
+        /** @var array<array-key, mixed> $tables */
         $tables  = $select["tables"];
+        /** @var array<array-key, mixed> $columns */
         $columns = $select["columns"];
 
         $this->nestingLevel++;
@@ -4085,6 +4439,14 @@ class Query implements QueryInterface, InjectionAwareInterface
         $number         = 0;
         $automaticJoins = [];
 
+        /**
+         * @var array{
+         *     qualifiedName: array{name: string, ...},
+         *     alias?: string,
+         *     with?: array<array-key, mixed>,
+         *     ...
+         * } $selectedModel
+         */
         foreach ($selectedModels as $selectedModel) {
             $qualifiedName = $selectedModel["qualifiedName"];
             $modelName     = $qualifiedName["name"];
@@ -4148,6 +4510,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                 }
 
                 // Simulate the definition of inner joins
+                /** @var array{name: string, ...} $withItem */
                 foreach ($withs as $withItem) {
                     $joinAlias     = "AA" . $number;
                     $relationModel = $withItem["name"];
@@ -4162,14 +4525,31 @@ class Query implements QueryInterface, InjectionAwareInterface
                         $relationModel = $relation->getReferencedModel();
                         $eagerType     = $relation->getType();
                     } else {
-                        $relation = $manager->getRelationsBetween(
+                        /**
+                         * Check for relations between models. The call gives
+                         * back an array of relations, or false when the models
+                         * have none.
+                         */
+                        $relations = $manager->getRelationsBetween(
                             $modelName,
                             $relationModel
                         );
 
-                        if (!is_object($relation)) {
+                        if (!is_array($relations)) {
                             throw new RelationshipNotFound($modelName, $relationModel, (string) $this->phql);
                         }
+
+                        /**
+                         * More than one relation must throw an exception
+                         */
+                        if (count($relations) != 1) {
+                            throw new AmbiguousJoinRelation($modelName, $relationModel, (string) $this->phql);
+                        }
+
+                        /**
+                         * Get the first relationship
+                         */
+                        $relation = $relations[0];
 
                         $bestAlias     = $relation->getOption("alias");
                         $relationModel = $relation->getReferencedModel();
@@ -4251,11 +4631,12 @@ class Query implements QueryInterface, InjectionAwareInterface
             }
         }
 
+        /** @var array<array-key, mixed> $joins */
         $joins = $select["joins"] ?? [];
 
         // Join existing JOINS with automatic Joins
-        if (count($joins)) {
-            if (count($automaticJoins)) {
+        if (!empty($joins)) {
+            if (!empty($automaticJoins)) {
                 if (isset($joins[0])) {
                     $select["joins"] = array_merge($joins, $automaticJoins);
                 } else {
@@ -4266,7 +4647,7 @@ class Query implements QueryInterface, InjectionAwareInterface
 
             $sqlJoins = $this->getJoins($select);
         } else {
-            if (count($automaticJoins)) {
+            if (!empty($automaticJoins)) {
                 $select["joins"] = $automaticJoins;
                 $sqlJoins        = $this->getJoins($select);
             } else {
@@ -4278,12 +4659,15 @@ class Query implements QueryInterface, InjectionAwareInterface
         $position         = 0;
         $sqlColumnAliases = [];
 
+        /** @var array{alias?: string, ...} $column */
         foreach ($selectColumns as $column) {
+            /** @var array<string, mixed> $sqlColumn */
             foreach ($this->getSelectColumn($column) as $sqlColumn) {
                 /**
                  * If "alias" is set, the user defined an alias for the column
                  */
                 if (isset($column["alias"])) {
+                    /** @var string $alias */
                     $alias = $column["alias"];
                     /**
                      * The best alias is the one provided by the user
@@ -4297,6 +4681,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                      * "balias" is the best alias chosen for the column
                      */
                     if (isset($sqlColumn["balias"])) {
+                        /** @var string $alias */
                         $alias              = $sqlColumn["balias"];
                         $sqlColumns[$alias] = $sqlColumn;
                     } else {
@@ -4325,7 +4710,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $sqlSelect["distinct"] = $select["distinct"];
         }
 
-        if (count($sqlJoins)) {
+        if (!empty($sqlJoins)) {
             $sqlSelect["joins"] = $sqlJoins;
         }
 
@@ -4377,8 +4762,9 @@ class Query implements QueryInterface, InjectionAwareInterface
      * Analyzes an UPDATE intermediate code and produces an array to be executed
      * later
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return mvc_query_ir
      */
     final protected function prepareUpdate(): array
     {
@@ -4388,6 +4774,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedUpdateAst();
         }
 
+        /** @var array<string, mixed> $update */
         $update = $ast["update"];
         if (
             !isset($update["tables"]) ||
@@ -4396,7 +4783,9 @@ class Query implements QueryInterface, InjectionAwareInterface
             throw new CorruptedUpdateAst();
         }
 
+        /** @var array<array-key, mixed> $tables */
         $tables = $update["tables"];
+        /** @var array<array-key, mixed> $values */
         $values = $update["values"];
 
         /**
@@ -4418,8 +4807,15 @@ class Query implements QueryInterface, InjectionAwareInterface
             $updateTables = $tables;
         }
 
+        /**
+         * setDI() assigns the models manager. A query runs only with a
+         * container set.
+         *
+         * @var ManagerInterface $manager
+         */
         $manager = $this->manager;
 
+        /** @var array{qualifiedName: array{name: string, ...}, alias?: string, ...} $table */
         foreach ($updateTables as $table) {
             $qualifiedName = $table["qualifiedName"];
             $modelName     = $qualifiedName["name"];
@@ -4499,6 +4895,13 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         $notQuoting = false;
 
+        /**
+         * @var array{
+         *     column: array<array-key, mixed>,
+         *     expr: array{type: int|string, ...},
+         *     ...
+         * } $updateValue
+         */
         foreach ($updateValues as $updateValue) {
             $sqlFields[] = $this->getExpression($updateValue["column"], $notQuoting);
             $exprColumn  = $updateValue["expr"];
@@ -4515,7 +4918,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             "values" => $sqlValues,
         ];
 
-        if (count($sqlJoins)) {
+        if (!empty($sqlJoins)) {
             $sqlUpdate["joins"] = $sqlJoins;
         }
 
@@ -4537,9 +4940,8 @@ class Query implements QueryInterface, InjectionAwareInterface
      * runtime (for instance via setSchema()/setSource() in initialize())
      * would otherwise see the value frozen at first parse. See #17020.
      *
-     * @param array $irPhql
-     *
-     * @return array
+     * @phpstan-param mvc_query_ir $irPhql
+     * @phpstan-return mvc_query_ir
      */
     final protected function refreshSchemasInIntermediate(array $irPhql): array
     {
@@ -4553,7 +4955,9 @@ class Query implements QueryInterface, InjectionAwareInterface
             return $irPhql;
         }
 
+        /** @var array<array-key, string> $models */
         $models = $irPhql["models"];
+        /** @var array<array-key, mixed> $tables */
         $tables = $irPhql["tables"];
 
         foreach ($models as $index => $modelName) {
@@ -4595,23 +4999,5 @@ class Query implements QueryInterface, InjectionAwareInterface
         $irPhql["tables"] = $tables;
 
         return $irPhql;
-    }
-
-    /**
-     * @param mixed $str
-     *
-     * @return mixed
-     */
-    private function ormSingleQuotes(mixed $str): mixed
-    {
-        // Check if input is a string
-        if (!is_string($str)) {
-            return $str;
-        }
-
-        // Replace unescaped single quotes with double single quotes
-        $escaped = preg_replace("/(?<!\\\\)'/", "''", $str);
-
-        return $escaped;
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,14 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Paginator\Adapter;
 
+use Phalcon\Contracts\Paginator\PaginatorTypes;
 use Phalcon\Mvc\Model\Query\Builder;
-use Phalcon\Paginator\Exception;
+use Phalcon\Mvc\Model\ResultsetInterface;
 use Phalcon\Paginator\Exceptions\InvalidBuilderInstance;
 use Phalcon\Paginator\Exceptions\InvalidCursorColumn;
 use Phalcon\Paginator\Exceptions\MissingRequiredParameter;
 use Phalcon\Paginator\RepositoryInterface;
 
-use function array_column;
 use function array_pop;
 use function count;
 use function is_numeric;
@@ -66,39 +66,36 @@ use function is_string;
  * // $page->getNext()    - cursor value to pass for the next page (0 means no more pages)
  * // $page->getCurrent() - cursor value used for this page (0 on first page)
  * ```
+ *
+ * @phpstan-import-type paginator_config from PaginatorTypes
+ * @phpstan-import-type paginator_cursor_items from PaginatorTypes
  */
 class QueryBuilderCursor extends AbstractAdapter
 {
     /**
      * Paginator's data
-     *
-     * @var Builder
      */
     protected Builder $builder;
 
     /**
      * The cursor value for the current page (null = first page)
-     *
-     * @var mixed
      */
     protected mixed $cursor = null;
 
     /**
      * The column used as the cursor (must be unique and indexed)
-     *
-     * @var string
      */
     protected string $cursorColumn;
 
     /**
      * Phalcon\Paginator\Adapter\QueryBuilderCursor
      *
-     * @param array $config = [
-     *     'limit'        => 10,
-     *     'builder'      => null,
-     *     'cursorColumn' => 'id',
-     *     'cursor'       => null
-     * ]
+     * @param paginator_config $config = [
+     *                                 'limit'        => 10,
+     *                                 'builder'      => null,
+     *                                 'cursorColumn' => 'id',
+     *                                 'cursor'       => null
+     *                                 ]
      */
     public function __construct(array $config)
     {
@@ -140,10 +137,8 @@ class QueryBuilderCursor extends AbstractAdapter
     /**
      * Get the current page number
      *
-     * Returns the cursor value used for this page, or 0 for the first page.
-     * Use getCursor() to retrieve the raw cursor value.
-     *
-     * @return int
+     * Returns the cursor value used for this page cast to int, or 0 for the
+     * first page. Use getCursor() to retrieve the raw cursor value.
      */
     public function getCurrentPage(): int
     {
@@ -151,13 +146,14 @@ class QueryBuilderCursor extends AbstractAdapter
             return 0;
         }
 
-        return (int) $this->cursor;
+        /** @var int|string $cursor */
+        $cursor = $this->cursor;
+
+        return (int) $cursor;
     }
 
     /**
      * Get the cursor value for the current page (null on first page)
-     *
-     * @return mixed
      */
     public function getCursor(): mixed
     {
@@ -166,8 +162,6 @@ class QueryBuilderCursor extends AbstractAdapter
 
     /**
      * Get the cursor column name
-     *
-     * @return string
      */
     public function getCursorColumn(): string
     {
@@ -176,8 +170,6 @@ class QueryBuilderCursor extends AbstractAdapter
 
     /**
      * Get query builder object
-     *
-     * @return Builder
      */
     public function getQueryBuilder(): Builder
     {
@@ -190,16 +182,18 @@ class QueryBuilderCursor extends AbstractAdapter
      * Fetches `limit + 1` rows from the builder. If the extra row is present
      * a next page exists; it is discarded and the cursor value of the last
      * included row is stored in the `next` repository property.
-     *
-     * @return RepositoryInterface
      */
     public function paginate(): RepositoryInterface
     {
         $builder       = clone $this->builder;
         $limit         = (int) $this->limitRows;
+        /** @var int|string|null $currentCursor */
         $currentCursor = $this->cursor;
         $currentPage   = ($currentCursor === null) ? 0 : (int) $currentCursor;
 
+        /**
+         * Append the keyset WHERE condition (skipped on the first page)
+         */
         if ($currentCursor !== null) {
             $builder->andWhere(
                 "[" . $this->cursorColumn . "] > :cursor:",
@@ -207,12 +201,24 @@ class QueryBuilderCursor extends AbstractAdapter
             );
         }
 
+        /**
+         * Fetch one extra row to detect whether a next page exists
+         */
         $builder->limit($limit + 1);
 
-        $query  = $builder->getQuery();
-        $result = $query->execute();
-        $items  = $result->toArray();
+        $query = $builder->getQuery();
 
+        /** @var ResultsetInterface $result */
+        $result = $query->execute();
+
+        /** @var paginator_cursor_items $items */
+        $items = $result->toArray();
+
+        /**
+         * If we received more rows than the page size a next page exists.
+         * Discard the lookahead row and record the cursor of the last
+         * included row so the caller can advance to the next page.
+         */
         if (count($items) > $limit) {
             array_pop($items);
 
@@ -250,10 +256,6 @@ class QueryBuilderCursor extends AbstractAdapter
      *
      * Pass the value returned by Repository::getNext() to advance to the
      * next page, or null to restart from the first page.
-     *
-     * @param mixed $cursor
-     *
-     * @return QueryBuilderCursor
      */
     public function setCursor(mixed $cursor): static
     {
@@ -264,10 +266,6 @@ class QueryBuilderCursor extends AbstractAdapter
 
     /**
      * Set query builder object
-     *
-     * @param Builder $builder
-     *
-     * @return QueryBuilderCursor
      */
     public function setQueryBuilder(Builder $builder): static
     {

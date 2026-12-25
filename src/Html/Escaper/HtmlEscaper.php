@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -24,21 +24,11 @@ use function htmlspecialchars;
  */
 class HtmlEscaper extends AbstractEscaper
 {
-    /**
-     * @param string|null $input
-     *
-     * @return string
-     */
     public function __invoke(string | null $input = null): string
     {
         return $this->escape($input);
     }
 
-    /**
-     * @param string|null $input
-     *
-     * @return string
-     */
     public function escape(string | null $input = null): string
     {
         if (null === $input) {

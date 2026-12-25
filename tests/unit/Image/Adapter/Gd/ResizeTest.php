@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -185,7 +185,7 @@ final class ResizeTest extends AbstractUnitTestCase
 
         $source = Talon::settings()->supportPath('assets/images/example-jpg.jpg');
 
-        $original = new Gd($source);
+        $original     = new Gd($source);
         $sourceWidth  = $original->getWidth();
         $sourceHeight = $original->getHeight();
 

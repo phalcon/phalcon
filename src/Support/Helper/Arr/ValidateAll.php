@@ -13,26 +13,20 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Arr;
 
-use Phalcon\Traits\Support\Helper\Arr\FilterTrait;
-
 use function count;
+use function is_callable;
 
 /**
  * Returns `true` if the provided function returns `true` for all elements of
  * the collection, `false` otherwise.
  */
-class ValidateAll
+class ValidateAll extends AbstractArr
 {
-    use FilterTrait;
-
     /**
      * @param array<array-key, mixed> $collection
-     * @param callable                $method
-     *
-     * @return bool
      */
-    public function __invoke(array $collection, callable $method): bool
+    public function __invoke(array $collection, mixed $method): bool
     {
-        return count($this->toFilter($collection, $method)) === count($collection);
+        return count($this->toFilter($collection, is_callable($method) ? $method : null)) === count($collection);
     }
 }

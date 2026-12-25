@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by lcobucci/clock
@@ -32,9 +32,6 @@ use const PHP_VERSION_ID;
 
 final class FrozenClock implements ClockInterface
 {
-    /**
-     * @var DateTimeImmutable
-     */
     private DateTimeImmutable $now;
 
     public function __construct(DateTimeImmutable $now)
@@ -49,7 +46,7 @@ final class FrozenClock implements ClockInterface
     {
         return new FrozenClock(
             new DateTimeImmutable(
-                'now',
+                "now",
                 new DateTimeZone(date_default_timezone_get())
             )
         );
@@ -61,7 +58,7 @@ final class FrozenClock implements ClockInterface
     public static function fromUTC(): FrozenClock
     {
         return new FrozenClock(
-            new DateTimeImmutable('now', new DateTimeZone('UTC'))
+            new DateTimeImmutable("now", new DateTimeZone("UTC"))
         );
     }
 

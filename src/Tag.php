@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,12 +18,16 @@ use Phalcon\Di\DiInterface;
 use Phalcon\Html\Escaper\EscaperInterface;
 use Phalcon\Html\Link\Link;
 use Phalcon\Html\Link\Serializer\Header;
+use Phalcon\Http\ResponseInterface;
 use Phalcon\Mvc\Url;
 use Phalcon\Mvc\Url\UrlInterface;
 use Phalcon\Support\Helper\Str\Friendly;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Tag\Exception;
 use Phalcon\Tag\Select;
+use Stringable;
 
+use function array_key_exists;
 use function array_merge;
 use function array_reverse;
 use function htmlspecialchars;
@@ -32,6 +36,8 @@ use function is_array;
 use function is_resource;
 use function is_scalar;
 use function is_string;
+use function method_exists;
+use function preg_replace;
 use function str_replace;
 
 use const PHP_EOL;
@@ -40,85 +46,74 @@ use const PHP_EOL;
  * Phalcon\Tag is designed to simplify building of HTML tags.
  * It provides a set of helpers to generate HTML in a dynamic way.
  * This component is a class that you can extend to add more helpers.
+ *
+ * @phpstan-type tag_parameters array<array-key, mixed>
+ * @phpstan-type tag_attributes array<array-key, mixed>
+ * @phpstan-type tag_display_values array<array-key, scalar|null>
+ * @phpstan-type tag_title_parts array<array-key, string>
+ * @phpstan-type tag_select_data array<array-key, mixed>
  */
 class Tag
 {
+    use WeakTypesTrait;
+
     public const HTML32               = 1;
+
     public const HTML401_FRAMESET     = 4;
+
     public const HTML401_STRICT       = 2;
+
     public const HTML401_TRANSITIONAL = 3;
+
     public const HTML5                = 5;
+
     public const XHTML10_FRAMESET     = 8;
+
     public const XHTML10_STRICT       = 6;
+
     public const XHTML10_TRANSITIONAL = 7;
+
     public const XHTML11              = 9;
+
     public const XHTML20              = 10;
+
     public const XHTML5               = 11;
 
-    /**
-     * @var bool
-     */
-    protected static bool $autoEscape = true;
+    protected static bool $autoEscape              = true;
 
-    /**
-     * DI Container
-     *
-     * @var DiInterface|null
-     */
     protected static DiInterface | null $container = null;
 
     /**
-     * Pre-assigned values for components
-     *
-     * @var array
+     * @phpstan-var tag_display_values
      */
-    protected static array $displayValues;
+    protected static array $displayValues = [];
 
     /**
-     * @var array
+     * @phpstan-var tag_title_parts
      */
     protected static array $documentAppendTitle = [];
 
     /**
-     * @var array
+     * @phpstan-var tag_title_parts
      */
-    protected static array $documentPrependTitle = [];
+    protected static array $documentPrependTitle             = [];
 
-    /**
-     * HTML document title
-     *
-     * @var string|null
-     */
-    protected static string | null $documentTitle = "";
+    protected static string | null $documentTitle            = "";
 
-    /**
-     * @var string|null
-     */
-    protected static string | null $documentTitleSeparator = "";
+    protected static string | null $documentTitleSeparator   = "";
 
-    /**
-     * @var int
-     */
-    protected static int $documentType = 11;
+    protected static int $documentType                       = 11;
 
-    /**
-     * @var EscaperInterface|null
-     */
     protected static EscaperInterface | null $escaperService = null;
 
-    /**
-     * @var UrlInterface|null
-     */
-    protected static UrlInterface | null $urlService = null;
+    protected static UrlInterface | null $urlService         = null;
 
     /**
      * Appends a text to current document title
      *
-     * @param array|string $title
-     *
-     * @return void
+     * @phpstan-param tag_title_parts|string $title
      */
-    public static function appendTitle(array | string $title): void
+    public static function appendTitle(mixed $title): void
     {
         if (is_array($title)) {
             self::$documentAppendTitle = $title;
@@ -130,16 +125,16 @@ class Tag
     /**
      * Builds an HTML input[type="check"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
      */
-    public static function checkField(array | string $parameters): string
+    public static function checkField(mixed $parameters): string
     {
         return self::inputFieldChecked("checkbox", $parameters);
     }
@@ -147,17 +142,16 @@ class Tag
     /**
      * Builds an HTML input[type="color"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function colorField(array | string $parameters): string
+    public static function colorField(mixed $parameters): string
     {
         return self::inputField("color", $parameters);
     }
@@ -165,17 +159,16 @@ class Tag
     /**
      * Builds an HTML input[type="date"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function dateField(array | string $parameters): string
+    public static function dateField(mixed $parameters): string
     {
         return self::inputField("date", $parameters);
     }
@@ -183,17 +176,16 @@ class Tag
     /**
      * Builds an HTML input[type="datetime"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function dateTimeField(array | string $parameters): string
+    public static function dateTimeField(mixed $parameters): string
     {
         return self::inputField("datetime", $parameters);
     }
@@ -201,28 +193,22 @@ class Tag
     /**
      * Builds an HTML input[type="datetime-local"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function dateTimeLocalField(array | string $parameters): string
+    public static function dateTimeLocalField(mixed $parameters): string
     {
         return self::inputField("datetime-local", $parameters);
     }
 
     /**
      * Alias of Phalcon\Tag::setDefault()
-     *
-     * @param string $id
-     * @param mixed  $value
-     *
-     * @return void
      */
     public static function displayTo(string $id, mixed $value): void
     {
@@ -232,25 +218,22 @@ class Tag
     /**
      * Builds an HTML input[type="email"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function emailField(array | string $parameters): string
+    public static function emailField(mixed $parameters): string
     {
         return self::inputField("email", $parameters);
     }
 
     /**
      * Builds an HTML close FORM tag
-     *
-     * @return string
      */
     public static function endForm(): string
     {
@@ -260,17 +243,16 @@ class Tag
     /**
      * Builds an HTML input[type="file"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function fileField(array | string $parameters): string
+    public static function fileField(mixed $parameters): string
     {
         return self::inputField("file", $parameters);
     }
@@ -278,25 +260,31 @@ class Tag
     /**
      * Builds an HTML FORM tag
      *
-     * @param array|string $parameters = [
-     *                                 'method'     => 'post',
-     *                                 'action'     => '',
-     *                                 'parameters' => '',
-     *                                 'name'       => '',
-     *                                 'class'      => '',
-     *                                 'id'         => '',
-     *                                 ]
+     * @phpstan-param tag_parameters|string $parameters
      *
-     * @return string
-     * @throws Exception
-     * @throws Url\Exception
+     * @param array|string $parameters = [
+     *                                 'method' => 'post',
+     *                                 'action' => '',
+     *                                 'parameters' => '',
+     *                                 'name' => '',
+     *                                 'class' => '',
+     *                                 'id' => ''
+     *                                 ]
      */
-    public static function formLegacy(array | string $parameters): string
+    public static function formLegacy(mixed $parameters): string
     {
         $params = !is_array($parameters) ? [$parameters] : $parameters;
 
-        $paramsAction = $params[0] ?? "";
-        $paramsAction = $params["action"] ?? $paramsAction;
+        /**
+         * The first parameter comes before the "action" parameter. A key with
+         * a null value is a value, as with Zephir `fetch`
+         */
+        $paramsAction = null;
+        if (array_key_exists(0, $params)) {
+            $paramsAction = $params[0];
+        } elseif (array_key_exists("action", $params)) {
+            $paramsAction = $params["action"];
+        }
 
         /**
          * By default, the method is POST
@@ -306,16 +294,16 @@ class Tag
         $action = null;
 
         if (!empty($paramsAction)) {
-            $action = self::getUrlService()
-                          ->get($paramsAction)
-            ;
+            $action = self::getUrlService()->get($paramsAction);
         }
 
         /**
          * Check for extra parameters
          */
-        if (isset($params["parameters"])) {
-            $action .= "?" . $params["parameters"];
+        if (array_key_exists("parameters", $params)) {
+            /** @var string $extra */
+            $extra   = $params["parameters"];
+            $action .= "?" . $extra;
         }
 
         if (!empty($action)) {
@@ -328,19 +316,13 @@ class Tag
     /**
      * Converts texts into URL-friendly titles
      *
-     * @param string       $text
-     * @param string       $separator
-     * @param bool         $lowercase
-     * @param array|string $replace
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param array<array-key, string>|string $replace
      */
     public static function friendlyTitle(
         string $text,
         string $separator = "-",
         bool $lowercase = true,
-        array | string $replace = []
+        mixed $replace = null
     ): string {
         try {
             return (new Friendly())->__invoke($text, $separator, $lowercase, $replace);
@@ -351,16 +333,24 @@ class Tag
 
     /**
      * Internally gets the request dispatcher
-     *
-     * @return DiInterface
      */
     public static function getDI(): DiInterface
     {
-        if (null === self::$container) {
-            self::$container = Di::getDefault();
+        $container = self::$container;
+
+        if (null === $container) {
+            $container = Di::getDefault();
+
+            if (!($container instanceof DiInterface)) {
+                throw new Exception(
+                    "A dependency injection container is required"
+                );
+            }
+
+            self::$container = $container;
         }
 
-        return self::$container;
+        return $container;
     }
 
     /**
@@ -411,18 +401,15 @@ class Tag
     /**
      * Obtains the 'escaper' service if required
      *
-     * @param array $parameters
-     *
-     * @return EscaperInterface|null
-     * @throws Exception
+     * @phpstan-param tag_parameters $params
      */
-    public static function getEscaper(array $parameters): EscaperInterface | null
+    public static function getEscaper(array $params): EscaperInterface | null
     {
-        $autoescape = isset($parameters["escape"])
-            ? $parameters["escape"]
+        $autoescape = array_key_exists("escape", $params)
+            ? $params["escape"]
             : self::$autoEscape;
 
-        if (true !== $autoescape) {
+        if (!$autoescape) {
             return null;
         }
 
@@ -431,33 +418,22 @@ class Tag
 
     /**
      * Returns an Escaper service from the default DI
-     *
-     * @return EscaperInterface
-     * @throws Exception
      */
     public static function getEscaperService(): EscaperInterface
     {
-        if (null === self::$escaperService) {
-            $container = self::getDI();
+        $escaper = self::$escaperService;
 
-            if ($container instanceof DiInterface) {
-                self::$escaperService = $container->getShared("escaper");
-            } else {
-                self::$escaperService = $container->get("escaper");
-            }
+        if (null === $escaper) {
+            /** @var EscaperInterface $escaper */
+            $escaper              = self::getDI()->getShared("escaper");
+            self::$escaperService = $escaper;
         }
 
-        return self::$escaperService;
+        return $escaper;
     }
 
     /**
      * Gets the current document title. The title will be automatically escaped.
-     *
-     * @param bool $prepend
-     * @param bool $append
-     *
-     * @return string
-     * @throws Exception
      */
     public static function getTitle(
         bool $prepend = true,
@@ -466,8 +442,10 @@ class Tag
         $escaper                = self::getEscaperService();
         $items                  = [];
         $output                 = "";
-        $documentTitle          = $escaper->html(self::$documentTitle);
-        $documentTitleSeparator = $escaper->html(self::$documentTitleSeparator);
+        $documentTitle          = $escaper->html(self::$documentTitle ?? "");
+        $documentTitleSeparator = $escaper->html(
+            self::$documentTitleSeparator ?? ""
+        );
 
         if (true === $prepend) {
             $documentPrependTitle = self::$documentPrependTitle;
@@ -475,7 +453,7 @@ class Tag
             if (!empty($documentPrependTitle)) {
                 $reverse = array_reverse($documentPrependTitle);
                 foreach ($reverse as $title) {
-                    $items[] = $escaper->html($title);
+                    $items[] = self::weakCallMethod($escaper, 'html', [$title]);
                 }
             }
         }
@@ -489,7 +467,7 @@ class Tag
 
             if (!empty($documentAppendTitle)) {
                 foreach ($documentAppendTitle as $title) {
-                    $items[] = $escaper->html($title);
+                    $items[] = self::weakCallMethod($escaper, 'html', [$title]);
                 }
             }
         }
@@ -499,6 +477,7 @@ class Tag
         }
 
         if (!empty($items)) {
+            /** @var array<string> $items */
             $output = implode($documentTitleSeparator, $items);
         }
 
@@ -507,58 +486,57 @@ class Tag
 
     /**
      * Gets the current document title separator
-     *
-     * @return string
      */
     public static function getTitleSeparator(): string
     {
-        return self::$documentTitleSeparator;
+        return self::$documentTitleSeparator ?? "";
     }
 
     /**
      * Returns a URL service from the default DI
-     *
-     * @return Url
-     * @throws Exception
      */
-    public static function getUrlService(): Url
+    public static function getUrlService(): UrlInterface
     {
-        if (null === self::$urlService) {
-            $container = self::getDI();
+        $url = self::$urlService;
 
-            if ($container instanceof DiInterface) {
-                self::$urlService = $container->getShared("url");
-            } else {
-                self::$urlService = $container->get("url");
-            }
+        if (null === $url) {
+            /** @var UrlInterface $url */
+            $url              = self::getDI()->getShared("url");
+            self::$urlService = $url;
         }
 
-        return self::$urlService;
+        return $url;
     }
 
     /**
      * Every helper calls this function to check whether a component has a
      * predefined value using Phalcon\Tag::setDefault() or value from $_POST
      *
-     * @param int|string $name
-     * @param array      $parameters
-     *
-     * @return mixed|null
+     * @phpstan-param tag_parameters $params
      */
-    public static function getValue(int | string $name, array $parameters = [])
+    public static function getValue(mixed $name, array $params = []): mixed
     {
-        $value = $parameters["value"] ?? null;
+        /**
+         * A "value" parameter that is null is a value, as with Zephir `fetch`
+         */
+        if (array_key_exists("value", $params)) {
+            return $params["value"];
+        }
+
+        /**
+         * Check if there is a predefined value for it. A name that is not a
+         * valid array key gives a TypeError, as in cphalcon
+         *
+         * @var array-key $name
+         */
+        $value = isset(self::$displayValues[$name])
+            ? self::$displayValues[$name]
+            : null;
         if (null === $value) {
             /**
-             * Check if there is a predefined value for it
+             * Check if there is a post value for the item
              */
-            $value = self::$displayValues[$name] ?? null;
-            if (null === $value) {
-                /**
-                 * Check if there is a post value for the item
-                 */
-                $value = $_POST[$name] ?? null;
-            }
+            $value = $_POST[$name] ?? null;
         }
 
         return $value;
@@ -567,15 +545,14 @@ class Tag
     /**
      * Check if a helper has a default value set using Phalcon\Tag::setDefault()
      * or value from $_POST
-     *
-     * @param int|string $name
-     *
-     * @return bool
      */
-    public static function hasValue(int | string $name): bool
+    public static function hasValue(mixed $name): bool
     {
         /**
-         * Check if there is a predefined or a POST value for it
+         * Check if there is a predefined or a POST value for it. A name that
+         * is not a valid array key gives a TypeError, as in cphalcon
+         *
+         * @var array-key $name
          */
         return isset(self::$displayValues[$name]) || isset($_POST[$name]);
     }
@@ -583,18 +560,17 @@ class Tag
     /**
      * Builds a HTML input[type="hidden"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
      *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function hiddenField(array | string $parameters): string
+    public static function hiddenField(mixed $parameters): string
     {
         return self::inputField("hidden", $parameters);
     }
@@ -602,28 +578,27 @@ class Tag
     /**
      * Builds HTML IMG tags
      *
-     * @param array|string $parameters = [
-     *                                 'src'   => '',
-     *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 ]
-     * @param bool         $local
+     * @phpstan-param tag_parameters|string $parameters
      *
-     * @return string
-     * @throws Exception
-     * @throws Url\Exception
+     * @param array|string $parameters = [
+     *                                 'src' => '',
+     *                                 'class' => '',
+     *                                 'id' => '',
+     *                                 'name' => ''
+     *                                 ]
      */
     public static function image(
-        array | string $parameters = [],
+        mixed $parameters = null,
         bool $local = true
     ): string {
-        $params = $parameters;
-        if (is_string($params)) {
-            $params = [$params];
-            if (isset($params[1])) {
-                $local = (bool)$params[1];
-            }
+        $params = is_array($parameters) ? $parameters : [$parameters];
+
+        /**
+         * A positional index 1 overrides the method argument, matching
+         * javascriptInclude() and stylesheetLink().
+         */
+        if (isset($params[1])) {
+            $local = (bool)$params[1];
         }
 
         if (!isset($params["src"])) {
@@ -634,9 +609,7 @@ class Tag
          * Use the "url" service if the URI is local
          */
         if (true === $local) {
-            $params["src"] = self::getUrlService()
-                                 ->getStatic($params["src"])
-            ;
+            $params["src"] = self::getStaticUrl($params["src"]);
         }
 
         $code = self::renderAttributes("<img", $params);
@@ -652,17 +625,16 @@ class Tag
     /**
      * Builds an HTML input[type="image"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'name'  => '',
-     *                                 'src'   => '',
-     *                                 'id'    => ''
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function imageInput(array | string $parameters): string
+    public static function imageInput(mixed $parameters): string
     {
         return self::inputField("image", $parameters, true);
     }
@@ -670,26 +642,20 @@ class Tag
     /**
      * Builds a SCRIPT[type="javascript"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'local' => false,
-     *                                 'src'   => '',
-     *                                 'type'  => 'text/javascript'
-     *                                 'rel'   => ''
+     *                                 'src' => '',
+     *                                 'type' => 'text/javascript'
+     *                                 'rel' => ''
      *                                 ]
-     * @param bool         $local
-     *
-     * @return string
-     * @throws Exception
-     * @throws Url\Exception
      */
     public static function javascriptInclude(
-        array | string $parameters = [],
+        mixed $parameters = null,
         bool $local = true
     ): string {
-        $params = $parameters;
-        if (is_string($params)) {
-            $params = [$params];
-        }
+        $params = is_array($parameters) ? $parameters : [$parameters];
 
         if (isset($params[1])) {
             $local = (bool)$params[1];
@@ -716,9 +682,7 @@ class Tag
          * URLs are generated through the "url" service
          */
         if (true === $local) {
-            $params["src"] = self::getUrlService()
-                                 ->getStatic($params["src"])
-            ;
+            $params["src"] = self::getStaticUrl($params["src"]);
         }
 
         return self::renderAttributes("<script", $params)
@@ -728,54 +692,53 @@ class Tag
     /**
      * Builds an HTML A tag using framework conventions
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'action' => '',
-     *                                 'text'   => '',
-     *                                 'local'  => false,
-     *                                 'query'  => '',
-     *                                 'class'  => '',
-     *                                 'name'   => '',
-     *                                 'href'   => '',
-     *                                 'id'     => '',
+     *                                 'text' => '',
+     *                                 'local' => false,
+     *                                 'query' => '',
+     *                                 'class' => '',
+     *                                 'name' => '',
+     *                                 'href' => '',
+     *                                 'id' => ''
      *                                 ]
-     * @param string|null  $text
-     * @param bool         $local
-     *
-     * @return string
-     * @throws Exception
-     * @throws Url\Exception
      */
     public static function linkTo(
-        array | string $parameters,
-        string | null $text = null,
-        bool $local = true
+        mixed $parameters,
+        mixed $text = null,
+        mixed $local = true
     ): string {
-        $params = $parameters;
-        if (is_string($parameters)) {
-            $params = [$parameters, $text, $local];
-        }
+        $params = is_array($parameters)
+            ? $parameters
+            : [$parameters, $text, $local];
 
-        if (!isset($params[0])) {
-            $action = $params["action"] ?? "";
-            if (isset($params["action"])) {
-                unset($params["action"]);
-            }
-        } else {
+        /**
+         * A key with a null value is a value, as with Zephir `fetch`
+         */
+        $action = "";
+        if (array_key_exists(0, $params)) {
             $action = $params[0];
+        } elseif (array_key_exists("action", $params)) {
+            $action = $params["action"];
+            unset($params["action"]);
         }
 
-        if (!isset($params[1])) {
-            $text = $params["text"] ?? "";
-            unset($params["text"]);
-        } else {
+        $text = "";
+        if (array_key_exists(1, $params)) {
             $text = $params[1];
+        } elseif (array_key_exists("text", $params)) {
+            $text = $params["text"];
+            unset($params["text"]);
         }
 
-        if (!isset($params[2])) {
-            $local = $params["local"] ?? true;
-            unset($params["local"]);
-        } else {
+        $local = true;
+        if (array_key_exists(2, $params)) {
             $local = $params[2];
+        } elseif (array_key_exists("local", $params)) {
+            $local = $params["local"];
+            unset($params["local"]);
         }
 
         $query = $params["query"] ?? null;
@@ -783,27 +746,30 @@ class Tag
             unset($params["query"]);
         }
 
-        $url            = self::getUrlService();
-        $params["href"] = $url->get($action, $query, $local);
+        $params["href"] = self::weakCallMethod(
+            self::getUrlService(),
+            "get",
+            [$action, is_array($query) ? $query : null, $local]
+        );
 
         return self::renderAttributes("<a", $params)
-            . ">" . $text . "</a>";
+            . ">" . htmlspecialchars(self::toStringValue($text)) . "</a>";
     }
 
     /**
      * Builds an HTML input[type="month"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function monthField(array | string $parameters): string
+    public static function monthField(mixed $parameters): string
     {
         return self::inputField("month", $parameters);
     }
@@ -811,17 +777,17 @@ class Tag
     /**
      * Builds an HTML input[type="number"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function numericField(array | string $parameters): string
+    public static function numericField(mixed $parameters): string
     {
         return self::inputField("number", $parameters);
     }
@@ -829,17 +795,17 @@ class Tag
     /**
      * Builds a HTML input[type="password"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function passwordField(array | string $parameters): string
+    public static function passwordField(mixed $parameters): string
     {
         return self::inputField("password", $parameters);
     }
@@ -847,21 +813,16 @@ class Tag
     /**
      * Parses the preload element passed and sets the necessary link headers
      *
-     * @param array|string $parameters
-     *
-     * @return string
+     * @phpstan-param tag_parameters|string $parameters
      */
-    public static function preload(array | string $parameters): string
+    public static function preload(mixed $parameters): string
     {
-        $params = $parameters;
-        if (is_string($params)) {
-            $params = [$params];
-        }
+        $params = is_array($parameters) ? $parameters : [$parameters];
 
         /**
          * Grab the element
          */
-        $href = $params[0];
+        $href = self::toStringValue($params[0]);
 
         $container = self::getDI();
 
@@ -870,11 +831,16 @@ class Tag
          */
         if (true === $container->has("response")) {
             $attributes = $params[1] ?? ["as" => "style"];
+            if (!is_array($attributes)) {
+                $attributes = ["as" => "style"];
+            }
 
             /**
              * href comes wrapped with ''. Remove them
              */
+            /** @var ResponseInterface $response */
             $response = $container->get("response");
+            /** @var array<string, array<string>|bool|float|int|string|null> $attributes */
             $link     = new Link(
                 "preload",
                 str_replace("'", "", $href),
@@ -891,11 +857,9 @@ class Tag
     /**
      * Prepends a text to current document title
      *
-     * @param array|string $title
-     *
-     * @return void
+     * @phpstan-param tag_title_parts|string $title
      */
-    public static function prependTitle(array | string $title): void
+    public static function prependTitle(mixed $title): void
     {
         if (is_array($title)) {
             self::$documentPrependTitle = $title;
@@ -907,16 +871,17 @@ class Tag
     /**
      * Builds an HTML input[type="radio"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
      */
-    public static function radioField(array | string $parameters): string
+    public static function radioField(mixed $parameters): string
     {
         return self::inputFieldChecked("radio", $parameters);
     }
@@ -924,17 +889,17 @@ class Tag
     /**
      * Builds an HTML input[type="range"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'id'    => '',
-     *                                 'name'  => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function rangeField(array | string $parameters): string
+    public static function rangeField(mixed $parameters): string
     {
         return self::inputField("range", $parameters);
     }
@@ -942,22 +907,20 @@ class Tag
     /**
      * Renders parameters keeping order in their HTML attributes
      *
-     * @param string $code
-     * @param array  $attributes = [
-     *                           'rel'    => null,
-     *                           'type'   => null,
-     *                           'for'    => null,
-     *                           'src'    => null,
-     *                           'href'   => null,
-     *                           'action' => null,
-     *                           'id'     => null,
-     *                           'name'   => null,
-     *                           'value'  => null,
-     *                           'class'  => null,
-     *                           ]
+     * @param array $attributes = [
+     *                          'rel' => null,
+     *                          'type' => null,
+     *                          'for' => null,
+     *                          'src' => null,
+     *                          'href' => null,
+     *                          'action' => null,
+     *                          'id' => null,
+     *                          'name' => null,
+     *                          'value' => null,
+     *                          'class' => null
+     *                          ]
      *
-     * @return string
-     * @throws Exception
+     * @phpstan-param tag_attributes $attributes
      */
     public static function renderAttributes(string $code, array $attributes): string
     {
@@ -1001,7 +964,25 @@ class Tag
                     );
                 }
 
-                $escaped = (null !== $escaper) ? $escaper->attributes($value) : $value;
+                /**
+                 * The value goes to the escaper as it is. An object that has
+                 * no `__toString()` gives an Error, as in cphalcon
+                 *
+                 * @var bool|float|int|string|Stringable $value
+                 */
+                $escaped = (string) $value;
+                if (null !== $escaper) {
+                    /** @var string $escaped */
+                    $escaped = self::weakCallMethod($escaper, "attributes", [$value]);
+                }
+
+                /**
+                 * The key is an attribute name. Remove the characters that end
+                 * a name so a crafted key cannot add more attributes or close
+                 * the tag.
+                 */
+                $key = preg_replace('~[\s/=<>"\']~', '', $key);
+
                 $newCode .= " " . $key . "=\"" . $escaped . "\"";
             }
         }
@@ -1011,11 +992,6 @@ class Tag
 
     /**
      * Renders the title with title tags. The title is automatically escaped
-     *
-     * @param bool $prepend
-     * @param bool $append
-     *
-     * @return string
      */
     public static function renderTitle(
         bool $prepend = true,
@@ -1031,9 +1007,7 @@ class Tag
      * Resets the request and internal values to avoid those fields will have
      * any default value.
      *
-     * @return void
      * @deprecated Will be removed in 4.0.0
-     *
      */
     public static function resetInput(): void
     {
@@ -1047,17 +1021,17 @@ class Tag
     /**
      * Builds a HTML input[type="search"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
      *                                 'class' => '',
-     *                                 'name'  => '',
-     *                                 'id'    => '',
-     *                                 'value' => '',
+     *                                 'name' => '',
+     *                                 'src' => '',
+     *                                 'id' => '',
+     *                                 'value' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function searchField(array | string $parameters): string
+    public static function searchField(mixed $parameters): string
     {
         return self::inputField("search", $parameters);
     }
@@ -1065,20 +1039,18 @@ class Tag
     /**
      * Builds a HTML SELECT tag using a Phalcon\Mvc\Model resultset as options
      *
-     * @param array|string $parameters = [
-     *                                 'id'         => '',
-     *                                 'name'       => '',
-     *                                 'value'      => '',
-     *                                 'useEmpty'   => false,
-     *                                 'emptyValue' => '',
-     *                                 'emptyText'  => '',
-     *                                 ]
-     * @param              $data
+     * @phpstan-param tag_parameters|string $parameters
      *
-     * @return string
-     * @throws Exception
+     * @param array|string $parameters = [
+     *                                 'id' => '',
+     *                                 'name' => '',
+     *                                 'value' => '',
+     *                                 'useEmpty' => false,
+     *                                 'emptyValue' => '',
+     *                                 'emptyText' => '',
+     *                                 ]
      */
-    public static function select(array | string $parameters, $data = null): string
+    public static function select(mixed $parameters, mixed $data = null): string
     {
         return Select::selectField($parameters, $data);
     }
@@ -1086,30 +1058,24 @@ class Tag
     /**
      * Builds an HTML SELECT tag using a PHP array for options
      *
-     * @param array|string $parameters = [
-     *                                 'id'         => '',
-     *                                 'name'       => '',
-     *                                 'value'      => '',
-     *                                 'useEmpty'   => false,
-     *                                 'emptyValue' => '',
-     *                                 'emptyText'  => '',
-     *                                 ]
-     * @param              $data
+     * @phpstan-param tag_parameters|string $parameters
      *
-     * @return string
-     * @throws Exception
+     * @param array|string $parameters = [
+     *                                 'id' => '',
+     *                                 'name' => '',
+     *                                 'value' => '',
+     *                                 'useEmpty' => false,
+     *                                 'emptyValue' => '',
+     *                                 'emptyText' => '',
+     *                                 ]
      */
-    public static function selectStatic(array | string $parameters, $data = null): string
+    public static function selectStatic(mixed $parameters, mixed $data = null): string
     {
         return Select::selectField($parameters, $data);
     }
 
     /**
      * Set autoescape mode in generated HTML
-     *
-     * @param bool $autoescape
-     *
-     * @return void
      */
     public static function setAutoescape(bool $autoescape): void
     {
@@ -1118,12 +1084,6 @@ class Tag
 
     /**
      * Assigns default values to generated tags by helpers
-     *
-     * @param string $id
-     * @param mixed  $value
-     *
-     * @return void
-     * @throws Exception
      */
     public static function setDefault(string $id, mixed $value = null): void
     {
@@ -1139,17 +1099,11 @@ class Tag
     /**
      * Assigns default values to generated tags by helpers
      *
-     * @param array $values
-     * @param bool  $merge
-     *
-     * @return void
+     * @phpstan-param tag_display_values $values
      */
     public static function setDefaults(array $values, bool $merge = false): void
     {
-        if (
-            true === $merge &&
-            is_array(self::$displayValues)
-        ) {
+        if (true === $merge) {
             self::$displayValues = array_merge(self::$displayValues, $values);
         } else {
             self::$displayValues = $values;
@@ -1158,10 +1112,6 @@ class Tag
 
     /**
      * Sets the dependency injector container.
-     *
-     * @param DiInterface $container
-     *
-     * @return void
      */
     public static function setDI(DiInterface $container): void
     {
@@ -1182,10 +1132,6 @@ class Tag
 
     /**
      * Set the title of view content
-     *
-     * @param string $title
-     *
-     * @return void
      */
     public static function setTitle(string $title): void
     {
@@ -1194,10 +1140,6 @@ class Tag
 
     /**
      * Set the title separator of view content
-     *
-     * @param string $titleSeparator
-     *
-     * @return void
      */
     public static function setTitleSeparator(string $titleSeparator): void
     {
@@ -1207,15 +1149,10 @@ class Tag
     /**
      * Builds a LINK[rel="stylesheet"] tag
      *
-     * @param array|string|null $parameters
-     * @param bool              $local
-     *
-     * @return string
-     * @throws Exception
-     * @throws Url\Exception
+     * @phpstan-param tag_parameters|string|null $parameters
      */
     public static function stylesheetLink(
-        array | string | null $parameters = null,
+        mixed $parameters = null,
         bool $local = true
     ): string {
         if (!is_array($parameters)) {
@@ -1224,7 +1161,6 @@ class Tag
             $params = $parameters;
         }
 
-        $local = true;
         if (isset($params[1])) {
             $local = (bool)$params[1];
         } else {
@@ -1246,11 +1182,7 @@ class Tag
          * URLs are generated through the "url" service
          */
         if (true === $local) {
-            $params["href"] = self::getUrlService()
-                                  ->getStatic(
-                                      $params["href"]
-                                  )
-            ;
+            $params["href"] = self::getStaticUrl($params["href"]);
         }
 
         $params["rel"] = $params["rel"] ?? "stylesheet";
@@ -1268,12 +1200,9 @@ class Tag
     /**
      * Builds an HTML input[type="submit"] tag
      *
-     * @param array|string $parameters
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param tag_parameters|string $parameters
      */
-    public static function submitButton(array | string $parameters): string
+    public static function submitButton(mixed $parameters): string
     {
         return self::inputField("submit", $parameters, true);
     }
@@ -1281,26 +1210,22 @@ class Tag
     /**
      * Builds a HTML tag
      *
-     * @param string       $tagName
-     * @param array|string $parameters
-     * @param bool         $selfClose
-     * @param bool         $onlyStart
-     * @param bool         $useEol
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param tag_parameters|string $parameters
      */
     public static function tagHtml(
         string $tagName,
-        array | string $parameters = [],
+        mixed $parameters = null,
         bool $selfClose = false,
         bool $onlyStart = false,
         bool $useEol = false
     ): string {
-        $params = $parameters;
-        if (!is_array($parameters)) {
-            $params = [$parameters];
-        }
+        /**
+         * The tag name is a raw structural position. Remove the characters
+         * that end a name or the tag so a crafted name cannot inject markup.
+         */
+        $tagName = (string) preg_replace("~[\\s/=<>\"']~", "", $tagName);
+
+        $params = is_array($parameters) ? $parameters : [$parameters];
 
         $localCode = self::renderAttributes("<" . $tagName, $params);
 
@@ -1322,14 +1247,15 @@ class Tag
 
     /**
      * Builds a HTML tag closing tag
-     *
-     * @param string $tagName
-     * @param bool   $useEol
-     *
-     * @return string
      */
     public static function tagHtmlClose(string $tagName, bool $useEol = false): string
     {
+        /**
+         * The tag name is a raw structural position. Remove the characters
+         * that end a name or the tag so a crafted name cannot inject markup.
+         */
+        $tagName = (string) preg_replace("~[\\s/=<>\"']~", "", $tagName);
+
         if (true === $useEol) {
             return "</" . $tagName . ">" . PHP_EOL;
         }
@@ -1340,17 +1266,16 @@ class Tag
     /**
      * Builds an HTML input[type="tel"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
-     *                                 'id'    => '',
-     *                                 'name'  => '',
+     *                                 'id' => '',
+     *                                 'name' => '',
      *                                 'value' => '',
      *                                 'class' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function telField(array | string $parameters): string
+    public static function telField(mixed $parameters): string
     {
         return self::inputField("tel", $parameters);
     }
@@ -1358,32 +1283,28 @@ class Tag
     /**
      * Builds an HTML TEXTAREA tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
-     *                                 'id'    => '',
-     *                                 'name'  => '',
+     *                                 'id' => '',
+     *                                 'name' => '',
      *                                 'value' => '',
      *                                 'class' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function textArea(array | string $parameters): string
+    public static function textArea(mixed $parameters): string
     {
-        $params = $parameters;
-        if (!is_array($parameters)) {
-            $params = [$parameters];
-        }
+        $params = is_array($parameters) ? $parameters : [$parameters];
 
-        if (!isset($params[0]) && true === $params["id"]) {
+        if (!isset($params[0]) && isset($params["id"])) {
             $params[0] = $params["id"];
         }
 
-        $id = $params[0];
+        $id = $params[0] ?? null;
         if (!isset($params["name"])) {
             $params["name"] = $id;
         } else {
-            $name = $params["name"] ?? "";
+            $name = $params["name"];
             if (empty($name)) {
                 $params["name"] = $id;
             }
@@ -1409,7 +1330,8 @@ class Tag
         }
 
         $code = self::renderAttributes("<textarea", $params);
-        $code .= ">" . htmlspecialchars($content) . "</textarea>";
+        $code .= ">" . htmlspecialchars(self::toStringValue($content))
+            . "</textarea>";
 
         return $code;
     }
@@ -1417,17 +1339,16 @@ class Tag
     /**
      * Builds an HTML input[type="text"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
-     *                                 'id'    => '',
-     *                                 'name'  => '',
+     *                                 'id' => '',
+     *                                 'name' => '',
      *                                 'value' => '',
      *                                 'class' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function textField(array | string $parameters): string
+    public static function textField(mixed $parameters): string
     {
         return self::inputField("text", $parameters);
     }
@@ -1435,17 +1356,16 @@ class Tag
     /**
      * Builds an HTML input[type="time"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
-     *                                 'id'    => '',
-     *                                 'name'  => '',
+     *                                 'id' => '',
+     *                                 'name' => '',
      *                                 'value' => '',
      *                                 'class' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function timeField(array | string $parameters): string
+    public static function timeField(mixed $parameters): string
     {
         return self::inputField("time", $parameters);
     }
@@ -1453,17 +1373,16 @@ class Tag
     /**
      * Builds an HTML input[type="url"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
-     *                                 'id'    => '',
-     *                                 'name'  => '',
+     *                                 'id' => '',
+     *                                 'name' => '',
      *                                 'value' => '',
      *                                 'class' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function urlField(array | string $parameters): string
+    public static function urlField(mixed $parameters): string
     {
         return self::inputField("url", $parameters);
     }
@@ -1471,46 +1390,62 @@ class Tag
     /**
      * Builds an HTML input[type="week"] tag
      *
+     * @phpstan-param tag_parameters|string $parameters
+     *
      * @param array|string $parameters = [
-     *                                 'id'    => '',
-     *                                 'name'  => '',
+     *                                 'id' => '',
+     *                                 'name' => '',
      *                                 'value' => '',
      *                                 'class' => ''
      *                                 ]
-     *
-     * @return string
-     * @throws Exception
      */
-    public static function weekField(array | string $parameters): string
+    public static function weekField(mixed $parameters): string
     {
         return self::inputField("week", $parameters);
     }
 
     /**
+     * Resolves a static (asset) URL through the `url` service.
+     *
+     * `getStatic()` lives on Phalcon\Mvc\Url but is absent from
+     * Phalcon\Mvc\Url\UrlInterface, which is what getUrlService() is typed
+     * to return. A service that does not carry it falls back to `get()`
+     * rather than aborting the helper.
+     */
+    final protected static function getStaticUrl(mixed $uri): string
+    {
+        $url = self::getUrlService();
+
+        if (!is_string($uri) && !is_array($uri)) {
+            $uri = self::toStringValue($uri);
+        }
+
+        if (method_exists($url, "getStatic")) {
+            return self::toStringValue($url->getStatic($uri));
+        }
+
+        return $url->get($uri);
+    }
+
+    /**
      * Builds generic INPUT tags
      *
-     * @param string       $type
-     * @param array|string $parameters = {
+     * @phpstan-param tag_parameters|string $parameters
      *
-     * @option string "id"
-     * @option string "name"
-     * @option string "value"
-     * @option string "class"
-     * @option string "type"
-     * }
-     *
-     * @param bool         $asValue
-     *
-     * @return string
-     * @throws Exception
+     * @param array|string $parameters = [
+     *                                 'id' => '',
+     *                                 'name' => '',
+     *                                 'value' => '',
+     *                                 'class' => '',
+     *                                 'type' => ''
+     *                                 ]
      */
     final protected static function inputField(
         string $type,
-        array | string $parameters,
+        mixed $parameters,
         bool $asValue = false
     ): string {
         $params = [];
-        $id     = '';
 
         if (!is_array($parameters)) {
             $params[] = $parameters;
@@ -1520,10 +1455,10 @@ class Tag
 
         if (false === $asValue) {
             if (!isset($params[0])) {
-                $params[0] = $params["id"];
-            } else {
-                $id = $params[0];
+                $params[0] = $params["id"] ?? "";
             }
+
+            $id = self::toStringValue($params[0]);
 
             if (isset($params["name"])) {
                 $name = $params["name"];
@@ -1537,7 +1472,7 @@ class Tag
             /**
              * Automatically assign the id if the name is not an array
              */
-            if (is_string($id) && !str_contains($id, "[") && !isset($params["id"])) {
+            if (!str_contains($id, "[") && !isset($params["id"])) {
                 $params["id"] = $id;
             }
 
@@ -1565,23 +1500,16 @@ class Tag
     /**
      * Builds INPUT tags that implements the checked attribute
      *
-     * @param string       $type
-     * @param array|string $parameters
-     *
-     * @return string
-     * @throws Exception
+     * @phpstan-param tag_parameters|string $parameters
      */
     final protected static function inputFieldChecked(
         string $type,
-        array | string $parameters
+        mixed $parameters
     ): string {
-        $params = $parameters;
-        if (!is_array($parameters)) {
-            $params = [$parameters];
-        }
+        $params = is_array($parameters) ? $parameters : [$parameters];
 
         if (!isset($params[0])) {
-            $params[0] = $params["id"];
+            $params[0] = $params["id"] ?? null;
         }
 
         $id = $params[0];
@@ -1597,9 +1525,10 @@ class Tag
         }
 
         /**
-         * Automatically assign the id if the name is not an array
+         * Automatically assign the id if the name is not an array. cphalcon
+         * also assigns it for an id that is not a string
          */
-        if (!str_contains($id, "[") && !isset($params["id"])) {
+        if ((!is_string($id) || !str_contains($id, "[")) && !isset($params["id"])) {
             $params["id"] = $id;
         }
 
@@ -1613,7 +1542,10 @@ class Tag
 
             $value = self::getValue($id, $params);
 
-            if (null !== $value && $currentValue === $value) {
+            /**
+             * A loose comparison, as in cphalcon: a POST value is a string
+             */
+            if (null !== $value && $currentValue == $value) {
                 $params["checked"] = "checked";
             }
 
@@ -1643,5 +1575,20 @@ class Tag
         $code .= (self::$documentType > self::HTML5) ? " />" : ">";
 
         return $code;
+    }
+
+    /**
+     * Reduces an arbitrary helper value to the string a tag attribute, id or
+     * URI needs. Parameter bags are user supplied, so a value that cannot be
+     * expressed as a string - an array, an object without `__toString()` -
+     * reads back as an empty string rather than aborting the helper.
+     */
+    final protected static function toStringValue(mixed $value): string
+    {
+        if (is_scalar($value) || $value instanceof Stringable) {
+            return (string) $value;
+        }
+
+        return "";
     }
 }

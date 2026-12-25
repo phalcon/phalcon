@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,20 +15,12 @@ namespace Phalcon\Tests\Unit\Autoload\Fake;
 
 trait LoaderTrait
 {
-    /**
-     * @var string
-     */
     protected string $includePath = '';
 
-    /**
-     * @var array
-     */
     protected array $loaders = [];
 
     /**
      * Executed before each test
-     *
-     * @return void
      */
     public function setUp(): void
     {
@@ -41,8 +35,6 @@ trait LoaderTrait
 
     /**
      * Executed after each test
-     *
-     * @return void
      */
     public function tearDown(): void
     {

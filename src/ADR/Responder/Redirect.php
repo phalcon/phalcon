@@ -1,0 +1,66 @@
+<?php
+
+/**
+ * This file is part of the Phalcon Framework.
+ *
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ *
+ * Based on the Action Domain Responder pattern
+ * @link    https://pmjones.io/adr/
+ */
+
+declare(strict_types=1);
+
+namespace Phalcon\ADR\Responder;
+
+/**
+ * Value object describing a redirect. An Action sets it on the payload; the
+ * RedirectResponder turns it into a `Location` header and status code.
+ */
+class Redirect
+{
+    public function __construct(
+        protected string $url,
+        protected int $status = 302,
+        protected bool $external = false
+    ) {
+    }
+
+    public static function permanent(string $url): Redirect
+    {
+        return new self($url, 301);
+    }
+
+    public static function seeOther(string $url): Redirect
+    {
+        return new self($url, 303);
+    }
+
+    public static function temporary(string $url): Redirect
+    {
+        return new self($url, 302);
+    }
+
+    /**
+     * Whether the target is an explicit external redirect. Internal (the
+     * default) redirects refuse an absolute or protocol-relative target so a
+     * request-derived value cannot become an open redirect (CWE-601).
+     */
+    public function external(): bool
+    {
+        return $this->external;
+    }
+
+    public function status(): int
+    {
+        return $this->status;
+    }
+
+    public function url(): string
+    {
+        return $this->url;
+    }
+}

@@ -17,34 +17,35 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper\Input;
 
+use Phalcon\Support\Traits\WeakTypesTrait;
+
 /**
  * Class Textarea
  */
 class Textarea extends AbstractInput
 {
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
     protected string $type = 'textarea';
 
     /**
      * Returns the HTML for the input.
-     *
-     * @return string
      */
     public function __toString()
     {
         $attributes       = $this->attributes;
         $this->attributes = [];
-        $value            = $attributes['value'] ?? '';
+        /** @phpstan-var string $value */
+        $value = $attributes['value'] ?? '';
 
         unset($attributes['type']);
         unset($attributes['value']);
 
-        return $this->renderFullElement(
-            $this->type,
-            $value,
-            $attributes
+        /** @var string */
+        return self::weakCallMethod(
+            $this,
+            'renderFullElement',
+            [$this->type, $value, $attributes]
         );
     }
 }

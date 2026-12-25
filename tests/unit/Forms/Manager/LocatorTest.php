@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -82,12 +84,13 @@ final class LocatorTest extends AbstractUnitTestCase
     {
         $schema  = $this->schema();
         $locator = new FormsLocator([
-            'login' => fn(?object $e) => (new Form($e))->load($schema, new FormsLocator()),
+            'login' => fn (?object $e) => (new Form($e))->load($schema, new FormsLocator()),
         ]);
 
         $this->assertTrue($locator->has('login'));
         $this->assertInstanceOf(Form::class, $locator->get('login'));
     }
+
     private function schema(): ArrayLoader
     {
         return new ArrayLoader([

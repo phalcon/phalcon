@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -37,11 +37,6 @@ class InvalidExtender extends Exception
 {
     /**
      * Invalid extender (not callable)
-     *
-     * @param string $service
-     * @param string $key
-     *
-     * @return static
      */
     public function __construct(string $service, string $key)
     {

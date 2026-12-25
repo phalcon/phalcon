@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Session;
 
+use Phalcon\Contracts\Session\SessionTypes;
+use Phalcon\Di\DiInterface;
 use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
 use Phalcon\Support\Collection;
 
 use function is_array;
@@ -31,27 +32,22 @@ use function is_array;
  * $user->age  = 22;
  * ```
  *
+ * @property DiInterface|null $container
  * @property string           $name
  * @property ManagerInterface $session;
+ *
+ * @extends Collection<mixed>
+ *
+ * @phpstan-import-type session_bag_data from SessionTypes
  */
 class Bag extends Collection implements BagInterface, InjectionAwareInterface
 {
-    use InjectionAwareTrait;
+    private DiInterface | null $container = null;
 
-    /**
-     * @var string
-     */
     private string $name;
 
-    /**
-     * @var ManagerInterface
-     */
     private ManagerInterface $session;
 
-    /**
-     * @param ManagerInterface $session
-     * @param string           $name
-     */
     public function __construct(ManagerInterface $session, string $name)
     {
         $this->session = $session;
@@ -62,7 +58,9 @@ class Bag extends Collection implements BagInterface, InjectionAwareInterface
          * only when the manager provides one
          */
         if (method_exists($session, 'getDI')) {
-            $this->container = $session->getDI();
+            /** @var DiInterface|null $container */
+            $container       = $session->getDI();
+            $this->container = $container;
         }
 
         $data = $session->get($name);
@@ -84,7 +82,17 @@ class Bag extends Collection implements BagInterface, InjectionAwareInterface
     }
 
     /**
+     * Returns the DependencyInjector container
+     */
+    public function getDI(): DiInterface | null
+    {
+        return $this->container;
+    }
+
+    /**
      * Initialize internal array
+     *
+     * @phpstan-param session_bag_data $data
      */
     public function init(array $data = []): void
     {
@@ -111,5 +119,13 @@ class Bag extends Collection implements BagInterface, InjectionAwareInterface
         parent::set($element, $value);
 
         $this->session->set($this->name, $this->data);
+    }
+
+    /**
+     * Sets the DependencyInjector container
+     */
+    public function setDI(DiInterface $container): void
+    {
+        $this->container = $container;
     }
 }

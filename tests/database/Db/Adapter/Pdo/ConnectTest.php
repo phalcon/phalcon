@@ -5,8 +5,8 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the
- * LICENSE.txt file that was distributed with this source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -26,8 +26,6 @@ final class ConnectTest extends AbstractDatabaseTestCase
 
     /**
      * Executed before each test
-     *
-     * @return void
      */
     public function setUp(): void
     {
@@ -63,14 +61,14 @@ final class ConnectTest extends AbstractDatabaseTestCase
     #[Group('mysql')]
     public function testDbAdapterPdoConnectPersistentMysql(): void
     {
-        $options               = Talon::settings()->getDatabaseOptions('mysql');
+        $options               = self::getDatabaseOptions();
         $options['persistent'] = true;
         $options['options']    = [
             PDO::ATTR_EMULATE_PREPARES  => false,
             PDO::ATTR_STRINGIFY_FETCHES => false,
         ];
 
-        $connection = (new PdoFactory())->newInstance('mysql', $options);
+        $connection = (new PdoFactory())->newInstance(self::getDatabaseDialect(), $options);
 
         $expected = $options;
         $actual   = $connection->getDescriptor();

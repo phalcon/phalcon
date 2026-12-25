@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -20,7 +20,7 @@ class KeyNotFound extends Exception
     public function __construct(string $key)
     {
         parent::__construct(
-            'Cannot find translation key: ' . $key
+            "Cannot find translation key: " . $key
         );
     }
 }

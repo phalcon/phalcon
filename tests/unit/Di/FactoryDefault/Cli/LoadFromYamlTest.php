@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -31,8 +31,8 @@ final class LoadFromYamlTest extends AbstractUnitTestCase
         // load php
         $di->loadFromYaml(Talon::settings()->supportPath('assets/Di/services.yml'));
 
-        // there are 3 new + 16 from Default
-        $this->assertCount(19, $di->getServices());
+        // there are 3 new + 14 from Default
+        $this->assertCount(17, $di->getServices());
 
         // check some services
         $actual = $di->get('config');

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -29,6 +29,7 @@ use Phalcon\Tests\Unit\Auth\Fake\FakeRequest;
 final class TokenTest extends AbstractUnitTestCase
 {
     private Memory $adapter;
+
     private FakeRequest $request;
 
     protected function setUp(): void
@@ -114,6 +115,27 @@ final class TokenTest extends AbstractUnitTestCase
         );
 
         $this->assertSame('abcdef123', $guard->getTokenForRequest());
+    }
+
+    public function testSetRequestClearsCachedUser(): void
+    {
+        $this->request->setQueryFake('api_token', 'abcdef123');
+
+        $guard = new Token(
+            $this->adapter,
+            $this->request,
+            new TokenGuardConfig('api_token', 'api_token')
+        );
+
+        $this->assertNotNull($guard->user());
+        $this->assertTrue($guard->check());
+        $this->assertSame(1, $guard->id());
+
+        $guard->setRequest(new FakeRequest());
+
+        $this->assertNull($guard->user());
+        $this->assertFalse($guard->check());
+        $this->assertNull($guard->id());
     }
 
     public function testSetRequestReplacesRequest(): void

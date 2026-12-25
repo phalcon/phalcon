@@ -17,28 +17,25 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper;
 
+use Phalcon\Contracts\Html\HtmlTypes;
+
 /**
- * @property array $attributes
- * @property array $store
+ * @phpstan-import-type html_attributes from HtmlTypes
+ * @phpstan-import-type html_element_entry from HtmlTypes
+ * @phpstan-import-type html_element_store from HtmlTypes
  */
 abstract class AbstractSeries extends AbstractHelper
 {
     /**
-     * @var array
+     * @phpstan-var html_attributes
      */
     protected array $attributes = [];
 
     /**
-     * @var array
+     * @phpstan-var html_element_store
      */
     protected array $store = [];
 
-    /**
-     * @param string      $indent
-     * @param string|null $delimiter
-     *
-     * @return static
-     */
     public function __invoke(
         string $indent = '    ',
         ?string $delimiter = null
@@ -54,8 +51,6 @@ abstract class AbstractSeries extends AbstractHelper
      * their integer key first, so an asset registered with a lower position
      * renders before one registered with a higher position regardless of
      * registration order.
-     *
-     * @return string
      */
     public function __toString()
     {
@@ -70,8 +65,6 @@ abstract class AbstractSeries extends AbstractHelper
 
     /**
      * Resets the internal store.
-     *
-     * @return $this
      */
     public function reset(): static
     {
@@ -82,8 +75,6 @@ abstract class AbstractSeries extends AbstractHelper
 
     /**
      * Returns the tag name.
-     *
-     * @return string
      */
     abstract protected function getTag(): string;
 
@@ -95,18 +86,17 @@ abstract class AbstractSeries extends AbstractHelper
      * existing entries are not overwritten. The store is ksort()ed in
      * `__toString`, so positions act as a sort key, not a strict address.
      *
-     * @param array $entry
-     * @param int   $pos
+     * @phpstan-param html_element_entry $entry
      */
-    protected function pushOrPlace(array $entry, int $pos = -1): void
+    protected function pushOrPlace(array $entry, int $position = -1): void
     {
-        if ($pos < 0) {
+        if ($position < 0) {
             $this->store[] = $entry;
 
             return;
         }
 
-        $key = $pos;
+        $key = $position;
         while (isset($this->store[$key])) {
             $key++;
         }

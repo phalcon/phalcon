@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,12 +26,12 @@ final class GetIteratorTest extends AbstractCollectionTestCase
     public function testSupportCollectionGetIterator(
         string $class,
     ): void {
-        $data = $this->getData();
+        $data       = $this->getData();
         $collection = new $class($data);
 
         foreach ($collection as $key => $value) {
             $expected = $data[$key];
-            $actual = $collection[$key];
+            $actual   = $collection[$key];
             $this->assertSame($expected, $actual);
         }
     }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,8 +26,6 @@ class Igbinary extends AbstractSerializer
 
     /**
      * Serializes data
-     *
-     * @return string
      */
     public function serialize(): mixed
     {
@@ -49,10 +47,6 @@ class Igbinary extends AbstractSerializer
 
     /**
      * Unserializes data
-     *
-     * @param string $data
-     *
-     * @return void
      */
     public function unserialize(mixed $data): void
     {
@@ -61,12 +55,15 @@ class Igbinary extends AbstractSerializer
         } else {
             $warning = false;
             set_error_handler(
-                function () use (&$warning) {
+                function () use (&$warning): bool {
                     $warning = true;
+
+                    return true;
                 },
                 E_WARNING
             );
 
+            /** @var string $data */
             $result = $this->doUnserialize($data);
 
             restore_error_handler();
@@ -84,10 +81,6 @@ class Igbinary extends AbstractSerializer
 
     /**
      * Serialize
-     *
-     * @param mixed $value
-     *
-     * @return string|null
      */
     protected function doSerialize(mixed $value): string | null
     {
@@ -99,7 +92,7 @@ class Igbinary extends AbstractSerializer
      *
      * @param string $value
      *
-     * @return mixed|false
+     * @return false|mixed
      */
     protected function doUnserialize($value)
     {

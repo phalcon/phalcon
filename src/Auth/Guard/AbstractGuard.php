@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -17,13 +17,14 @@ declare(strict_types=1);
 namespace Phalcon\Auth\Guard;
 
 use Phalcon\Contracts\Auth\Adapter\Adapter;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Auth\Guard\Guard;
 use Phalcon\Contracts\Auth\Guard\GuardConfig;
 use Phalcon\Events\Traits\EventsAwareTrait;
 
 /**
- * @phpstan-import-type AuthCredentials from Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
  *
  * @template TConfig of GuardConfig
  */
@@ -33,7 +34,7 @@ abstract class AbstractGuard implements Guard
 
     protected ?AuthUser $lastUserAttempted = null;
 
-    protected ?AuthUser $user = null;
+    protected ?AuthUser $user              = null;
 
     /**
      * @phpstan-param TConfig $config
@@ -64,7 +65,7 @@ abstract class AbstractGuard implements Guard
         return $this->config;
     }
 
-    public function getLastUserAttempted(): ?AuthUser
+    public function getLastUserAttempted(): AuthUser | null
     {
         return $this->lastUserAttempted;
     }
@@ -105,11 +106,14 @@ abstract class AbstractGuard implements Guard
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * user should be ?AuthUser
+     *
+     * @phpstan-param AuthUser|null    $user
+     * @phpstan-param auth_credentials $credentials
      *
      * @phpstan-assert-if-true !null $user
      */
-    protected function hasValidCredentials(?AuthUser $user, array $credentials): bool
+    protected function hasValidCredentials(mixed $user, array $credentials): bool
     {
         if ($user === null) {
             return false;

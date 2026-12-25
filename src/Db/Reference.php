@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,12 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Db;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Exceptions\ForeignKeyColumnsRequired;
 use Phalcon\Db\Exceptions\ReferencedColumnCountMismatch;
 use Phalcon\Db\Exceptions\ReferencedColumnsRequired;
 use Phalcon\Db\Exceptions\ReferencedTableRequired;
-
-use function is_array;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Allows to define reference constraints on tables
@@ -40,57 +40,57 @@ use function is_array;
  *     ]
  * );
  *```
+ *
+ * @phpstan-import-type db_column_names from DbTypes
+ * @phpstan-import-type db_reference_definition from DbTypes
  */
 class Reference implements ReferenceInterface
 {
+    use WeakTypesTrait;
+
     /**
      * Local reference columns
      *
-     * @var array
+     * @var db_column_names
      */
     protected array $columns;
+
     /**
      * ON DELETE
-     *
-     * @var string|null
      */
     protected ?string $onDelete = null;
+
     /**
      * ON UPDATE
-     *
-     * @var string|null
      */
     protected ?string $onUpdate = null;
+
     /**
      * Referenced Columns
      *
-     * @var array
+     * @var db_column_names
      */
     protected array $referencedColumns;
+
     /**
      * Referenced Schema
-     *
-     * @var string|null
      */
     protected ?string $referencedSchema = null;
+
     /**
      * Referenced Table
-     *
-     * @var string
      */
     protected string $referencedTable;
+
     /**
      * Schema name
-     *
-     * @var string|null
      */
     protected ?string $schemaName = null;
 
     /**
      * Phalcon\Db\Reference constructor
      *
-     * @param string $name
-     * @param array  $definition
+     * @phpstan-param db_reference_definition $definition
      *
      * @throws Exception
      */
@@ -116,10 +116,10 @@ class Reference implements ReferenceInterface
 
         $this->referencedColumns = $definition["referencedColumns"];
 
-        $this->schemaName       = $definition["schema"] ?? null;
-        $this->referencedSchema = $definition["referencedSchema"] ?? null;
-        $this->onDelete         = $definition["onDelete"] ?? null;
-        $this->onUpdate         = $definition["onUpdate"] ?? null;
+        self::weakWrite($this, 'schemaName', $definition["schema"] ?? null);
+        self::weakWrite($this, 'referencedSchema', $definition["referencedSchema"] ?? null);
+        self::weakWrite($this, 'onDelete', $definition["onDelete"] ?? null);
+        self::weakWrite($this, 'onUpdate', $definition["onUpdate"] ?? null);
 
         if (count($this->columns) !== count($this->referencedColumns)) {
             throw new ReferencedColumnCountMismatch();
@@ -129,7 +129,7 @@ class Reference implements ReferenceInterface
     /**
      * Local reference columns
      *
-     * @return array
+     * @phpstan-return db_column_names
      */
     public function getColumns(): array
     {
@@ -138,8 +138,6 @@ class Reference implements ReferenceInterface
 
     /**
      * Constraint name
-     *
-     * @return string
      */
     public function getName(): string
     {
@@ -148,8 +146,6 @@ class Reference implements ReferenceInterface
 
     /**
      * ON DELETE
-     *
-     * @return string|null
      */
     public function getOnDelete(): ?string
     {
@@ -158,8 +154,6 @@ class Reference implements ReferenceInterface
 
     /**
      * ON UPDATE
-     *
-     * @return string|null
      */
     public function getOnUpdate(): ?string
     {
@@ -169,7 +163,7 @@ class Reference implements ReferenceInterface
     /**
      * Referenced Columns
      *
-     * @return array
+     * @phpstan-return db_column_names
      */
     public function getReferencedColumns(): array
     {
@@ -178,8 +172,6 @@ class Reference implements ReferenceInterface
 
     /**
      * Referenced Schema
-     *
-     * @return string
      */
     public function getReferencedSchema(): ?string
     {
@@ -188,8 +180,6 @@ class Reference implements ReferenceInterface
 
     /**
      * Referenced Table
-     *
-     * @return string
      */
     public function getReferencedTable(): string
     {
@@ -198,8 +188,6 @@ class Reference implements ReferenceInterface
 
     /**
      * Schema name
-     *
-     * @return string
      */
     public function getSchemaName(): ?string
     {

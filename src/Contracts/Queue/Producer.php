@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -29,22 +29,16 @@ interface Producer
 {
     /**
      * Returns the delivery delay (in milliseconds) or null when not set.
-     *
-     * @return int|null
      */
     public function getDeliveryDelay(): ?int;
 
     /**
      * Returns the message priority or null when not set.
-     *
-     * @return int|null
      */
     public function getPriority(): ?int;
 
     /**
      * Returns the time to live (in milliseconds) or null when not set.
-     *
-     * @return int|null
      */
     public function getTimeToLive(): ?int;
 
@@ -55,22 +49,16 @@ interface Producer
 
     /**
      * Sets the delivery delay (in milliseconds). Null clears it.
-     *
-     * @param mixed $deliveryDelay
      */
     public function setDeliveryDelay(mixed $deliveryDelay = null): Producer;
 
     /**
      * Sets the message priority. Null clears it.
-     *
-     * @param mixed $priority
      */
     public function setPriority(mixed $priority = null): Producer;
 
     /**
      * Sets the time to live (in milliseconds). Null clears it.
-     *
-     * @param mixed $timeToLive
      */
     public function setTimeToLive(mixed $timeToLive = null): Producer;
 }

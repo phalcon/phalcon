@@ -1,7 +1,558 @@
 parameters:
     paths:
         - ../src
-    level: 1
+    level: max
+    # The project supports PHP 8.1 to 8.5 (the CI matrix). Analyse for the
+    # whole range, so the result does not depend on the PHP version that runs
+    # PHPStan (8.1 in the containers, 8.5 in the CI analyze job).
+    phpVersion:
+        min: 80100
+        max: 80599
     tmpDir: ../tests/_output
     ignoreErrors:
         - "#Unsafe usage of new static#"
+        # The bundled phpredis stub declares RedisCluster::flushAll() as taking
+        # a string (an array or a string from PHPStan 2.3), and _masters() as
+        # returning a plain array. The extension accepts the [host, port] pairs
+        # that _masters() returns.
+        -
+            message: "#Parameter \\#1 \\$key_or_address of method RedisCluster::flushAll\\(\\) expects (array\\|)?string, mixed given#"
+            path: ../src/Storage/Adapter/RedisCluster.php
+            reportUnmatched: false
+        # The bundled phpredis stub declares the third parameter of
+        # Redis::set() as an options array, while the extension also accepts
+        # an int timeout. doSet() passes the TTL as an int, as in cphalcon.
+        -
+            message: "#Parameter \\#3 \\$options of method Redis::set\\(\\) expects array, int given#"
+            path: ../src/Storage/Adapter/Redis.php
+            reportUnmatched: false
+        # The bundled stub declares the spl_autoload_register() callback as
+        # returning void, while PHP accepts any callable and discards the
+        # return value. Loader::autoload() is public API and returns bool.
+        -
+            message: "#Parameter \\#1 \\$callback of function spl_autoload_register expects \\(callable\\(string\\): void\\)\\|null, array\\{\\$this\\(Phalcon\\\\Autoload\\\\Loader\\), 'autoload'\\} given#"
+            path: ../src/Autoload/Loader.php
+            reportUnmatched: false
+        # The Annotations namespace mirrors the Zephir sources. The Memory
+        # adapter accepts options and does not use them, the same as cphalcon.
+        -
+            message: "#Constructor of class Phalcon\\\\Annotations\\\\Adapter\\\\Memory has an unused parameter \\$options#"
+            path: ../src/Annotations/Adapter/Memory.php
+            reportUnmatched: false
+        # `Collection::current()` returns false after the last item, so the
+        # class cannot give Annotation as the Iterator value type. The class
+        # docblock explains this, the same as in cphalcon.
+        -
+            message: "#Class Phalcon\\\\Annotations\\\\Collection implements generic interface Iterator but does not specify its types#"
+            path: ../src/Annotations/Collection.php
+            reportUnmatched: false
+        # The reflection data comes from the caller and only a docblock gives
+        # its shape. The Zephir implementation checks for an array, and the
+        # guard is kept the same in both.
+        -
+            message: "#Call to function is_array\\(\\) with array<.*> will always evaluate to true#"
+            path: ../src/Annotations/Reflection.php
+            reportUnmatched: false
+        # update() takes any value for the where condition, and only a
+        # docblock gives its shape. The Zephir implementation throws
+        # InvalidWhereConditions for a value that is not a string or an
+        # array, and the guard is kept the same in both.
+        -
+            message: "#Call to function is_array\\(\\) with array\\{bind\\?: mixed, bindTypes\\?: mixed, conditions\\?: string\\} will always evaluate to true#"
+            path: ../src/Db/Adapter/AbstractAdapter.php
+            reportUnmatched: false
+        # The dispatch loop sets `finished` to true, then fires events and
+        # handler hooks. Any listener or hook may call forward(), which sets
+        # it back to false. PHPStan cannot follow that re-entry, so it still
+        # believes the property holds the value last assigned here.
+        -
+            message: "#Strict comparison using [!=]== between true and false will always evaluate to (true|false)#"
+            path: ../src/Dispatcher/AbstractDispatcher.php
+            reportUnmatched: false
+        # `handlerHookCache` caches the method_exists() probes once per handler
+        # class, so the presence check and the call sit in different
+        # statements. PHPStan only narrows an object on an inline
+        # method_exists() call.
+        -
+            message: "#Call to an undefined method object::(beforeExecuteRoute|initialize|afterBinding|afterExecuteRoute)\\(\\)#"
+            path: ../src/Dispatcher/AbstractDispatcher.php
+            reportUnmatched: false
+        # `insertAsDict()` and `updateAsDict()` accept `mixed` data, as in
+        # cphalcon. Only the `db_dict` docblock makes the guard look
+        # redundant. It returns false for data that is not an array, as the
+        # Zephir implementation does.
+        -
+            message: "#Call to function is_array\\(\\) with array<string, mixed> will always evaluate to true#"
+            path: ../src/Db/Adapter/AbstractAdapter.php
+            reportUnmatched: false
+        # `findFirst()` is documented without `false`, but the Zephir
+        # implementation checks for it. The guard is kept the same in both.
+        -
+            message: "#Strict comparison using === between Phalcon\\\\Mvc\\\\Model\\\\Row\\|Phalcon\\\\Mvc\\\\ModelInterface\\|null and false will always evaluate to false#"
+            path: ../src/Auth/Adapter/Model.php
+            reportUnmatched: false
+        # `getDI()` never returns null in PHP. The Zephir implementation checks
+        # the container for null, and the guard is kept the same in both.
+        -
+            message: "#Strict comparison using === between null and Phalcon\\\\Di\\\\DiInterface will always evaluate to false#"
+            path: ../src/Filter/Validation.php
+            reportUnmatched: false
+        # `current()` returns false past the end, as in cphalcon. A foreach
+        # never gets there, because `valid()` stops it first.
+        -
+            message: "#Method Phalcon\\\\Forms\\\\Form::current\\(\\) should return Phalcon\\\\Forms\\\\Element\\\\ElementInterface but returns false#"
+            path: ../src/Forms/Form.php
+            reportUnmatched: false
+        # `isMethod()` is documented as array|string, but `$methods` is
+        # `mixed`. The guards for other types are live in the Zephir
+        # implementation, where the parameter is untyped.
+        -
+            message: "#(Call to function is_array\\(\\) with array<mixed> will always evaluate to true|Parameter \\#1 \\$methods of method Phalcon\\\\Http\\\\Request::isMethod\\(\\) expects array<mixed>\\|string, mixed given|Unreachable statement - code above always terminates)#"
+            path: ../src/Http/Request.php
+            reportUnmatched: false
+        # The polling loop only ends through a return. The final return is
+        # kept, as in the Zephir implementation.
+        -
+            message: "#Unreachable statement - code above always terminates#"
+            path: ../src/Queue/Adapter/AbstractConsumer.php
+            reportUnmatched: false
+        # On PHP 8.3 and later, `modify()` throws on an invalid modifier. The
+        # stubs for the analysed PHP version do not declare it.
+        -
+            message: "#Dead catch - Throwable is never thrown in the try block#"
+            path: ../src/Time/Clock/FrozenClock.php
+            reportUnmatched: false
+        # `imagecopy()` and `imagecopyresampled()` return bool before PHP 8.5
+        # and true from 8.5 on. The check is kept, as in the Zephir
+        # implementation.
+        -
+            message: "#Strict comparison using \\!== between false and true will always evaluate to true#"
+            path: ../src/Image/Adapter/Gd.php
+            reportUnmatched: false
+        # Before PHP 8.3, `modify()` returns false on an invalid modifier. From
+        # 8.3 on it throws, so the check can only be true on older versions.
+        # It is kept, as in the Zephir implementation.
+        -
+            message: "#Strict comparison using === between false and DateTimeImmutable will always evaluate to false#"
+            path: ../src/Time/Clock/FrozenClock.php
+            reportUnmatched: false
+        # The trait reads `container` only after property_exists() finds it.
+        # In a class that does not declare the property, PHPStan types the
+        # access as mixed. The Zephir trait reads it the same way.
+        -
+            message: "#Cannot call method set\\(\\) on mixed#"
+            path: ../src/Events/Traits/EventsAwareTrait.php
+            reportUnmatched: false
+        # `params` is a typed array property here, so the guard is unreachable
+        # in PHP. It is kept because the Zephir property is untyped, where the
+        # same guard is live and raises EXCEPTION_INVALID_PARAMS.
+        -
+            message: "#Call to function is_array\\(\\) with array<mixed> will always evaluate to true#"
+            path: ../src/Dispatcher/AbstractDispatcher.php
+            reportUnmatched: false
+        # `registerModules()` documents the shape it expects but does not
+        # validate it, so a module definition can still be any type at run
+        # time. These guards are what reports that, and they are live in the
+        # Zephir implementation where the modules array is untyped.
+        -
+            message: "#(Call to function is_object\\(\\) with Closure will always evaluate to true|Result of && is always false|Instanceof between Closure and Closure will always evaluate to true)#"
+            path: ../src/Cli/Console.php
+            reportUnmatched: false
+        # `parseConfig()` accepts `mixed`, so an int or a plain object can
+        # still reach the guard at run time. Only the narrower docblock makes
+        # it look redundant. The same guard is live in the Zephir
+        # implementation, where the parameter is untyped.
+        -
+            message: "#Call to function is_array\\(\\) with array<mixed> will always evaluate to true#"
+            path: ../src/Config/ConfigFactory.php
+            reportUnmatched: false
+        # `checkConfig()` accepts `mixed`, so an int or a plain object can still
+        # reach the guard at run time. Only the narrower docblock, which
+        # documents the two supported inputs, makes it look redundant. The same
+        # guard is live in the Zephir implementation, where the parameter is
+        # `var`.
+        -
+            message: "#Call to function is_array\\(\\) with array<string, mixed> will always evaluate to true#"
+            path: ../src/Factory/AbstractConfigFactory.php
+            reportUnmatched: false
+        # `Attributes` is a Collection users populate freely, so a value stays
+        # `mixed` after the array/resource guards that raise
+        # AttributeNotRenderable. `AttributeEscaper::escape()` takes `mixed`
+        # natively; only the documented shape looks narrower.
+        -
+            message: "#Parameter \\#1 \\$input of method Phalcon\\\\Html\\\\Escaper\\\\AttributeEscaper::escape\\(\\) expects .*, mixed given#"
+            path: ../src/Html/Attributes.php
+            reportUnmatched: false
+        # `renderArrayElements()` dispatches by method name into the concrete
+        # helper, so the callable and its return type are only known at run
+        # time. The names come from `AbstractSeries::$store`, whose entries
+        # each name a render method the subclass provides.
+        -
+            message: "#(Binary operation \"\\.\" between string and mixed results in an error|Parameter \\#1 \\$callback of function call_user_func_array expects callable\\(\\): mixed, array\\{\\$this\\(Phalcon\\\\Html\\\\Helper\\\\AbstractHelper\\), string\\} given)#"
+            path: ../src/Html/Helper/AbstractHelper.php
+            reportUnmatched: false
+        # `EscaperInterface::attributes()` still declares `string` while the
+        # `Escaper` implementation it always resolves to takes `mixed`. Its own
+        # docblock records that the widened signature lands in the next major.
+        # Until then a bool or numeric attribute value is valid at run time.
+        -
+            message: "#Parameter \\#1 \\$input of method Phalcon\\\\Html\\\\Escaper\\\\EscaperInterface::attributes\\(\\) expects string, .* given#"
+            path: ../src/Html/Helper/AbstractHelper.php
+            reportUnmatched: false
+        # The two group entries in the `@method` block already sit at the
+        # 120-character limit with a bare `array`, so no value type - aliased
+        # or spelled out - fits, and PHPStan cannot parse a wrapped `@method`
+        # signature. The 45 other entries carry their shapes.
+        -
+            message: "#PHPDoc tag @method for method input(Checkbox|Radio)Group\\(\\) parameter \\#\\d+ \\$\\w+ with no value type specified in iterable type array#"
+            path: ../src/Html/TagFactory.php
+            reportUnmatched: false
+        # `invokeRule()` gets the rule that `allow()` or `deny()` stored, which
+        # is any `callable`. `ReflectionFunction` takes only `Closure|string`,
+        # so an array callable fails at run time. The Zephir source has the
+        # same hole, where the parameter is `var`. A narrower parameter type is
+        # a next major change.
+        -
+            message: "#Parameter \\#1 \\$function of class ReflectionFunction constructor expects Closure\\|string, callable\\(\\): mixed given#"
+            path: ../src/Acl/Adapter/Memory.php
+            reportUnmatched: false
+        # `method_exists()` is true for a private `params()` too, thus the
+        # pair can fail the check that gives the cphalcon warning. PHPStan
+        # treats an `array{class-string, 'params'}` as never callable.
+        -
+            identifier: staticMethod.impossibleType
+            paths:
+                - ../src/ADR/Router/AttributeFilter.php
+                - ../src/ADR/Router/Router.php
+            reportUnmatched: false
+        # `newInstance()` is a service locator returning `object`. Every helper
+        # it builds is invokable, but the registry is keyed by service name, so
+        # the `__invoke()` on the resolved instance cannot be proven statically.
+        -
+            message: "#Parameter \\#1 \\$callback of function call_user_func_array expects callable\\(\\): mixed, array\\{object, '__invoke'\\} given#"
+            path: ../src/Html/TagFactory.php
+            reportUnmatched: false
+        # The loaders only prove that the decoded document is an array. The
+        # per-entry shape is checked in `ArrayLoader::validateDefinition()`,
+        # which PHPStan cannot follow back to the constructor argument. The
+        # loader chain is reworked in the next major.
+        -
+            message: "#Parameter \\#1 \\$definitions of class Phalcon\\\\Forms\\\\Loader\\\\ArrayLoader constructor expects array<int, array<string, mixed>>, (list|array<mixed, mixed>) given#"
+            paths:
+                - ../src/Forms/Loader/JsonLoader.php
+                - ../src/Forms/Loader/YamlLoader.php
+            reportUnmatched: false
+        # `setFilters()` takes `array|string` natively, so the type guard is
+        # unreachable in PHP. It is kept because the Zephir parameter is `var`,
+        # where the same guard is live and raises `InvalidFilterType`.
+        -
+            message: "#(Call to function is_array\\(\\) with array<array<mixed>\\|string> will always evaluate to true|Result of && is always false)#"
+            path: ../src/Forms/Element/AbstractElement.php
+            reportUnmatched: false
+        # `ElementInterface::label()` declares no parameter, as in the Zephir
+        # source, while `AbstractElement::label()` takes the attributes and
+        # `Form::label()` passes them. The interface is widened in the next
+        # major.
+        -
+            message: "#Method Phalcon\\\\Forms\\\\Element\\\\ElementInterface::label\\(\\) invoked with 1 parameter, 0 required#"
+            path: ../src/Forms/Form.php
+            reportUnmatched: false
+        # `bind()` accepts an array or an object as the data source, and a
+        # plain object is iterated by its public properties - the same as the
+        # Zephir `for..in`, which walks the property table rather than calling
+        # the Iterator methods. PHPStan has no type for that, so the check is
+        # silenced instead of asserting a Traversable the value does not have.
+        -
+            message: "#Argument of an invalid type array<mixed>\\|object supplied for foreach, only iterables are supported#"
+            path: ../src/Filter/Validation.php
+            reportUnmatched: false
+        # `rules()` documents its list as validators, but does not validate it.
+        # The guard is what skips anything else, and it is live in the Zephir
+        # implementation where the array is untyped.
+        -
+            message: "#Instanceof between Phalcon\\\\Filter\\\\Validation\\\\ValidatorInterface and Phalcon\\\\Filter\\\\Validation\\\\ValidatorInterface will always evaluate to true#"
+            path: ../src/Filter/Validation.php
+            reportUnmatched: false
+        # The sanitizer keeps the pre-8.1 behavior of `filter_var()`. PHPStan
+        # resolves `PHP_MAJOR_VERSION` and `PHP_MINOR_VERSION` to the version
+        # it runs on, so the version guard looks dead to it while it is live
+        # on every other version.
+        -
+            message: "#(Comparison operation \"<\" between 8 and 8 is always false|Result of (\\|\\||&&) is always false|Strict comparison using === between (8 and 8|int<1, 5> and 0) will always evaluate to (true|false))#"
+            path: ../src/Filter/Sanitize/StringValLegacy.php
+            reportUnmatched: false
+        # `isUniquenessModel()` reaches the branch inside a `foreach` over the
+        # field list, so PHPStan knows the list is not empty and reads the
+        # count guard as redundant. It is kept as the third arm of the chain,
+        # as in the Zephir source.
+        -
+            message: "#Comparison operation \">\" between int<2, max> and 1 is always true#"
+            path: ../src/Filter/Validation/Validator/Uniqueness.php
+            reportUnmatched: false
+        # Every method of `AbstractConnection` calls `connect()` first, which
+        # guarantees a handle. PHPStan drops that narrowing again after the
+        # event and profiler calls that follow, so the handle looks nullable
+        # at the PDO call.
+        -
+            message: "#(Cannot call method \\w+\\(\\) on PDO\\|null|Parameter \\#1 \\$callback of function call_user_func_array expects callable\\(\\): mixed, array\\{PDO\\|null, 'query'\\} given)#"
+            path: ../src/DataMapper/Pdo/Connection/AbstractConnection.php
+            reportUnmatched: false
+        # `__call()` forwards to the driver-specific PDO method that the caller
+        # names, so the callable is only known at run time. The
+        # `method_exists()` guard above it rejects unknown names.
+        -
+            message: "#Parameter \\#1 \\$callback of function call_user_func_array expects callable\\(\\): mixed, array\\{PDO, string\\} given#"
+            path: ../src/DataMapper/Pdo/Connection/AbstractConnection.php
+            reportUnmatched: false
+        # The adapter connects in its constructor, so the handle is present
+        # unless `close()` was called. PHPStan reads the property as nullable
+        # because `close()` is what clears it.
+        -
+            message: "#Cannot call method \\w+\\(\\) on PDO\\|null#"
+            paths:
+                - ../src/Db/Adapter/Pdo/AbstractPdo.php
+                - ../src/Db/Adapter/Pdo/Mysql.php
+                - ../src/Db/Adapter/Pdo/Postgresql.php
+                - ../src/Db/Adapter/Pdo/Sqlite.php
+            reportUnmatched: false
+        # `queryStatement()` returns a `PDOStatement` and the bundled PDO stub
+        # declares no `@throws`, so PHPStan reads the retry path around it as
+        # dead. The connection runs in exception mode, where PDO does throw a
+        # `PDOException`, and that is what the auto-reconnect retry catches.
+        -
+            message: "#(Dead catch - PDOException is never thrown in the try block|Call to function is_object\\(\\) with PDOStatement will always evaluate to true|Unreachable statement - code above always terminates)#"
+            path: ../src/Db/Adapter/Pdo/AbstractPdo.php
+            reportUnmatched: false
+        # A bound value is whatever the caller passed, and the bind type is
+        # what decides how it is cast. The Zephir source takes the same `var`
+        # and casts it the same way.
+        -
+            message: "#(Cannot cast mixed to string|Parameter \\#1 \\$value of function intval expects .*, mixed given)#"
+            paths:
+                - ../src/Db/Adapter/Pdo/AbstractPdo.php
+                - ../src/Db/Adapter/Pdo/Mysql.php
+                - ../src/Db/Adapter/Pdo/Postgresql.php
+                - ../src/Db/Adapter/Pdo/Sqlite.php
+            reportUnmatched: false
+        # The describe methods pair an `isset()` with a redundant null or
+        # offset check, and `preg_match()` proves the group the guard tests.
+        # Every guard is live in the Zephir source, where the row is `var`.
+        -
+            message: "#(Strict comparison using [!=]== between (string|mixed) and null will always evaluate to (true|false)|Offset ('?\\w+'?) on array\\{.*\\} in isset\\(\\) always exists and is not nullable)#"
+            paths:
+                - ../src/Db/Adapter/Pdo/Mysql.php
+                - ../src/Db/Adapter/Pdo/Postgresql.php
+                - ../src/Db/Adapter/Pdo/Sqlite.php
+            reportUnmatched: false
+        # `PDOStatement::setFetchMode()` is stubbed as one signature per
+        # fetch mode. `FETCH_CLASS` takes a class name and `FETCH_INTO` an
+        # object, and this branch serves both, so no single argument type
+        # satisfies the stub. `bindParams` is `var` in the Zephir source,
+        # where the `is_array()` guard below is live.
+        -
+            message: "#(Parameter \\#2 \\$args of method PDOStatement::setFetchMode\\(\\) expects string, object\\|string given|Call to function is_array\\(\\) with array<mixed> will always evaluate to true)#"
+            path: ../src/Db/Result/PdoResult.php
+            reportUnmatched: false
+        # The contract declares `dropTable()` with a required `string`
+        # schema, as the Zephir contract does, while every bundled dialect
+        # widens it to `string|null` and defaults it to null. Widening the
+        # contract breaks third-party implementors, so it lands in the next
+        # major.
+        -
+            message: "#Parameter \\#2 \\$schemaName of method Phalcon\\\\Contracts\\\\Db\\\\Dialect::dropTable\\(\\) expects string, string\\|null given#"
+            path: ../src/Db/Adapter/AbstractAdapter.php
+            reportUnmatched: false
+        # `stopProfile()` pairs with `startProfile()`, which is what fills
+        # `activeProfile`. Calling it on its own is a caller error, and the
+        # Zephir source has the same precondition. The `array_key_first()`
+        # guard below it is live there too, where the profile list is `var`.
+        -
+            message: "#(Cannot call method \\w+\\(\\) on Phalcon\\\\Db\\\\Profiler\\\\Item\\|null|Property Phalcon\\\\Db\\\\Profiler::\\$allProfiles .* does not accept array<Phalcon\\\\Db\\\\Profiler\\\\Item\\|null>|Strict comparison using !== between null and \\(int\\|string\\) will always evaluate to true)#"
+            path: ../src/Db/Profiler.php
+            reportUnmatched: false
+        # `RawValue` documents itself as taking any developer-authored value
+        # and rendering it verbatim, so the cast is what states the contract.
+        # The Zephir source takes the same `var` and casts it the same way.
+        -
+            message: "#Cannot cast mixed to string#"
+            path: ../src/Db/RawValue.php
+            reportUnmatched: false
+        # `escapeChar` is a typed property the concrete dialects set, but a
+        # dialect that never sets it leaves it uninitialized, and `??` is what
+        # falls back to the default. PHPStan reads the property as always set.
+        -
+            message: "#Property Phalcon\\\\Db\\\\Dialect\\\\\\w+::\\$escapeChar \\(string\\) on left side of \\?\\? is not nullable#"
+            path: ../src/Db/Dialect/Traits/TextTrait.php
+            reportUnmatched: false
+        # The definition array is `var` in the Zephir source, so the three
+        # type guards in the constructor are live there and are what raises
+        # `InvalidIndexColumns`, `InvalidIndexDirections` and
+        # `InvalidIndexWhere`. Only the documented shape makes them look dead.
+        -
+            message: "#(Call to function is_array\\(\\) with array<Phalcon\\\\Db\\\\RawValue\\|string> will always evaluate to true|Negated boolean expression is always false)#"
+            path: ../src/Db/Index.php
+            reportUnmatched: false
+        # The bundled stub declares `unpack()` as returning a plain `array`,
+        # so every unpacked value is `mixed`. The format character on each
+        # call decides the type, and the cast that follows is what states it.
+        -
+            message: "#Cannot cast mixed to (int|float)#"
+            path: ../src/Db/Geometry/WkbParser.php
+            reportUnmatched: false
+        # `quote()` selects the scalar or the array branch on the `element`
+        # copy, as the Zephir source does, so PHPStan does not carry that
+        # narrowing back to `value` when the array branch iterates it.
+        -
+            message: "#Argument of an invalid type .* supplied for foreach, only iterables are supported#"
+            path: ../src/DataMapper/Pdo/Connection/AbstractConnection.php
+            reportUnmatched: false
+        # The constructor fills every key of these shapes before any read, and
+        # the Zephir source declares the same empty default.
+        -
+            message: "#Property Phalcon\\\\DataMapper\\\\(Pdo\\\\Connection|Query\\\\AbstractQuery)::\\$(arguments|store) .* does not accept default value of type array\\{\\}#"
+            paths:
+                - ../src/DataMapper/Pdo/Connection.php
+                - ../src/DataMapper/Query/AbstractQuery.php
+            reportUnmatched: false
+        # An int-keyed entry names a column or holds a complete condition, so
+        # its value is a string by contract, while a string-keyed entry pairs
+        # the key with any bound value. One array carries both, so the value
+        # stays `mixed`. Zephir coerces it where the PHP signature is strict.
+        -
+            message: "#Parameter \\#1 \\$(column|condition) of method Phalcon\\\\DataMapper\\\\Query\\\\(AbstractConditions|Insert|Update)::(column|where)\\(\\) expects string, mixed given#"
+            paths:
+                - ../src/DataMapper/Query/AbstractConditions.php
+                - ../src/DataMapper/Query/Insert.php
+                - ../src/DataMapper/Query/Update.php
+            reportUnmatched: false
+        # `processValue()` takes `mixed`, so a value that is not a string or an
+        # array can still reach the guard at run time. Only the narrower
+        # docblock makes it look redundant. The same guard is live in the
+        # Zephir implementation, where the parameter is `var`.
+        -
+            message: "#Call to function is_array\\(\\) with array<.*> will always evaluate to true#"
+            path: ../src/DataMapper/Query/AbstractConditions.php
+            reportUnmatched: false
+        # The Mvc namespace mirrors Zephir sources where the same parameters
+        # and properties are `var`. Every guard below is live there and is
+        # what rejects a wrong type at run time; the PHP mirror declares the
+        # narrow native type, so PHPStan reads the guard as dead. Removing
+        # them would make the two projects diverge. The paths are listed one
+        # by one so a new dead guard elsewhere still gets reported.
+        -
+            message: "#(will always evaluate to (true|false)|Result of (&&|\\|\\|) is always (true|false)|(Left|Right) side of (&&|\\|\\|) is always (true|false)|Negated boolean expression is always (true|false)|Unreachable statement - code above always terminates|in isset\\(\\) always exists and is not nullable|Dead catch - .* is never thrown)#"
+            paths:
+                - ../src/Mvc/Application.php
+                - ../src/Mvc/Micro.php
+                - ../src/Mvc/Model.php
+                - ../src/Mvc/Model/Binder.php
+                - ../src/Mvc/Model/Criteria.php
+                - ../src/Mvc/Model/Manager.php
+                - ../src/Mvc/Model/MetaData.php
+                - ../src/Mvc/Model/MetaData/Strategy/Annotations.php
+                - ../src/Mvc/Model/Query.php
+                - ../src/Mvc/Model/Query/Builder.php
+                - ../src/Mvc/Model/Resultset.php
+                - ../src/Mvc/Model/Resultset/Complex.php
+                - ../src/Mvc/Model/Resultset/Simple.php
+                - ../src/Mvc/Model/Transaction.php
+                - ../src/Mvc/Model/Transaction/Manager.php
+                - ../src/Mvc/Router.php
+                - ../src/Mvc/Router/Annotations.php
+                - ../src/Mvc/Router/Route.php
+                - ../src/Mvc/Router/RouterFactory.php
+                - ../src/Mvc/Url.php
+                - ../src/Mvc/View.php
+                - ../src/Mvc/View/Simple.php
+                - ../src/Mvc/View/Engine/Volt/Compiler.php
+            reportUnmatched: false
+        # `compileSource()` resets the compilation state, then calls
+        # `statementList()`, which sets `extendedBlocks` for an `extends`
+        # statement. PHPStan cannot follow that, so it still believes the
+        # property holds the false assigned at the start. The Zephir source
+        # resets the state at the same place.
+        -
+            message: "#PHPDoc tag @var with type array<mixed> is not subtype of native type false#"
+            path: ../src/Mvc/View/Engine/Volt/Compiler.php
+            reportUnmatched: false
+        # The container is `var` in the Zephir sources, so the `instanceof
+        # DiInterface` pair below is a live branch there. In the PHP mirror
+        # the property is typed, which makes the second branch unreachable.
+        -
+            message: "#Cannot call method get\\(\\) on null#"
+            paths:
+                - ../src/Mvc/Model/Query.php
+                - ../src/Mvc/Model/Query/Builder.php
+            reportUnmatched: false
+        # `Result::fetchAll()` declares no parameters, as the Zephir contract
+        # does, while `Db\Result\PdoResult` - the only implementation -
+        # declares the optional `mode`, `fetchArgument` and `constructorArgs`.
+        # `materialize()` passes the fetch mode. Widening the contract is a
+        # next major change, because it breaks every implementation.
+        -
+            message: "#Method Phalcon\\\\Contracts\\\\Db\\\\Result::fetchAll\\(\\) invoked with 1 parameter, 0 required#"
+            paths:
+                - ../src/Db/Adapter/AbstractAdapter.php
+                - ../src/Mvc/Model/Resultset.php
+            reportUnmatched: false
+        # `__set()` returns the assigned value, as the Zephir source does.
+        # PHP discards it and PHPStan hardcodes the magic method as `void`,
+        # so the returns cannot be described in a docblock. Adding a native
+        # `: void` would change the signature away from cphalcon.
+        -
+            message: "#Method Phalcon\\\\Mvc\\\\Model::__set\\(\\) with return type void returns .* but should not return anything#"
+            path: ../src/Mvc/Model.php
+            reportUnmatched: false
+        # The service definition is `var` in the Zephir source, so the type
+        # guards in `Builder::build()` are live there and are what raise the
+        # `Di\Exceptions` errors for a malformed definition. Only the
+        # documented shape makes them look dead. The `is_object()` guards
+        # follow the Zephir source, where the created instance is `var`.
+        -
+            message: "#Call to function is_(array|object)\\(\\) with .* will always evaluate to true#"
+            path: ../src/Di/Service/Builder.php
+            reportUnmatched: false
+        # The method name comes from the service definition, so the callable
+        # is only known at run time.
+        -
+            message: "#Parameter \\#1 \\$callback of function call_user_func(_array)? expects callable\\(\\): mixed, array\\{object, string\\} given#"
+            path: ../src/Di/Service/Builder.php
+            reportUnmatched: false
+        # `Service` only proves that the definition is an array. `Builder`
+        # checks the shape at run time and raises the `Di\Exceptions` errors.
+        # An array definition also needs the container, which `Di::get()`
+        # always passes. The Zephir source has the same precondition.
+        -
+            message: "#Parameter \\#(1 \\$container|2 \\$definition) of method Phalcon\\\\Di\\\\Service\\\\Builder::build\\(\\) expects .*, (Phalcon\\\\Di\\\\DiInterface\\|null|array<mixed, mixed>) given#"
+            path: ../src/Di/Service.php
+            reportUnmatched: false
+        # `ArrayAccess::offsetSet()` receives null for `$di[] = $value`, which
+        # has no service name. The container does not support appending, and
+        # `setShared()` rejects the null name.
+        -
+            message: "#Parameter \\#1 \\$name of method Phalcon\\\\Di\\\\Di::setShared\\(\\) expects string, string\\|null given#"
+            path: ../src/Di/Di.php
+            reportUnmatched: false
+        # The property has the cphalcon type `?AccessLocator`. The constructor
+        # always sets it, the same as cphalcon.
+        -
+            message: "#Cannot call method (getAll|has|newInstance|register)\\(\\) on Phalcon\\\\Auth\\\\Access\\\\AccessLocator\\|null#"
+            path: ../src/Auth/Manager.php
+            reportUnmatched: false
+        # The properties have the cphalcon type `string`. A null value gives a
+        # TypeError, the same as cphalcon.
+        -
+            message: "#Property Phalcon\\\\Cli\\\\Router\\\\Route::\\$delimiter \\(string\\) does not accept string\\|null#"
+            path: ../src/Cli/Router/Route.php
+            reportUnmatched: false
+        -
+            message: "#Property Phalcon\\\\Dispatcher\\\\AbstractDispatcher::\\$moduleName \\(string\\) does not accept string\\|null#"
+            path: ../src/Dispatcher/AbstractDispatcher.php
+            reportUnmatched: false
+        # The file has no strict_types. PHP checks the return type in weak
+        # mode, thus a scalar value becomes a bool or a string, a numeric value
+        # becomes an int, and other values give TypeError.
+        -
+            message: "#Method [\\w\\\\]+::weakReturn(Bool|Int|String)\\(\\) should return (bool|int|string) but returns mixed#"
+            path: ../src/Support/Traits/WeakTypesTrait.php
+            reportUnmatched: false

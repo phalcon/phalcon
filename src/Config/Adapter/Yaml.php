@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,7 +23,7 @@ use Phalcon\Traits\Php\YamlTrait;
 use function basename;
 
 /**
- * Reads YAML files and converts them to Phalcon\Config objects.
+ * Reads YAML files and converts them to Phalcon\Config\Config objects.
  *
  * Given the following configuration file:
  *
@@ -67,7 +67,6 @@ class Yaml extends Config
     /**
      * Yaml constructor.
      *
-     * @param string                       $filePath
      * @param array<string, callable>|null $callbacks
      *
      * @throws Exception

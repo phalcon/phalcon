@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,9 +14,11 @@ declare(strict_types=1);
 namespace Phalcon\Mvc\View\Engine\Volt;
 
 use Closure;
+use Phalcon\Contracts\Mvc\MvcTypes;
+use Phalcon\Di\DiInterface;
 use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
-use Phalcon\Mvc\View\Engine\Volt\Exception;
+use Phalcon\Html\TagFactory;
+use Phalcon\Mvc\View\Engine\Volt\Exceptions\CallNotSupported;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\CannotOpenCompiledFile;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\CorruptedStatement;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\CorruptedStatementWithData;
@@ -37,10 +39,14 @@ use Phalcon\Mvc\View\Engine\Volt\Exceptions\UnknownVoltFilter;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\UnknownVoltFilterType;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\UnknownVoltStatement;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\VoltDirectoryNotWritable;
+use Phalcon\Mvc\View\Exception as ViewException;
 use Phalcon\Mvc\ViewBaseInterface;
 use Phalcon\Support\Traits\FilePathTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Phalcon\Traits\Php\FileTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 use Phalcon\Volt\Compiler\Opcode;
+use Phalcon\Volt\Exception as VoltException;
 use Phalcon\Volt\Parser\Parser;
 
 use function addslashes;
@@ -48,23 +54,25 @@ use function array_key_exists;
 use function array_unshift;
 use function call_user_func;
 use function call_user_func_array;
-use function file_exists;
-use function file_get_contents;
-use function file_put_contents;
 use function filemtime;
 use function implode;
 use function is_array;
 use function is_bool;
 use function is_object;
+use function is_scalar;
 use function is_string;
 use function lcfirst;
 use function method_exists;
 use function ord;
 use function preg_replace;
+use function preg_replace_callback;
 use function realpath;
+use function rename;
 use function serialize;
 use function sprintf;
 use function strlen;
+use function trigger_error;
+use function uniqid;
 use function unserialize;
 
 /**
@@ -77,112 +85,107 @@ use function unserialize;
  *
  * require $compiler->getCompiledTemplatePath();
  *```
+ *
+ * @phpstan-import-type mvc_volt_node from MvcTypes
  */
 class Compiler implements InjectionAwareInterface
 {
     use CamelizeTrait;
     use FilePathTrait;
-    use InjectionAwareTrait;
+    use FileTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var bool
-     */
     protected bool $autoescape = false;
 
-    /**
-     * @var int
-     */
     protected int $blockLevel = 0;
 
     /**
-     * @var array|null
+     * @phpstan-var array<array-key, mixed>|null
      *
      * TODO: Make array only?
      */
     protected array | null $blocks = null;
 
-    /**
-     * @var string|null
-     */
-    protected string | null $compiledTemplatePath;
+    protected string | null $compiledTemplatePath = null;
 
-    /**
-     * @var string|null
-     */
+    protected DiInterface | null $container = null;
+
     protected string | null $currentBlock = null;
 
-    /**
-     * @var string|null
-     */
     protected string | null $currentPath = null;
 
-    /**
-     * @var int
-     */
     protected int $exprLevel = 0;
 
-    /**
-     * @var bool
-     */
     protected bool $extended = false;
+
     /**
      * @var array|bool
+     * @phpstan-var array<array-key, mixed>|bool|string
      *
      * TODO: Make it always array
      */
-    protected array | bool $extendedBlocks;
+    protected array | bool | string $extendedBlocks = false;
+
     /**
-     * @var array
+     * @phpstan-var list<object>
      */
     protected array $extensions = [];
+
     /**
-     * @var array
+     * @phpstan-var array<string, mixed>
      */
-    protected array $filters = [];
-    /**
-     * @var int
-     */
+    protected array $filters    = [];
+
     protected int $foreachLevel = 0;
+
     /**
-     * @var array
+     * @phpstan-var array<int, string>
      */
     protected array $forElsePointers = [];
+
     /**
-     * @var array
+     * @phpstan-var array<string, mixed>
      */
     protected array $functions = [];
 
-    /**
-     * @var int
-     */
     protected int $level = 0;
 
     /**
-     * @var array
+     * @phpstan-var array<int, int>
      */
     protected array $loopPointers = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, string>
      */
     protected array $macros = [];
 
     /**
-     * @var array
+     * @phpstan-var array<string, mixed>
      */
     protected array $options = [];
 
     protected Parser $parser;
 
     /**
+     * A subclass may store a closure that builds the prefix, as the Zephir
+     * source allows.
+     *
      * @var string
+     *
+     * @phpstan-var Closure|string|null
      */
-    protected string $prefix = "";
+    protected mixed $prefix = "";
+
+    /**
+     * The virtual path of each template path (see compile())
+     *
+     * @phpstan-var array<string, string>
+     */
+    protected array $virtualPaths = [];
 
     /**
      * Phalcon\Mvc\View\Engine\Volt\Compiler
-     *
-     * @param ViewBaseInterface|null $view
      */
     public function __construct(
         protected ViewBaseInterface | null $view = null
@@ -192,8 +195,6 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Registers a Volt's extension
-     *
-     * @param mixed $extension
      *
      * @return $this
      * @throws Exception
@@ -219,9 +220,6 @@ class Compiler implements InjectionAwareInterface
     /**
      * Register a new filter in the compiler
      *
-     * @param string $name
-     * @param mixed  $definition
-     *
      * @return $this
      */
     public function addFilter(string $name, mixed $definition): static
@@ -233,9 +231,6 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Register a new function in the compiler
-     *
-     * @param string $name
-     * @param mixed  $definition
      *
      * @return $this
      */
@@ -249,18 +244,19 @@ class Compiler implements InjectionAwareInterface
     /**
      * Resolves attribute reading
      *
-     * @param array $expr
+     * @phpstan-param mvc_volt_node $expr
      *
-     * @return string
      * @throws Exception
      */
     public function attributeReader(array $expr): string
     {
         $exprCode = "";
 
+        /** @var array<array-key, mixed> $left */
         $left = $expr["left"];
 
         if ($left["type"] == Opcode::IDENTIFIER->value) {
+            /** @var string $variable */
             $variable = $left["value"];
 
             /**
@@ -287,9 +283,12 @@ class Compiler implements InjectionAwareInterface
         }
 
         $exprCode .= "->";
+        /** @var array<array-key, mixed> $right */
         $right    = $expr["right"];
 
         if ($right["type"] == Opcode::IDENTIFIER->value) {
+            // An identifier node holds scalar entries only.
+            /** @var array<string, int|string> $right */
             $exprCode .= $right["value"];
         } else {
             $exprCode .= $this->expression($right);
@@ -308,26 +307,11 @@ class Compiler implements InjectionAwareInterface
      * require $compiler->getCompiledTemplatePath();
      *```
      *
-     * @param string $templatePath
-     * @param bool   $extendsMode
-     *
      * @return array|mixed|string|null
      * @throws Exception
      */
-    public function compile(string $templatePath, bool $extendsMode = false): mixed
+    public function compile(string $templatePath, bool $extendsMode = false)
     {
-        /**
-         * Re-initialize some properties already initialized when the object is
-         * cloned
-         */
-        $this->extended       = false;
-        $this->extendedBlocks = false;
-        $this->blocks         = null;
-        $this->level          = 0;
-        $this->foreachLevel   = 0;
-        $this->blockLevel     = 0;
-        $this->exprLevel      = 0;
-
         $compilation = null;
 
         $options = $this->options;
@@ -335,7 +319,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * This makes that templates will be compiled always
          */
-        $compileAlways = $options["always"] ?? false;
+        $compileAlways = $this->getCompileOption($options, "always", false, "compileAlways");
         if (!is_bool($compileAlways)) {
             throw new InvalidOptionType("always", "bool value");
         }
@@ -343,7 +327,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * Prefix is prepended to the template name
          */
-        $prefix = $options["prefix"] ?? '';
+        $prefix = $this->getCompileOption($options, "prefix", '');
         if (!is_string($prefix)) {
             throw new InvalidOptionType("prefix", "string");
         }
@@ -352,12 +336,12 @@ class Compiler implements InjectionAwareInterface
          * Compiled path is a directory where the compiled templates will be
          * located
          */
-        $compiledPath = $options["path"] ?? '';
+        $compiledPath = $this->getCompileOption($options, "path", '', "compiledPath");
 
         /**
          * There is no compiled separator by default
          */
-        $compiledSeparator = $options["separator"] ?? '%%';
+        $compiledSeparator = $this->getCompileOption($options, "separator", '%%', "compiledSeparator");
         if (!is_string($compiledSeparator)) {
             throw new InvalidOptionType("separator", "string");
         }
@@ -365,7 +349,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * By default the compile extension is .php
          */
-        $compiledExtension = $options["extension"] ?? '.php';
+        $compiledExtension = $this->getCompileOption($options, "extension", '.php', "compiledExtension");
         if (!is_string($compiledExtension)) {
             throw new InvalidOptionType("extension", "string");
         }
@@ -373,7 +357,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * Stat option assumes the compilation of the file
          */
-        $stat = $options["stat"] ?? true;
+        $stat = $this->getCompileOption($options, "stat", true);
 
         /**
          * Check if there is a compiled path
@@ -385,12 +369,22 @@ class Compiler implements InjectionAwareInterface
             if (!empty($compiledPath)) {
                 /**
                  * Create the virtual path replacing the directory separator by
-                 * the compiled separator
+                 * the compiled separator. Keep it for the next calls when the
+                 * template file exists.
                  */
-                $templateSepPath = $this->prepareVirtualPath(
-                    realpath($templatePath),
-                    $compiledSeparator
-                );
+                if (isset($this->virtualPaths[$templatePath])) {
+                    $templateSepPath = $this->virtualPaths[$templatePath];
+                } else {
+                    $realTemplatePath = realpath($templatePath);
+                    $templateSepPath  = $this->prepareVirtualPath(
+                        $realTemplatePath,
+                        $compiledSeparator
+                    );
+
+                    if (is_string($realTemplatePath)) {
+                        $this->virtualPaths[$templatePath] = $templateSepPath;
+                    }
+                }
             } else {
                 $templateSepPath = $templatePath;
             }
@@ -434,7 +428,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * Compile always must be used only in the development stage
          */
-        if (!file_exists($compiledTemplatePath) || $compileAlways) {
+        if (!$this->phpFileExists($compiledTemplatePath) || $compileAlways) {
             /**
              * The file needs to be compiled because it either does not exist or
              * needs to compiled every time
@@ -445,37 +439,47 @@ class Compiler implements InjectionAwareInterface
                 $extendsMode
             );
         } else {
-            if ($stat === true) {
-                /**
-                 * Compare modification timestamps to check if the file
-                 * needs to be recompiled
-                 */
-                if (filemtime($templatePath) >= filemtime($compiledTemplatePath)) {
-                    $compilation = $this->compileFile(
-                        $templatePath,
-                        $compiledTemplatePath,
-                        $extendsMode
-                    );
-                } else {
-                    if ($extendsMode) {
-                        /**
-                         * In extends mode we read the file that must
-                         * contains a serialized array of blocks
-                         */
-                        $blocksCode = file_get_contents($compiledTemplatePath);
+            /**
+             * Compare modification timestamps to check if the file
+             * needs to be recompiled
+             */
+            if ($stat === true && filemtime($templatePath) >= filemtime($compiledTemplatePath)) {
+                $compilation = $this->compileFile(
+                    $templatePath,
+                    $compiledTemplatePath,
+                    $extendsMode
+                );
+            } else {
+                if ($extendsMode) {
+                    /**
+                     * In extends mode we read the file that must
+                     * contains a serialized array of blocks
+                     */
+                    $blocksCode = $this->phpFileGetContents($compiledTemplatePath);
 
-                        if ($blocksCode === false) {
-                            throw new CannotOpenCompiledFile($compiledTemplatePath);
-                        }
+                    if ($blocksCode === false) {
+                        throw new CannotOpenCompiledFile($compiledTemplatePath);
+                    }
+
+                    /**
+                     * Unserialize the array blocks code
+                     */
+                    if ($blocksCode) {
+                        $compilation = unserialize($blocksCode, ['allowed_classes' => false]);
 
                         /**
-                         * Unserialize the array blocks code
+                         * The cache holds nested arrays only. Anything
+                         * else is a damaged or planted file: recompile.
                          */
-                        if ($blocksCode) {
-                            $compilation = unserialize($blocksCode);
-                        } else {
-                            $compilation = [];
+                        if (!is_array($compilation)) {
+                            $compilation = $this->compileFile(
+                                $templatePath,
+                                $compiledTemplatePath,
+                                $extendsMode
+                            );
                         }
+                    } else {
+                        $compilation = [];
                     }
                 }
             }
@@ -489,10 +493,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a "autoescape" statement returning PHP code
      *
-     * @param array $statement
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileAutoEscape(array $statement, bool $extendsMode): string
@@ -511,8 +513,11 @@ class Compiler implements InjectionAwareInterface
         $oldAutoescape    = $this->autoescape;
         $this->autoescape = $autoescape;
 
+        /** @var array<array-key, mixed> $blockStatements */
+        $blockStatements = $statement["block_statements"];
+
         $compilation = $this->statementList(
-            $statement["block_statements"],
+            $blockStatements,
             $extendsMode
         );
 
@@ -524,24 +529,24 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles calls to macros
      *
-     * @param array $statement
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
+     * @throws Exception
      */
     public function compileCall(array $statement, bool $extendsMode): string
     {
-        // Not implemented?
-        return '';
+        /** @var array{file: string, line: int} $statement */
+        throw new CallNotSupported(
+            (string) $statement['file'],
+            (int) $statement['line']
+        );
     }
 
     /**
      * Compiles a "case"/"default" clause returning PHP code
      *
-     * @param array $statement
-     * @param bool  $caseClause
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileCase(array $statement, bool $caseClause = true): string
@@ -560,6 +565,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
 
         /**
@@ -571,9 +577,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a "do" statement returning PHP code
      *
-     * @param array $statement
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileDo(array $statement): string
@@ -585,6 +590,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
 
         /**
@@ -594,11 +600,10 @@ class Compiler implements InjectionAwareInterface
     }
 
     /**
-     * Compiles a {% raw %}`{{` `}}`{% endraw %} statement returning PHP code
+     * Compiles a `{{` `}}` statement returning PHP code
      *
-     * @param array $statement
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileEcho(array $statement): string
@@ -610,6 +615,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
 
         /**
@@ -622,6 +628,7 @@ class Compiler implements InjectionAwareInterface
                 $exprCode = $this->expression($expr, true);
             }
 
+            /** @var array<array-key, mixed> $name */
             $name = $expr["name"];
             /**
              * super() is a function however the return of this function
@@ -633,12 +640,60 @@ class Compiler implements InjectionAwareInterface
             ) {
                 return $exprCode;
             }
+
+            /**
+             * partial() writes its output. After the call, the template gets
+             * the variables that the partial set, the same as the shared
+             * symbol table in cphalcon.
+             */
+            if (
+                $name["type"] == Opcode::IDENTIFIER->value &&
+                $name["value"] == "partial"
+            ) {
+                return '<?php ' . $exprCode . '; extract($this->getScope()); ?>';
+            }
         }
 
         /**
          * Echo statement
          */
         if ($this->autoescape) {
+            /**
+             * A built-in escape filter as the outermost node escapes the
+             * output already. A user filter or an extension can use the same
+             * name, thus the code must also start with the built-in code.
+             */
+            if ($expr["type"] == Opcode::PIPE->value) {
+                /** @var array<array-key, mixed> $filter */
+                $filter = $expr["right"];
+
+                if ($filter["type"] == Opcode::FCALL->value) {
+                    /** @var array<array-key, mixed> $functionName */
+                    $functionName = $filter["name"];
+                    /** @var string $filterName */
+                    $filterName   = $functionName["value"];
+                } else {
+                    /** @var string $filterName */
+                    $filterName = $filter["value"];
+                }
+
+                $escapers = [
+                    "e"           => '$this->escaper->html(',
+                    "escape"      => '$this->escaper->html(',
+                    "escape_attr" => '$this->escaper->attributes(',
+                    "escape_css"  => '$this->escaper->css(',
+                    "escape_js"   => '$this->escaper->js(',
+                    "url_encode"  => "urlencode(",
+                ];
+
+                if (
+                    isset($escapers[$filterName]) &&
+                    str_starts_with($exprCode, $escapers[$filterName])
+                ) {
+                    return '<?= ' . $exprCode . ' ?>';
+                }
+            }
+
             return '<?= $this->escaper->html(' . $exprCode . ') ?>';
         }
 
@@ -648,9 +703,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a "elseif" statement returning PHP code
      *
-     * @param array $statement
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileElseIf(array $statement): string
@@ -662,6 +716,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
 
         /**
@@ -680,18 +735,15 @@ class Compiler implements InjectionAwareInterface
      * );
      *```
      *
-     * @param string $path
-     * @param string $compiledPath
-     * @param bool   $extendsMode
-     *
      * @return array|string
+     * @phpstan-return array<array-key, mixed>|string
      * @throws Exception
      */
     public function compileFile(
         string $path,
         string $compiledPath,
         bool $extendsMode = false
-    ): array | string {
+    ) {
         if ($path == $compiledPath) {
             throw new TemplatePathCollision();
         }
@@ -699,7 +751,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * Check if the template does exist
          */
-        if (!file_exists($path)) {
+        if (!$this->phpFileExists($path)) {
             throw new TemplateFileNotFound($path);
         }
 
@@ -707,7 +759,7 @@ class Compiler implements InjectionAwareInterface
          * Always use file_get_contents instead of read the file directly, this
          * respect the open_basedir directive
          */
-        $viewCode = file_get_contents($path);
+        $viewCode = $this->phpFileGetContents($path);
 
         if ($viewCode === false) {
             throw new TemplateFileNotOpenable($path);
@@ -728,8 +780,19 @@ class Compiler implements InjectionAwareInterface
         /**
          * Always use file_put_contents to write files instead of write the file
          * directly, this respect the open_basedir directive
+         *
+         * Write to a temporary file, then move it into place with one
+         * rename(). Other processes then never read a partial file.
          */
-        if (file_put_contents($compiledPath, $finalCompilation) === false) {
+        $tmpPath = $compiledPath . '.tmp.' . uniqid('', true);
+
+        if ($this->phpFilePutContents($tmpPath, $finalCompilation) === false) {
+            throw new VoltDirectoryNotWritable();
+        }
+
+        if (!rename($tmpPath, $compiledPath)) {
+            $this->phpUnlink($tmpPath);
+
             throw new VoltDirectoryNotWritable();
         }
 
@@ -739,10 +802,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a "foreach" intermediate code representation into plain PHP code
      *
-     * @param array $statement
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileForeach(array $statement, bool $extendsMode = false): string
@@ -768,6 +829,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * Evaluate common expressions
          */
+        /** @var array<array-key, mixed> $expr */
         $expr     = $statement["expr"];
         $exprCode = $this->expression($expr);
 
@@ -778,6 +840,7 @@ class Compiler implements InjectionAwareInterface
         $forElse         = false;
 
         if (is_array($blockStatements)) {
+            /** @var array<array-key, mixed> $bstatement */
             foreach ($blockStatements as $bstatement) {
                 /**
                  * Check if the statement is valid
@@ -801,6 +864,8 @@ class Compiler implements InjectionAwareInterface
         /**
          * Process statements block
          */
+        // The parser always sets the loop body to a statement list.
+        /** @var array<array-key, mixed> $blockStatements */
         $code        = $this->statementList($blockStatements, $extendsMode);
         $loopContext = $this->loopPointers;
 
@@ -825,16 +890,20 @@ class Compiler implements InjectionAwareInterface
         /**
          * Foreach statement
          */
+        /** @var string $variable */
         $variable = $statement["variable"];
 
         /**
          * Check if a "key" variable needs to be calculated
          */
         if (isset($statement["key"])) {
+            /** @var string $key */
+            $key = $statement["key"];
+
             $compilation .= '<?php foreach ('
                 . $iterator
                 . ' as $'
-                . $statement["key"]
+                . $key
                 . ' => $'
                 . $variable
                 . ") { ";
@@ -850,8 +919,11 @@ class Compiler implements InjectionAwareInterface
          * Check for an "if" expr in the block
          */
         if (isset($statement["if_expr"])) {
+            /** @var array<array-key, mixed> $ifExpr */
+            $ifExpr = $statement["if_expr"];
+
             $compilation .= 'if ('
-                . $this->expression($statement["if_expr"])
+                . $this->expression($ifExpr)
                 . ') { ?>';
         } else {
             $compilation .= '?>';
@@ -906,8 +978,6 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Generates a 'forelse' PHP code
-     *
-     * @return string
      */
     public function compileForElse(): string
     {
@@ -928,10 +998,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a 'if' statement returning PHP code
      *
-     * @param array $statement
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileIf(array $statement, bool $extendsMode = false): string
@@ -943,7 +1011,10 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
+        /** @var array<array-key, mixed> $trueStatements */
+        $trueStatements = $statement["true_statements"];
 
         /**
          * Process statements in the "true" block
@@ -951,17 +1022,20 @@ class Compiler implements InjectionAwareInterface
         $compilation = '<?php if ('
             . $this->expression($expr)
             . ') { ?>'
-            . $this->statementList($statement["true_statements"], $extendsMode);
+            . $this->statementList($trueStatements, $extendsMode);
 
         /**
          * Check for a "else"/"elseif" block
          */
         if (isset($statement["false_statements"])) {
+            /** @var array<array-key, mixed> $falseStatements */
+            $falseStatements = $statement["false_statements"];
+
             /**
              * Process statements in the "false" block
              */
             $compilation .= '<?php } else { ?>'
-                . $this->statementList($statement["false_statements"], $extendsMode);
+                . $this->statementList($falseStatements, $extendsMode);
         }
 
         $compilation .= '<?php } ?>';
@@ -972,9 +1046,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a 'include' statement returning PHP code
      *
-     * @param array $statement
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileInclude(array $statement): string
@@ -987,6 +1060,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $pathExpr */
         $pathExpr = $statement["path"];
 
         /**
@@ -1003,6 +1077,7 @@ class Compiler implements InjectionAwareInterface
             /**
              * Get the static path
              */
+            /** @var string $path */
             $path      = $pathExpr["value"];
             $finalPath = $this->getFinalPath($path);
 
@@ -1019,11 +1094,13 @@ class Compiler implements InjectionAwareInterface
                  * Use file-get-contents to respect the openbase_dir
                  * directive
                  */
-                $compilation = file_get_contents(
+                $compilation = $this->phpFileGetContents(
                     $subCompiler->getCompiledTemplatePath()
                 );
             }
 
+            // A non extends compilation always resolves to template code.
+            /** @var string $compilation */
             return $compilation;
         }
 
@@ -1036,23 +1113,25 @@ class Compiler implements InjectionAwareInterface
          * Use partial
          */
         if (!isset($statement["params"])) {
-            return '<?php $this->partial(' . $path . '); ?>';
+            return '<?php $this->withScope(get_defined_vars())->partial(' . $path . '); '
+                . 'extract($this->getScope()); ?>';
         }
 
-        return '<?php $this->partial('
+        /** @var array<array-key, mixed> $params */
+        $params = $statement["params"];
+
+        return '<?php $this->withScope(get_defined_vars())->partial('
             . $path
             . ", "
-            . $this->expression($statement["params"])
-            . '); ?>';
+            . $this->expression($params)
+            . '); extract($this->getScope()); ?>';
     }
 
     /**
      * Compiles macros
      *
-     * @param array $statement
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileMacro(array $statement, bool $extendsMode): string
@@ -1064,6 +1143,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var string $name */
         $name = $statement["name"];
 
         /**
@@ -1083,12 +1163,15 @@ class Compiler implements InjectionAwareInterface
         if (!isset($statement["parameters"])) {
             $code .= $macroName . " = function() { ?>";
         } else {
+            /** @var array<array-key, mixed> $parameters */
             $parameters = $statement["parameters"];
             /**
              * Parameters are always received as an array
              */
             $code .= $macroName . ' = function($__p = null) { ';
+            /** @var array<array-key, mixed> $parameter */
             foreach ($parameters as $position => $parameter) {
+                /** @var string $variableName */
                 $variableName = $parameter["variable"];
 
                 $code .= 'if (isset($__p[' . $position . '])) { ';
@@ -1099,10 +1182,13 @@ class Compiler implements InjectionAwareInterface
                 $code .= ' } else { ';
 
                 if (isset($parameter["default"])) {
+                    /** @var array<array-key, mixed> $default */
+                    $default = $parameter["default"];
+
                     $code .= '$'
                         . $variableName
                         . ' = '
-                        . $this->expression($parameter["default"])
+                        . $this->expression($default)
                         . ';';
                 } else {
                     $code .= " throw new \\Phalcon\\Mvc\\View\\Exception(\"Macro '"
@@ -1121,10 +1207,13 @@ class Compiler implements InjectionAwareInterface
          * Block statements are allowed
          */
         if (isset($statement["block_statements"])) {
+            /** @var array<array-key, mixed> $blockStatements */
+            $blockStatements = $statement["block_statements"];
+
             /**
              * Process statements block
              */
-            $code .= $this->statementList($statement["block_statements"], $extendsMode)
+            $code .= $this->statementList($blockStatements, $extendsMode)
                 . '<?php }; ';
         } else {
             $code .= '<?php }; ';
@@ -1141,9 +1230,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a "return" statement returning PHP code
      *
-     * @param array $statement
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileReturn(array $statement): string
@@ -1155,6 +1243,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
 
         /**
@@ -1216,9 +1305,8 @@ class Compiler implements InjectionAwareInterface
      * // <?php $a = ['first' => 1]; ?>";
      * ```
      *
-     * @param array $statement
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileSet(array $statement): string
@@ -1230,19 +1318,25 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $assignments */
         $assignments = $statement["assignments"];
         $compilation = '<?php';
 
         /**
          * A single set can have several assignments
          */
+        /** @var array<array-key, mixed> $assignment */
         foreach ($assignments as $assignment) {
-            $exprCode = $this->expression($assignment["expr"]);
+            /** @var array<array-key, mixed> $expr */
+            $expr     = $assignment["expr"];
+            $exprCode = $this->expression($expr);
 
             /**
              * Resolve the expression assigned
              */
-            $target = $this->expression($assignment["variable"]);
+            /** @var array<array-key, mixed> $variable */
+            $variable = $assignment["variable"];
+            $target   = $this->expression($variable);
 
             /**
              * Assignment operator
@@ -1268,29 +1362,29 @@ class Compiler implements InjectionAwareInterface
      * Compiles a template into a string
      *
      *```php
-     * echo $compiler->compileString({% raw %}'{{ "hello world" }}'{% endraw %});
+     * echo $compiler->compileString('{{ "hello world" }}');
      *```
      *
-     * @param string $viewCode
-     * @param bool   $extendsMode
-     *
-     * @return string
      * @throws Exception
      */
     public function compileString(string $viewCode, bool $extendsMode = false): string
     {
         $this->currentPath = "eval code";
 
-        return $this->compileSource($viewCode, $extendsMode);
+        /**
+         * The source of an eval code template compiles to a string.
+         */
+        /** @var string $compilation */
+        $compilation = $this->compileSource($viewCode, $extendsMode);
+
+        return $compilation;
     }
 
     /**
      * Compiles a 'switch' statement returning PHP code
      *
-     * @param array $statement
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statement
      *
-     * @return string
      * @throws Exception
      */
     public function compileSwitch(array $statement, bool $extendsMode = false): string
@@ -1302,6 +1396,7 @@ class Compiler implements InjectionAwareInterface
             throw new CorruptedStatementWithData($statement);
         }
 
+        /** @var array<array-key, mixed> $expr */
         $expr = $statement["expr"];
 
         /**
@@ -1313,6 +1408,7 @@ class Compiler implements InjectionAwareInterface
          * Check for a "case"/"default" blocks
          */
         if (isset($statement["case_clauses"])) {
+            /** @var array<array-key, mixed> $caseClauses */
             $caseClauses = $statement["case_clauses"];
             $lines       = $this->statementList($caseClauses, $extendsMode);
 
@@ -1352,10 +1448,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Resolves an expression node in an AST volt tree
      *
-     * @param array $expr
-     * @param bool  $doubleQuotes
+     * @phpstan-param mvc_volt_node $expr
      *
-     * @return string
      * @throws Exception
      */
     final public function expression(array $expr, bool $doubleQuotes = false): string
@@ -1387,6 +1481,8 @@ class Compiler implements InjectionAwareInterface
             if (!isset($expr["type"])) {
                 $items = [];
 
+                // A named item always carries an expression and its origin.
+                /** @var array{expr: array<array-key, mixed>, name?: string, file: string, line: int} $singleExpr */
                 foreach ($expr as $singleExpr) {
                     $singleExprCode = $this->expression(
                         $singleExpr["expr"],
@@ -1394,7 +1490,22 @@ class Compiler implements InjectionAwareInterface
                     );
 
                     if (isset($singleExpr["name"])) {
-                        $items[] = "'" . $singleExpr["name"] . "' => " . $singleExprCode;
+                        /**
+                         * Escape the quotes that are not part of an escape
+                         * sequence. This prevents the key from closing the
+                         * string and adding code to the compiled template.
+                         */
+                        $items[] = "'"
+                            . preg_replace_callback(
+                                "/\\\\.|'/s",
+                                function ($matches) {
+                                    return "\\" === substr($matches[0], 0, 1)
+                                        ? $matches[0]
+                                        : "\\" . $matches[0];
+                                },
+                                $singleExpr["name"]
+                            )
+                            . "' => " . $singleExprCode;
                     } else {
                         $items[] = $singleExprCode;
                     }
@@ -1405,6 +1516,7 @@ class Compiler implements InjectionAwareInterface
                 break;
             }
 
+            /** @var int $type */
             $type = $expr["type"];
 
             /**
@@ -1420,13 +1532,18 @@ class Compiler implements InjectionAwareInterface
              * Left part of expression is always resolved
              */
             if (isset($expr["left"])) {
-                $leftCode = $this->expression($expr["left"], $doubleQuotes);
+                /** @var array<array-key, mixed> $left */
+                $left     = $expr["left"];
+                $leftCode = $this->expression($left, $doubleQuotes);
             }
 
             /**
              * Operator "is" also needs special handling
              */
             if ($type == Opcode::IS->value) {
+                // An "is" node always carries a resolved left operand.
+                /** @var array{right: array<array-key, mixed>} $expr */
+                /** @var string $leftCode */
                 $exprCode = $this->resolveTest(
                     $expr["right"],
                     $leftCode
@@ -1439,6 +1556,9 @@ class Compiler implements InjectionAwareInterface
              * We don't resolve the right expression for filters
              */
             if ($type == Opcode::PIPE->value) {
+                // A filter node always carries a resolved left operand.
+                /** @var array{right: array<array-key, mixed>} $expr */
+                /** @var string $leftCode */
                 $exprCode = $this->resolveFilter(
                     $expr["right"],
                     $leftCode
@@ -1451,7 +1571,9 @@ class Compiler implements InjectionAwareInterface
              * From here, right part of expression is always resolved
              */
             if (isset($expr["right"])) {
-                $rightCode = $this->expression($expr["right"], $doubleQuotes);
+                /** @var array<array-key, mixed> $right */
+                $right     = $expr["right"];
+                $rightCode = $this->expression($right, $doubleQuotes);
             }
 
             $exprCode = null;
@@ -1505,16 +1627,49 @@ class Compiler implements InjectionAwareInterface
                 case Opcode::INTEGER->value:
                 case Opcode::DOUBLE->value:
                 case Opcode::RESOLVED_EXPR->value:
+                    /** @var array{value: string} $expr */
                     $exprCode = $expr["value"];
                     break;
 
                 case Opcode::STRING->value:
+                    /** @var array{value: string} $expr */
                     if ($doubleQuotes === false) {
+                        /**
+                         * Escape the quotes that are not part of an escape
+                         * sequence. This prevents the value from closing the
+                         * string and adding code to the compiled template.
+                         */
                         $exprCode = "'"
-                            . preg_replace("/(?<!\\\\)'/", "\\\\'", $expr["value"])
+                            . preg_replace_callback(
+                                "/\\\\.|'/s",
+                                function ($matches) {
+                                    return "\\" === substr($matches[0], 0, 1)
+                                        ? $matches[0]
+                                        : "\\" . $matches[0];
+                                },
+                                $expr["value"]
+                            )
                             . "'";
                     } else {
-                        $exprCode = "\"" . $expr["value"] . "\"";
+                        /**
+                         * Read the value as escape sequences and single
+                         * characters. Keep the escape sequences as they are,
+                         * so that PHP can interpret them. Escape the quotes
+                         * and the dollar signs that are not part of an escape
+                         * sequence. This prevents the value from closing the
+                         * string and adding code to the compiled template.
+                         */
+                        $exprCode = "\""
+                            . preg_replace_callback(
+                                "/\\\\.|[\"$]/s",
+                                function ($matches) {
+                                    return "\\" === substr($matches[0], 0, 1)
+                                        ? $matches[0]
+                                        : "\\" . $matches[0];
+                                },
+                                $expr["value"]
+                            )
+                            . "\"";
                     }
                     break;
 
@@ -1531,6 +1686,7 @@ class Compiler implements InjectionAwareInterface
                     break;
 
                 case Opcode::IDENTIFIER->value:
+                    /** @var array{value: string} $expr */
                     $exprCode = '$' . $expr["value"];
                     break;
 
@@ -1583,6 +1739,7 @@ class Compiler implements InjectionAwareInterface
                     break;
 
                 case Opcode::SLICE->value:
+                    /** @var array{start?: array<array-key, mixed>, end?: array<array-key, mixed>} $expr */
                     /**
                      * Evaluate the start part of the slice
                      */
@@ -1708,6 +1865,7 @@ class Compiler implements InjectionAwareInterface
                     break;
 
                 case Opcode::TERNARY->value:
+                    /** @var array{ternary: array<array-key, mixed>} $expr */
                     $exprCode = "("
                         . $this->expression($expr["ternary"], $doubleQuotes)
                         . " ? "
@@ -1726,6 +1884,8 @@ class Compiler implements InjectionAwareInterface
                     break;
 
                 default:
+                    // The parser records the origin of every node.
+                    /** @var array{file: string, line: int} $expr */
                     throw new UnknownVoltExpression((int) $type, (string) $expr["file"], (int) $expr["line"]);
             }
 
@@ -1740,25 +1900,32 @@ class Compiler implements InjectionAwareInterface
     /**
      * Fires an event to registered extensions
      *
-     * @param string $name
-     * @param array  $arguments
+     * @phpstan-param array<array-key, mixed> $arguments
      *
      * @return mixed
      */
-    final public function fireExtensionEvent(string $name, array $arguments = []): mixed
+    final public function fireExtensionEvent(string $name, array $arguments = [])
     {
         foreach ($this->extensions as $extension) {
             /**
              * Check if the extension implements the required event name
              */
             if (method_exists($extension, $name)) {
+                /**
+                 * method_exists() is also true for a private or protected
+                 * method: the call then throws the TypeError of PHP
+                 *
+                 * @var callable $callback
+                 */
+                $callback = [$extension, $name];
+
                 if (!empty($arguments)) {
                     $status = call_user_func_array(
-                        [$extension, $name],
+                        $callback,
                         $arguments
                     );
                 } else {
-                    $status = call_user_func([$extension, $name]);
+                    $status = call_user_func($callback);
                 }
 
                 /**
@@ -1777,14 +1944,13 @@ class Compiler implements InjectionAwareInterface
     /**
      * Resolves function intermediate code into PHP function calls
      *
-     * @param array $expr
-     * @param bool  $doubleQuotes
+     * @phpstan-param mvc_volt_node $expr
      *
-     * @return string
      * @throws Exception
      */
     public function functionCall(array $expr, bool $doubleQuotes = false): string
     {
+        /** @var array<array-key, mixed> $nameExpr */
         $nameExpr = $expr["name"];
         $nameType = $nameExpr["type"];
 
@@ -1796,6 +1962,7 @@ class Compiler implements InjectionAwareInterface
         $arguments     = "";
         $funcArguments = $expr["arguments"] ?? null;
         if (isset($expr["arguments"])) {
+            /** @var array<array-key, mixed> $funcArguments */
             $arguments = $this->expression($funcArguments, $doubleQuotes);
         }
 
@@ -1803,6 +1970,7 @@ class Compiler implements InjectionAwareInterface
          * Check if it's a single function
          */
         if ($nameType == Opcode::IDENTIFIER->value) {
+            /** @var string $name */
             $name = $nameExpr["value"];
 
             /**
@@ -1826,7 +1994,7 @@ class Compiler implements InjectionAwareInterface
             /**
              * Check if it's a user defined function
              */
-            if (!empty($this->functions) && isset($this->functions[$name])) {
+            if (!empty($this->functions) && array_key_exists($name, $this->functions)) {
                 $definition = $this->functions[$name];
 
                 /**
@@ -1841,12 +2009,14 @@ class Compiler implements InjectionAwareInterface
                  * definition
                  */
                 if ($definition instanceof Closure) {
-                    return call_user_func_array(
-                        $definition,
-                        [$arguments, $funcArguments]
+                    // A user function closure returns the compiled call.
+                    return self::weakReturnString(
+                        call_user_func_array($definition, [$arguments, $funcArguments])
                     );
                 }
 
+                // The parser records the origin of every node.
+                /** @var array{file: string, line: int} $expr */
                 throw new InvalidUserFunctionDefinition((string) $name, (string) $expr["file"], (int) $expr["line"]);
             }
 
@@ -1862,7 +2032,7 @@ class Compiler implements InjectionAwareInterface
              * dynamically
              */
             if ($name == "partial") {
-                return '$this->partial(' . $arguments . ")";
+                return '$this->withScope(get_defined_vars())->partial(' . $arguments . ')';
             }
 
             /**
@@ -1874,11 +2044,12 @@ class Compiler implements InjectionAwareInterface
                 if (is_array($extendedBlocks)) {
                     $currentBlock = $this->currentBlock;
 
-                    if (isset($extendedBlocks[$currentBlock])) {
+                    if (null !== $currentBlock && isset($extendedBlocks[$currentBlock])) {
                         $block     = $extendedBlocks[$currentBlock];
                         $exprLevel = $this->exprLevel;
 
                         if (is_array($block)) {
+                            /** @var string $code */
                             $code = $this->statementListOrExtends($block);
 
                             if ($exprLevel == 1) {
@@ -1887,6 +2058,8 @@ class Compiler implements InjectionAwareInterface
                                 $escapedCode = addslashes($code);
                             }
                         } else {
+                            // A block that is not a statement list is template text.
+                            /** @var string $block */
                             if ($exprLevel == 1) {
                                 $escapedCode = $block;
                             } else {
@@ -1954,6 +2127,7 @@ class Compiler implements InjectionAwareInterface
              * These are for the TagFactory
              */
             if (null !== $this->container && true === $this->container->has("tag")) {
+                /** @var TagFactory $tagService */
                 $tagService = $this->container->get("tag");
                 if (true === $tagService->has($name)) {
                     /**
@@ -1963,6 +2137,7 @@ class Compiler implements InjectionAwareInterface
                     $arguments     = "";
                     $funcArguments = $expr["arguments"] ?? null;
                     if (isset($expr["arguments"])) {
+                        /** @var array<array-key, mixed> $funcArguments */
                         $arguments = $this->expression($funcArguments, true);
                     }
 
@@ -2022,18 +2197,30 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Returns the path to the last compiled template
-     *
-     * @return string
      */
     public function getCompiledTemplatePath(): string
     {
-        return $this->compiledTemplatePath;
+        /**
+         * compile() sets the path before any read.
+         */
+        /** @var string $compiledTemplatePath */
+        $compiledTemplatePath = $this->compiledTemplatePath;
+
+        return $compiledTemplatePath;
+    }
+
+    /**
+     * Returns the internal dependency injector
+     */
+    public function getDI(): DiInterface | null
+    {
+        return $this->container;
     }
 
     /**
      * Returns the list of extensions registered in Volt
      *
-     * @return array
+     * @phpstan-return list<object>
      */
     public function getExtensions(): array
     {
@@ -2043,7 +2230,7 @@ class Compiler implements InjectionAwareInterface
     /**
      * Register the user registered filters
      *
-     * @return array
+     * @phpstan-return array<string, mixed>
      */
     public function getFilters(): array
     {
@@ -2053,7 +2240,7 @@ class Compiler implements InjectionAwareInterface
     /**
      * Register the user registered functions
      *
-     * @return array
+     * @phpstan-return array<string, mixed>
      */
     public function getFunctions(): array
     {
@@ -2062,20 +2249,23 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Returns a compiler's option
-     *
-     * @param string $option
-     *
-     * @return string|null
      */
     public function getOption(string $option): string | null
     {
-        return $this->options[$option] ?? null;
+        /** @var string|null $value */
+        $value = $this->options[$option] ?? null;
+
+        /**
+         * cphalcon returns the value with no change. In weak mode, a scalar
+         * value becomes a string.
+         */
+        return is_scalar($value) ? self::weakReturnString($value) : $value;
     }
 
     /**
      * Returns the compiler options
      *
-     * @return array
+     * @phpstan-return array<string, mixed>
      */
     public function getOptions(): array
     {
@@ -2084,19 +2274,22 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Returns the path that is currently being compiled
-     *
-     * @return string
      */
     public function getTemplatePath(): string
     {
-        return $this->currentPath;
+        /**
+         * compile() sets the path before any read.
+         */
+        /** @var string $currentPath */
+        $currentPath = $this->currentPath;
+
+        return $currentPath;
     }
 
     /**
      * Return a unique prefix to be used as prefix for compiled variables and
      * contexts
      *
-     * @return string
      * @throws Exception
      */
     public function getUniquePrefix(): string
@@ -2113,12 +2306,15 @@ class Compiler implements InjectionAwareInterface
          * The user could use a closure generator
          */
         if (is_object($this->prefix) && $this->prefix instanceof Closure) {
-            $this->prefix = call_user_func_array(
+            /** @var string $prefix */
+            $prefix = call_user_func_array(
                 $this->prefix,
                 [
                     $this,
                 ]
             );
+
+            $this->prefix = $prefix;
         }
 
         if (!is_string($this->prefix)) {
@@ -2128,30 +2324,28 @@ class Compiler implements InjectionAwareInterface
         return $this->prefix;
     }
 
-
     /**
      * Parses a Volt template returning its intermediate representation
      *
      *```php
      * print_r(
-     *     $compiler->parse("{% raw %}{{ 3 + 2 }}{% endraw %}")
+     *     $compiler->parse("{{ 3 + 2 }}")
      * );
      *```
      *
-     * @throws Exception
+     * @phpstan-return mvc_volt_node
+     * @throws ViewException
      */
     public function parse(string $viewCode): array
     {
-        return $this->parser->parse($viewCode);
+        return $this->parseView($viewCode, 'eval code');
     }
 
     /**
      * Resolves filter intermediate code into a valid PHP expression
      *
-     * @param array  $test
-     * @param string $left
+     * @phpstan-param mvc_volt_node $test
      *
-     * @return string
      * @throws Exception
      */
     public function resolveTest(array $test, string $left): string
@@ -2184,10 +2378,13 @@ class Compiler implements InjectionAwareInterface
          * Check if right part is a function call
          */
         if ($type == Opcode::FCALL->value) {
+            /** @var array<array-key, mixed> $testName */
             $testName = $test["name"];
 
             if (isset($testName["value"])) {
                 $name = $testName["value"];
+                // A test that takes an operand is parsed as a function call.
+                /** @var array{arguments: array<array-key, mixed>} $test */
                 switch ($name) {
                     case "divisibleby":
                         return "((("
@@ -2218,10 +2415,15 @@ class Compiler implements InjectionAwareInterface
     }
 
     /**
+     * Sets the dependency injector
+     */
+    public function setDI(DiInterface $container): void
+    {
+        $this->container = $container;
+    }
+
+    /**
      * Sets a single compiler option
-     *
-     * @param string $option
-     * @param mixed  $value
      *
      * @return $this
      */
@@ -2229,13 +2431,18 @@ class Compiler implements InjectionAwareInterface
     {
         $this->options[$option] = $value;
 
+        /**
+         * The virtual paths use the "separator" option
+         */
+        $this->virtualPaths = [];
+
         return $this;
     }
 
     /**
      * Sets the compiler options
      *
-     * @param array $options
+     * @phpstan-param array<string, mixed> $options
      *
      * @return $this
      */
@@ -2243,13 +2450,16 @@ class Compiler implements InjectionAwareInterface
     {
         $this->options = $options;
 
+        /**
+         * The virtual paths use the "separator" option
+         */
+        $this->virtualPaths = [];
+
         return $this;
     }
 
     /**
      * Set a unique prefix to be used as prefix for compiled variables
-     *
-     * @param string $prefix
      *
      * @return $this
      */
@@ -2263,16 +2473,25 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a Volt source code returning a PHP plain version
      *
-     * @param string $viewCode
-     * @param bool   $extendsMode
-     *
-     * @return array|string
+     * @phpstan-return array<array-key, mixed>|string
      * @throws Exception
      */
     protected function compileSource(
         string $viewCode,
         bool $extendsMode = false
     ): array | string {
+        /**
+         * Reset the compilation state. A clone (extends, include) also gets
+         * the state of its parent.
+         */
+        $this->extended       = false;
+        $this->extendedBlocks = false;
+        $this->blocks         = null;
+        $this->level          = 0;
+        $this->foreachLevel   = 0;
+        $this->blockLevel     = 0;
+        $this->exprLevel      = 0;
+
         /**
          * Check for compilation options
          */
@@ -2288,7 +2507,7 @@ class Compiler implements InjectionAwareInterface
             $this->autoescape = $autoescape;
         }
 
-        $intermediate = $this->parser->parse($viewCode, $this->currentPath ?? 'eval code');
+        $intermediate = $this->parseView($viewCode, $this->currentPath ?? 'eval code');
         $compilation  = $this->statementList($intermediate, $extendsMode);
 
         /**
@@ -2306,7 +2525,9 @@ class Compiler implements InjectionAwareInterface
                 $finalCompilation = null;
             }
 
-            $blocks         = $this->blocks;
+            $blocks = $this->blocks;
+            // An extending template always holds the parent blocks.
+            /** @var array<array-key, mixed> $extendedBlocks */
             $extendedBlocks = $this->extendedBlocks;
 
             /**
@@ -2337,6 +2558,7 @@ class Compiler implements InjectionAwareInterface
                             $localBlock = [];
                         }
 
+                        /** @var array<array-key, mixed> $localBlock */
                         $blockCompilation = $this->statementList($localBlock);
                     } else {
                         if (is_array($block)) {
@@ -2346,27 +2568,37 @@ class Compiler implements InjectionAwareInterface
                              */
                             $blockCompilation = $this->statementList($block);
                         } else {
+                            // A block that is not a statement list is template text.
+                            /** @var string $block */
                             $blockCompilation = $block;
                         }
                     }
 
                     if ($extendsMode) {
+                        /** @var array<array-key, string> $finalCompilation */
                         $finalCompilation[$name] = $blockCompilation;
                     } else {
+                        /** @var string|null $finalCompilation */
                         $finalCompilation .= $blockCompilation;
                     }
                 } else {
                     /**
                      * Here the block is an already compiled text
                      */
+                    // A block stored under a numeric key is compiled text.
+                    /** @var string $block */
                     if ($extendsMode) {
+                        /** @var array<array-key, string> $finalCompilation */
                         $finalCompilation[] = $block;
                     } else {
+                        /** @var string|null $finalCompilation */
                         $finalCompilation .= $block;
                     }
                 }
             }
 
+            // The parent template always contributes at least one block.
+            /** @var array<array-key, mixed>|string $finalCompilation */
             return $finalCompilation;
         }
 
@@ -2375,7 +2607,17 @@ class Compiler implements InjectionAwareInterface
              * In extends mode we return the template blocks instead of the
              * compilation
              */
-            return $this->blocks;
+            /**
+             * A template that defines no blocks of its own gives back an
+             * empty array.
+             */
+            $blocks = $this->blocks;
+
+            if (!is_array($blocks)) {
+                $blocks = [];
+            }
+
+            return $blocks;
         }
 
         return $compilation;
@@ -2384,11 +2626,9 @@ class Compiler implements InjectionAwareInterface
     /**
      * Gets the final path with VIEW
      *
-     * @param string $path
-     *
      * @return string
      */
-    protected function getFinalPath(string $path): string
+    protected function getFinalPath(string $path)
     {
         /**
          * Absolute paths are used as they are
@@ -2412,7 +2652,7 @@ class Compiler implements InjectionAwareInterface
                 $viewsDir = '';
 
                 foreach ($viewsDirs as $viewsDir) {
-                    if (file_exists($viewsDir . $path)) {
+                    if ($this->phpFileExists($viewsDir . $path)) {
                         return $viewsDir . $path;
                     }
                 }
@@ -2429,10 +2669,8 @@ class Compiler implements InjectionAwareInterface
     /**
      * Resolves filter intermediate code into PHP function calls
      *
-     * @param array  $filter
-     * @param string $left
+     * @phpstan-param mvc_volt_node $filter
      *
-     * @return string
      * @throws Exception
      */
     final protected function resolveFilter(array $filter, string $left): string
@@ -2443,16 +2681,21 @@ class Compiler implements InjectionAwareInterface
          * Check if the filter is a single identifier
          */
         if ($type == Opcode::IDENTIFIER->value) {
+            /** @var string $name */
             $name = $filter["value"];
         } else {
             if ($type != Opcode::FCALL->value) {
                 /**
                  * Unknown filter throw an exception
                  */
+                // The parser records the origin of every node.
+                /** @var array{file: string, line: int} $filter */
                 throw new UnknownVoltFilterType((string) $filter["file"], (int) $filter["line"]);
             }
 
+            /** @var array<array-key, mixed> $functionName */
             $functionName = $filter["name"];
+            /** @var string $name */
             $name         = $functionName["value"];
         }
 
@@ -2463,6 +2706,7 @@ class Compiler implements InjectionAwareInterface
          */
         $arguments = $left;
         if (isset($filter["arguments"])) {
+            /** @var array<array-key, mixed> $funcArguments */
             $funcArguments = $filter["arguments"];
 
             /**
@@ -2514,7 +2758,7 @@ class Compiler implements InjectionAwareInterface
         /**
          * Check if it's a user defined filter
          */
-        if (isset($this->filters[$name])) {
+        if (array_key_exists($name, $this->filters)) {
             $definition = $this->filters[$name];
 
             /**
@@ -2528,15 +2772,17 @@ class Compiler implements InjectionAwareInterface
              * The definition is a closure
              */
             if ($definition instanceof Closure) {
-                return call_user_func_array(
-                    $definition,
-                    [$arguments, $funcArguments]
+                // A user filter closure returns the compiled call.
+                return self::weakReturnString(
+                    call_user_func_array($definition, [$arguments, $funcArguments])
                 );
             }
 
             /**
              * Invalid filter definition throw an exception
              */
+            // The parser records the origin of every node.
+            /** @var array{file: string, line: int} $filter */
             throw new InvalidUserFilterDefinition((string) $name, (string) $filter["file"], (int) $filter["line"]);
         }
 
@@ -2563,6 +2809,7 @@ class Compiler implements InjectionAwareInterface
             case "format":
                 return "sprintf(" . $arguments . ")";
             case "join":
+                /** @var array{0: array{expr: array<array-key, mixed>}, 1: array{expr: array<array-key, mixed>}} $funcArguments */
                 return "join(" . $this->expression($funcArguments[1]["expr"])
                     . ", " . $this->expression($funcArguments[0]["expr"]) . ")";
             case "json_encode":
@@ -2585,6 +2832,7 @@ class Compiler implements InjectionAwareInterface
                 } else {
                     return "strtolower(" . $arguments . ")";
                 }
+                // no break
             case "right_trim":
                 return "rtrim(" . $arguments . ")";
             case "nl2br":
@@ -2611,9 +2859,12 @@ class Compiler implements InjectionAwareInterface
                 } else {
                     return "strtoupper(" . $arguments . ")";
                 }
+                // no break
             case "url_encode":
                 return "urlencode(" . $arguments . ")";
             default:
+                // The parser records the origin of every node.
+                /** @var array{file: string, line: int} $filter */
                 throw new UnknownVoltFilter((string) $name, (string) $filter["file"], (int) $filter["line"]);
         }
     }
@@ -2621,10 +2872,10 @@ class Compiler implements InjectionAwareInterface
     /**
      * Traverses a statement list compiling each of its nodes
      *
-     * @param array $statements
-     * @param bool  $extendsMode
+     * @phpstan-param mvc_volt_node $statements
      *
-     * @return string | null
+     * @return string|null
+     * @phpstan-return string
      * @throws Exception
      */
     final protected function statementList(
@@ -2662,6 +2913,8 @@ class Compiler implements InjectionAwareInterface
              * Check if the statement is valid
              */
             if (!isset($statement["type"])) {
+                // The parser records the origin of every node.
+                /** @var array{file: string, line: int} $statement */
                 throw new InvalidStatement((string) $statement["file"], (int) $statement["line"], $statement);
             }
 
@@ -2688,6 +2941,7 @@ class Compiler implements InjectionAwareInterface
             /**
              * Get the statement type
              */
+            /** @var int $type */
             $type = $statement["type"];
 
             /**
@@ -2696,6 +2950,7 @@ class Compiler implements InjectionAwareInterface
             switch ($type) {
                 case Opcode::RAW_FRAGMENT->value:
                     if (isset($statement["value"])) {
+                        /** @var array{value: string} $statement */
                         $compilation .= $statement["value"];
                     }
 
@@ -2745,6 +3000,7 @@ class Compiler implements InjectionAwareInterface
                     /**
                      * Block statement
                      */
+                    /** @var string $blockName */
                     $blockName       = $statement["name"];
                     $blockStatements = $statement["block_statements"] ?? null;
                     $blocks          = $this->blocks;
@@ -2783,8 +3039,13 @@ class Compiler implements InjectionAwareInterface
                     /**
                      * Extends statement
                      */
+                    /**
+                     * An expression path has no "value". Use an empty path, the same as cphalcon.
+                     *
+                     * @var array{value?: string} $path
+                     */
                     $path      = $statement["path"];
-                    $finalPath = $this->getFinalPath($path["value"]);
+                    $finalPath = $this->getFinalPath($path["value"] ?? "");
                     $extended  = true;
 
                     /**
@@ -2801,13 +3062,16 @@ class Compiler implements InjectionAwareInterface
                      * compiled path
                      */
                     if ($tempCompilation === null) {
-                        $tempCompilation = file_get_contents(
+                        $tempCompilation = $this->phpFileGetContents(
                             $subCompiler->getCompiledTemplatePath()
                         );
                     }
 
+                    /** @var array<array-key, mixed>|bool|string $extendedBlocks */
+                    $extendedBlocks = $tempCompilation;
+
                     $this->extended       = true;
-                    $this->extendedBlocks = $tempCompilation;
+                    $this->extendedBlocks = $extendedBlocks;
                     $blockMode            = $extended;
 
                     break;
@@ -2883,6 +3147,8 @@ class Compiler implements InjectionAwareInterface
                     break;
 
                 default:
+                    // The parser records the origin of every node.
+                    /** @var array{file: string, line: int} $statement */
                     throw new UnknownVoltStatement((int) $type, (string) $statement["file"], (int) $statement["line"]);
             }
         }
@@ -2911,12 +3177,10 @@ class Compiler implements InjectionAwareInterface
     /**
      * Compiles a block of statements
      *
-     * @param mixed $statements
-     *
      * @return mixed
      * @throws Exception
      */
-    final protected function statementListOrExtends(mixed $statements): mixed
+    final protected function statementListOrExtends(mixed $statements)
     {
         /**
          * Resolve the statement list as normal
@@ -2954,14 +3218,43 @@ class Compiler implements InjectionAwareInterface
     }
 
     /**
-     * @param string|null $path
+     * Returns a compile option, as cphalcon: the option, else the deprecated
+     * name of the option with a deprecation notice, else the default value.
+     * A `null` value is a value, as with Zephir `fetch`.
      *
-     * @return string
+     * @param array<array-key, mixed> $options
      */
-    private function getUniquePathKey(string | null $path): string
+    private function getCompileOption(
+        array $options,
+        string $name,
+        mixed $default,
+        string $deprecatedName = ""
+    ): mixed {
+        if (array_key_exists($name, $options)) {
+            return $options[$name];
+        }
+
+        if ("" !== $deprecatedName && array_key_exists($deprecatedName, $options)) {
+            trigger_error(
+                "The '" . $deprecatedName . "' option is deprecated. Use '"
+                . $name . "' instead.",
+                E_USER_DEPRECATED
+            );
+
+            return $options[$deprecatedName];
+        }
+
+        return $default;
+    }
+
+    private function getUniquePathKey(string | null $path): string | null
     {
-        if (!$path) {
-            return '';
+        /**
+         * Zephir's unique_path_key() returns null for a value that is not a
+         * string.
+         */
+        if (null === $path) {
+            return null;
         }
 
         /**
@@ -2989,10 +3282,6 @@ class Compiler implements InjectionAwareInterface
 
     /**
      * Checks whether a path is absolute (Unix root, Windows UNC or drive)
-     *
-     * @param string $path
-     *
-     * @return bool
      */
     private function isAbsolutePath(string $path): bool
     {
@@ -3014,9 +3303,7 @@ class Compiler implements InjectionAwareInterface
     }
 
     /**
-     * @param array $expression
-     *
-     * @return bool
+     * @phpstan-param mvc_volt_node $expression
      */
     private function isTagFactory(array $expression): bool
     {
@@ -3028,15 +3315,17 @@ class Compiler implements InjectionAwareInterface
          * - If the "left" has another sub-array then recurse
          */
         if (isset($expression["name"])) {
+            /** @var array<array-key, mixed> $name */
             $name = $expression["name"];
             if (isset($name["left"])) {
+                /** @var array<array-key, mixed> $left */
                 $left = $name["left"];
 
                 /**
                  * There is a value, get it and check it
                  */
                 if (isset($left["value"])) {
-                    return ($left["value"] === "tag");
+                    return $left["value"] === "tag";
                 } else {
                     /**
                      * There is a "name" so that is nested, recursion
@@ -3049,5 +3338,21 @@ class Compiler implements InjectionAwareInterface
         }
 
         return false;
+    }
+
+    /**
+     * Parses the view code. Parser and scanner errors are thrown as
+     * Phalcon\Mvc\View\Exception, the same as cphalcon.
+     *
+     * @phpstan-return mvc_volt_node
+     * @throws ViewException
+     */
+    private function parseView(string $viewCode, string $templatePath): array
+    {
+        try {
+            return $this->parser->parse($viewCode, $templatePath);
+        } catch (VoltException $ex) {
+            throw new ViewException($ex->getMessage(), $ex->getCode(), $ex);
+        }
     }
 }

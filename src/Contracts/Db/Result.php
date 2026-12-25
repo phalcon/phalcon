@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,14 +17,14 @@ use PDOStatement;
 
 /**
  * Canonical contract for Phalcon\Db result objects.
+ *
+ * @phpstan-import-type db_rows from DbTypes
  */
 interface Result
 {
     /**
      * Moves internal resultset cursor to another position letting us to fetch a
      * certain row
-     *
-     * @param int $number
      *
      * @return mixed
      */
@@ -34,8 +34,6 @@ interface Result
      * Allows to execute the statement again. Some database systems don't
      * support scrollable cursors. So, as cursors are forward only, we need to
      * execute the cursor again to fetch rows from the beginning
-     *
-     * @return bool
      */
     public function execute(): bool;
 
@@ -43,8 +41,6 @@ interface Result
      * Fetches an array/object of strings that corresponds to the fetched row,
      * or FALSE if there are no more rows. This method is affected by the active
      * fetch flag set using `Phalcon\Db\Result\Pdo::setFetchMode()`
-     *
-     * @return mixed
      */
     public function fetch(): mixed;
 
@@ -53,7 +49,7 @@ interface Result
      * method is affected by the active fetch flag set using
      * `Phalcon\Db\Result\Pdo::setFetchMode()`
      *
-     * @return array
+     * @phpstan-return db_rows
      */
     public function fetchAll(): array;
 
@@ -61,31 +57,21 @@ interface Result
      * Returns an array of strings that corresponds to the fetched row, or FALSE
      * if there are no more rows. This method is affected by the active fetch
      * flag set using `Phalcon\Db\Result\Pdo::setFetchMode()`
-     *
-     * @return mixed
      */
     public function fetchArray(): mixed;
 
     /**
      * Gets the internal PDO result object
-     *
-     * @return PDOStatement
      */
     public function getInternalResult(): PDOStatement;
 
     /**
      * Gets number of rows returned by a resultset
-     *
-     * @return int
      */
     public function numRows(): int;
 
     /**
      * Changes the fetching mode affecting Phalcon\Db\Result\Pdo::fetch()
-     *
-     * @param int $fetchMode
-     *
-     * @return bool
      */
     public function setFetchMode(int $fetchMode): bool;
 }

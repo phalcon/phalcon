@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -69,6 +69,7 @@ final class ViewTest extends AbstractDatabaseTestCase
         // $view->render('test5', 'missing');
         // $view->finish();
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2013-01-07

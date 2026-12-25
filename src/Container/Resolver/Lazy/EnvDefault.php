@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -40,17 +40,13 @@ class EnvDefault extends Env
     public function __construct(
         string $varname,
         private mixed $defaultValue,
-        string|null $vartype = null
+        string | null $vartype = null
     ) {
         parent::__construct($varname, $vartype);
     }
 
     /**
      * Resolve an environment variable, returning the default if not defined
-     *
-     * @param object $ioc
-     *
-     * @return mixed
      */
     public function resolve(object $ioc): mixed
     {

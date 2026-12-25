@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,12 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Db;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Exceptions\ColumnTypeRejectsAutoIncrement;
 use Phalcon\Db\Exceptions\ColumnTypeRejectsScale;
 use Phalcon\Db\Exceptions\ColumnTypeRequired;
 use Phalcon\Db\Exceptions\GeneratedAutoIncrementConflict;
 use Phalcon\Db\Exceptions\GeneratedDefaultConflict;
 use Phalcon\Db\Exceptions\InvalidGenerationExpression;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Allows to define columns to be used on create or alter table operations
@@ -43,9 +45,13 @@ use Phalcon\Db\Exceptions\InvalidGenerationExpression;
  * // Add column to existing table
  * $connection->addColumn("co_invoices", null, $column);
  *```
+ *
+ * @phpstan-import-type db_column_definition from DbTypes
  */
 class Column implements ColumnInterface
 {
+    use WeakTypesTrait;
+
     /**
      * Bind Type Blob
      */
@@ -85,14 +91,17 @@ class Column implements ColumnInterface
      * Big integer abstract data type
      */
     public const TYPE_BIGINTEGER = 14;
+
     /**
      * Binary abstract data type
      */
     public const TYPE_BINARY = 27;
+
     /**
      * Bit abstract data type
      */
     public const TYPE_BIT = 19;
+
     /**
      * Blob abstract data type
      */
@@ -320,22 +329,21 @@ class Column implements ColumnInterface
 
     /**
      * Column Position
-     *
-     * @var string|null
      */
     protected ?string $after = null;
 
     /**
+     * Column is autoIncrement?
+     */
+    protected bool $autoIncrement = false;
+
+    /**
      * Bind Type
-     *
-     * @var int
      */
     protected int $bindType = 2;
 
     /**
      * Column's comment
-     *
-     * @var string|null
      */
     protected ?string $comment = null;
 
@@ -347,10 +355,13 @@ class Column implements ColumnInterface
     protected mixed $defaultValue = null;
 
     /**
+     * Position is first
+     */
+    protected bool $first = false;
+
+    /**
      * Generation expression for `GENERATED ALWAYS AS (...)`. Null when the
      * column is not generated.
-     *
-     * @var string|null
      */
     protected ?string $generated = null;
 
@@ -358,109 +369,72 @@ class Column implements ColumnInterface
      * Whether a generated column is `STORED` (true) or `VIRTUAL` (false).
      * PostgreSQL only supports `STORED` and emits it regardless of this
      * flag.
-     *
-     * @var bool
      */
     protected bool $generationStored = false;
 
     /**
+     * Whether the column is declared `INVISIBLE` (MySQL 8.0.23+).
+     */
+    protected bool $invisible = false;
+
+    /**
      * Whether the column is an array of its base type (PostgreSQL).
-     *
-     * @var bool
      */
     protected bool $isArray = false;
 
     /**
-     * Column is autoIncrement?
-     *
-     * @var bool
+     * The column have some numeric type?
      */
-    protected bool $isAutoIncrement = false;
-
-    /**
-     * Position is first
-     *
-     * @var bool
-     */
-    protected bool $isFirst = false;
-
-    /**
-     * Whether the column is declared `INVISIBLE` (MySQL 8.0.23+).
-     *
-     * @var bool
-     */
-    protected bool $isInvisible = false;
+    protected bool $isNumeric = false;
 
     /**
      * Column not nullable?
      *
      * Default SQL definition is NOT NULL.
-     *
-     * @var bool
      */
-    protected bool $isNotNull = true;
-
-    /**
-     * The column have some numeric type?
-     *
-     * @var bool
-     */
-    protected bool $isNumeric = false;
+    protected bool $notNull = true;
 
     /**
      * Column is part of the primary key?
-     *
-     * @var bool
      */
-    protected bool $isPrimary = false;
-
-    /**
-     * Integer column unsigned?
-     *
-     * @var bool
-     */
-    protected bool $isUnsigned = false;
+    protected bool $primary = false;
 
     /**
      * Integer column number scale
-     *
-     * @var int
      */
     protected int $scale = 0;
 
     /**
      * Integer column size
-     *
-     * @var int|string
      */
     protected int | string $size = 0;
 
     /**
      * Column data type
-     *
-     * @var int|string
      */
     protected int | string $type;
 
     /**
      * Column data type reference
-     *
-     * @var int
      */
     protected int $typeReference = -1;
 
     /**
      * Column data type values
      *
-     * @var array|string|int
+     * @var array<array-key, string>|int|string
      */
-    protected array | string | int $typeValues = [];
+    protected array | int | string $typeValues = [];
+
+    /**
+     * Integer column unsigned?
+     */
+    protected bool $unsigned = false;
 
     /**
      * Phalcon\Db\Column constructor
      *
-     * @param string $name
-     * @param array  $definition
+     * @phpstan-param db_column_definition $definition
      *
      * @throws Exception
      */
@@ -475,19 +449,20 @@ class Column implements ColumnInterface
             throw new ColumnTypeRequired();
         }
 
-        $this->after         = $definition["after"] ?? null;
         $this->bindType      = $definition["bindType"] ?? 2;
-        $this->comment       = $definition["comment"] ?? null;
         $this->defaultValue  = $definition["default"] ?? null;
-        $this->isFirst       = (bool)($definition["first"] ?? false);
-        $this->isNotNull     = (bool)($definition["notNull"] ?? true);
+        $this->first         = (bool)($definition["first"] ?? false);
+        $this->notNull       = (bool)($definition["notNull"] ?? true);
         $this->isNumeric     = (bool)($definition["isNumeric"] ?? false);
-        $this->isPrimary     = (bool)($definition["primary"] ?? false);
-        $this->isUnsigned    = (bool)($definition["unsigned"] ?? false);
+        $this->primary       = (bool)($definition["primary"] ?? false);
+        $this->unsigned      = (bool)($definition["unsigned"] ?? false);
         $this->size          = $definition["size"] ?? 0;
         $this->type          = $this->processColumnType($definition["type"]);
         $this->typeReference = $definition["typeReference"] ?? -1;
         $this->typeValues    = $definition["typeValues"] ?? [];
+
+        self::weakWrite($this, 'after', $definition["after"] ?? null);
+        self::weakWrite($this, 'comment', $definition["comment"] ?? null);
 
         /**
          * Check if the column has a decimal scale
@@ -512,7 +487,7 @@ class Column implements ColumnInterface
         if (isset($definition["autoIncrement"])) {
             $autoIncrement = $definition["autoIncrement"];
             if (true === $autoIncrement) {
-                $this->isAutoIncrement = match ($this->type) {
+                $this->autoIncrement = match ($this->type) {
                     self::TYPE_BIGINTEGER,
                     self::TYPE_INTEGER,
                     self::TYPE_MEDIUMINTEGER,
@@ -535,7 +510,7 @@ class Column implements ColumnInterface
                 throw new InvalidGenerationExpression();
             }
 
-            if ($this->isAutoIncrement) {
+            if ($this->autoIncrement) {
                 throw new GeneratedAutoIncrementConflict();
             }
 
@@ -557,7 +532,7 @@ class Column implements ColumnInterface
          * Whether the column is INVISIBLE (MySQL 8.0.23+).
          */
         if (isset($definition["invisible"])) {
-            $this->isInvisible = (bool) $definition["invisible"];
+            $this->invisible = (bool) $definition["invisible"];
         }
 
         /**
@@ -570,8 +545,6 @@ class Column implements ColumnInterface
 
     /**
      * Check whether field absolute to position in table
-     *
-     * @return string|null
      */
     public function getAfterPosition(): ?string
     {
@@ -580,8 +553,6 @@ class Column implements ColumnInterface
 
     /**
      * Returns the type of bind handling
-     *
-     * @return int
      */
     public function getBindType(): int
     {
@@ -590,8 +561,6 @@ class Column implements ColumnInterface
 
     /**
      * Column's comment
-     *
-     * @return string|null
      */
     public function getComment(): ?string
     {
@@ -600,8 +569,6 @@ class Column implements ColumnInterface
 
     /**
      * Default column value
-     *
-     * @return mixed
      */
     public function getDefault(): mixed
     {
@@ -611,8 +578,6 @@ class Column implements ColumnInterface
     /**
      * Returns the generation expression for a generated/computed column.
      * Returns null when the column is not generated.
-     *
-     * @return string|null
      */
     public function getGenerationExpression(): ?string
     {
@@ -621,8 +586,6 @@ class Column implements ColumnInterface
 
     /**
      * Column's name
-     *
-     * @return string
      */
     public function getName(): string
     {
@@ -631,8 +594,6 @@ class Column implements ColumnInterface
 
     /**
      * Integer column number scale
-     *
-     * @return int
      */
     public function getScale(): int
     {
@@ -641,8 +602,6 @@ class Column implements ColumnInterface
 
     /**
      * Integer column size
-     *
-     * @return int|string
      */
     public function getSize(): int | string
     {
@@ -651,8 +610,6 @@ class Column implements ColumnInterface
 
     /**
      * Column data type
-     *
-     * @return int|string
      */
     public function getType(): int | string
     {
@@ -661,8 +618,6 @@ class Column implements ColumnInterface
 
     /**
      * Column data type reference
-     *
-     * @return int
      */
     public function getTypeReference(): int
     {
@@ -672,21 +627,19 @@ class Column implements ColumnInterface
     /**
      * Column data type values
      *
-     * @return array|string
+     * @return array<array-key, string>|int|string
      */
-    public function getTypeValues(): array | string | int
+    public function getTypeValues(): array | int | string
     {
         return $this->typeValues;
     }
 
     /**
      * Check whether column has default value
-     *
-     * @return bool
      */
     public function hasDefault(): bool
     {
-        if ($this->isAutoIncrement) {
+        if ($this->autoIncrement) {
             return false;
         }
 
@@ -697,8 +650,6 @@ class Column implements ColumnInterface
      * Whether the column is an array of its base type. Recognized by the
      * PostgreSQL dialect (e.g. `INTEGER[]`, `TEXT[]`); MySQL and SQLite
      * ignore the flag.
-     *
-     * @return bool
      */
     public function isArray(): bool
     {
@@ -707,28 +658,22 @@ class Column implements ColumnInterface
 
     /**
      * Auto-Increment
-     *
-     * @return bool
      */
     public function isAutoIncrement(): bool
     {
-        return $this->isAutoIncrement;
+        return $this->autoIncrement;
     }
 
     /**
      * Check whether column has the first position in the table
-     *
-     * @return bool
      */
     public function isFirst(): bool
     {
-        return $this->isFirst;
+        return $this->first;
     }
 
     /**
      * Whether the column is a generated/computed column.
-     *
-     * @return bool
      */
     public function isGenerated(): bool
     {
@@ -737,8 +682,6 @@ class Column implements ColumnInterface
 
     /**
      * Whether a generated column is `STORED`. `false` means `VIRTUAL`.
-     *
-     * @return bool
      */
     public function isGenerationStored(): bool
     {
@@ -747,28 +690,22 @@ class Column implements ColumnInterface
 
     /**
      * Whether the column is declared `INVISIBLE` (MySQL 8.0.23+).
-     *
-     * @return bool
      */
     public function isInvisible(): bool
     {
-        return $this->isInvisible;
+        return $this->invisible;
     }
 
     /**
      * Not null
-     *
-     * @return bool
      */
     public function isNotNull(): bool
     {
-        return $this->isNotNull;
+        return $this->notNull;
     }
 
     /**
      * Check whether column have a numeric type
-     *
-     * @return bool
      */
     public function isNumeric(): bool
     {
@@ -777,24 +714,23 @@ class Column implements ColumnInterface
 
     /**
      * Column is part of the primary key?
-     *
-     * @return bool
      */
     public function isPrimary(): bool
     {
-        return $this->isPrimary;
+        return $this->primary;
     }
 
     /**
      * Returns true if number column is unsigned
-     *
-     * @return bool
      */
     public function isUnsigned(): bool
     {
-        return $this->isUnsigned;
+        return $this->unsigned;
     }
 
+    /**
+     * @param int|string $type
+     */
     private function processColumnType(mixed $type): int | string
     {
         if (is_string($type)) {

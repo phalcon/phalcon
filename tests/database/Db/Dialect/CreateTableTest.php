@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -39,9 +39,9 @@ final class CreateTableTest extends AbstractDatabaseTestCase
 	`field_timestamp` VARCHAR(10) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	`field_int` INT(10) UNSIGNED NOT NULL DEFAULT 13,
 	`field_double` DOUBLE(10,2) NOT NULL DEFAULT 13.34,
-	`field_string` VARCHAR(10) NOT NULL DEFAULT "test",
+	`field_string` VARCHAR(10) NOT NULL DEFAULT \'test\',
 	`field_null` VARCHAR(10) NOT NULL DEFAULT NULL,
-	`field_comment` VARCHAR(10) NOT NULL DEFAULT "test" COMMENT \'This is a comment\',
+	`field_comment` VARCHAR(10) NOT NULL DEFAULT \'test\' COMMENT \'This is a comment\',
 	PRIMARY KEY (`field_primary`),
 	KEY `field1` (`field_field1`),
 	UNIQUE KEY `field2` (`field_field2`),
@@ -59,11 +59,11 @@ final class CreateTableTest extends AbstractDatabaseTestCase
                 'CREATE TABLE "schema"."table" (
 	`field_primary` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`field_timestamp` VARCHAR(10) DEFAULT CURRENT_TIMESTAMP NOT NULL,
-	`field_int` INTEGER DEFAULT "13" NOT NULL,
-	`field_double` DOUBLE DEFAULT "13.34" NOT NULL,
-	`field_string` VARCHAR(10) DEFAULT "test" NOT NULL,
-	`field_null` VARCHAR(10) DEFAULT "NULL" NOT NULL,
-	`field_comment` VARCHAR(10) DEFAULT "test" NOT NULL,
+	`field_int` INTEGER DEFAULT \'13\' NOT NULL,
+	`field_double` DOUBLE DEFAULT \'13.34\' NOT NULL,
+	`field_string` VARCHAR(10) DEFAULT \'test\' NOT NULL,
+	`field_null` VARCHAR(10) DEFAULT \'NULL\' NOT NULL,
+	`field_comment` VARCHAR(10) DEFAULT \'test\' NOT NULL,
 	UNIQUE ("field_field2"),
 	CONSTRAINT `fk_field_primary` FOREIGN KEY ("field_primary") REFERENCES `other_table`("id"),
 	CONSTRAINT `fk_field_primary` FOREIGN KEY ("field_primary") REFERENCES `other_table`("id") ON DELETE ONDELETESQL,
@@ -107,9 +107,9 @@ final class CreateTableTest extends AbstractDatabaseTestCase
 	`field_timestamp` VARCHAR(10) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	`field_int` INT(10) UNSIGNED NOT NULL DEFAULT 13,
 	`field_double` DOUBLE(10,2) NOT NULL DEFAULT 13.34,
-	`field_string` VARCHAR(10) NOT NULL DEFAULT "test",
+	`field_string` VARCHAR(10) NOT NULL DEFAULT \'test\',
 	`field_null` VARCHAR(10) NOT NULL DEFAULT NULL,
-	`field_comment` VARCHAR(10) NOT NULL DEFAULT "test" COMMENT \'This is a comment\',
+	`field_comment` VARCHAR(10) NOT NULL DEFAULT \'test\' COMMENT \'This is a comment\',
 	PRIMARY KEY (`field_primary`),
 	KEY `field1` (`field_field1`),
 	UNIQUE KEY `field2` (`field_field2`),
@@ -147,6 +147,34 @@ final class CreateTableTest extends AbstractDatabaseTestCase
             'schema',
             $definition
         );
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * A column comment is a string literal: quotes and backslashes are
+     * escaped like the DEFAULT clause, so a comment cannot end the literal.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-26
+     */
+    #[Group('mysql')]
+    public function testDbDialectCreateTableEscapesComment(): void
+    {
+        $dialect = new Mysql();
+        $column  = new Column(
+            'note',
+            [
+                'type'    => Column::TYPE_VARCHAR,
+                'size'    => 10,
+                'comment' => "O'Brien\\ \"x\"); DROP TABLE secrets;--",
+            ]
+        );
+
+        $actual = $dialect->createTable('table', 'schema', ['columns' => [$column]]);
+
+        $expected = 'CREATE TABLE `schema`.`table` (' . PHP_EOL
+            . "\t`note` VARCHAR(10) NOT NULL COMMENT 'O''Brien\\\\ \"x\"); DROP TABLE secrets;--'" . PHP_EOL
+            . ')';
         $this->assertSame($expected, $actual);
     }
 

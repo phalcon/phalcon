@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,21 +14,23 @@ declare(strict_types=1);
 namespace Phalcon\Filter\Sanitize;
 
 use Phalcon\Contracts\Filter\Sanitizer;
-
-use function preg_replace;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Sanitizes a value to an alphanumeric value
  */
 class Alnum implements Sanitizer
 {
+    use WeakTypesTrait;
+
     /**
-     * @param string[]|string $input The text to sanitize
+     * @param string|string[] $input The text to sanitize
      *
      * @return string|string[]|null
      */
-    public function __invoke(array | string $input)
+    public function __invoke(mixed $input)
     {
-        return preg_replace("/[^A-Za-z0-9]/", "", $input);
+        /** @var string|string[]|null */
+        return self::weakCallArray('preg_replace', ["/[^A-Za-z0-9]/", "", $input]);
     }
 }

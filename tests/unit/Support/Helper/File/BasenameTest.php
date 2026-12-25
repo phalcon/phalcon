@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -115,7 +115,7 @@ final class BasenameTest extends AbstractUnitTestCase
         $object = new Basename();
 
         $expected = basename($path, $suffix);
-        $actual = $object($path, $suffix);
+        $actual   = $object($path, $suffix);
         $this->assertSame($expected, $actual);
     }
 }

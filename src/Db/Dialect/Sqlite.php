@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -30,11 +30,12 @@ use Phalcon\Db\Exceptions\SqliteDropForeignKeyNotSupported;
 use Phalcon\Db\Exceptions\SqliteDropPrimaryKeyNotSupported;
 use Phalcon\Db\Exceptions\UnrecognizedDataType;
 use Phalcon\Db\IndexInterface;
+use Phalcon\Db\RawValue;
 use Phalcon\Db\ReferenceInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
-use function addcslashes;
 use function is_array;
-use function is_string;
+use function str_replace;
 use function strtoupper;
 use function substr;
 
@@ -44,25 +45,18 @@ use function substr;
 class Sqlite extends Dialect
 {
     use TextTrait;
+    use WeakTypesTrait;
+
+    protected string | null $escapeChar = "\"";
 
     /**
-     * @var string
-     */
-    protected string $escapeChar = "\"";
-
-    /**
-     * @var array
+     * @var list<string>
      */
     protected array $supportedOperators = ["||", "->", "->>"];
 
     /**
      * SQLite cannot ALTER an existing table to add a CHECK constraint.
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param CheckInterface $check
-     *
-     * @return string
      * @throws Exception
      */
     public function addCheck(
@@ -76,11 +70,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to add a column to a table
      *
-     * @param string          $tableName
-     * @param string          $schemaName
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     public function addColumn(
@@ -96,14 +85,15 @@ class Sqlite extends Dialect
             . $this->getGeneratedClause($column);
 
         if (!$column->isGenerated() && true === $column->hasDefault()) {
+            /** @var RawValue|scalar|null $defaultValue */
             $defaultValue = $column->getDefault();
 
-            if ($defaultValue instanceof \Phalcon\Db\RawValue) {
+            if ($defaultValue instanceof RawValue) {
                 $sql .= ' DEFAULT ' . $defaultValue->getValue();
             } elseif (str_contains(strtoupper((string)$defaultValue), "CURRENT_TIMESTAMP")) {
                 $sql .= " DEFAULT CURRENT_TIMESTAMP";
             } else {
-                $sql .= ' DEFAULT "' . addcslashes((string)$defaultValue, '"') . '"';
+                $sql .= " DEFAULT '" . $this->escapeStringLiteral((string)$defaultValue) . "'";
             }
         }
 
@@ -121,11 +111,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to add an index to a table
      *
-     * @param string             $tableName
-     * @param string             $schemaName
-     * @param ReferenceInterface $reference
-     *
-     * @return string
      * @throws Exception
      */
     public function addForeignKey(
@@ -139,11 +124,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to add an index to a table
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return string
      * @throws Exception
      */
     public function addIndex(
@@ -179,11 +159,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to add the primary key to a table
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return string
      * @throws Exception
      */
     public function addPrimaryKey(
@@ -197,11 +172,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to create a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param array  $definition
-     *
-     * @return string
      * @throws Exception
      */
     public function createTable(
@@ -258,16 +228,17 @@ class Sqlite extends Dialect
                  * Add a Default clause
                  */
                 if (true === $column->hasDefault()) {
+                    /** @var RawValue|scalar|null $defaultValue */
                     $defaultValue = $column->getDefault();
 
-                    if ($defaultValue instanceof \Phalcon\Db\RawValue) {
+                    if ($defaultValue instanceof RawValue) {
                         $columnLine .= ' DEFAULT ' . $defaultValue->getValue();
                     } elseif (str_contains(strtoupper((string)$defaultValue), "CURRENT_TIMESTAMP")) {
                         $columnLine .= " DEFAULT CURRENT_TIMESTAMP";
                     } else {
-                        $columnLine .= " DEFAULT \""
-                            . addcslashes((string)$defaultValue, "\"")
-                            . "\"";
+                        $columnLine .= " DEFAULT '"
+                            . $this->escapeStringLiteral((string)$defaultValue)
+                            . "'";
                     }
                 }
             }
@@ -350,11 +321,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to create a view
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
-     *
-     * @return string
      * @throws Exception
      */
     public function createView(
@@ -380,74 +346,54 @@ class Sqlite extends Dialect
      *     $dialect->describeColumns("posts")
      * );
      * ```
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function describeColumns(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
         /**
          * `table_xinfo` mirrors `table_info` but exposes the `hidden` column:
          *   0 = ordinary, 1 = hidden (virtual table internal),
          *   2 = VIRTUAL generated, 3 = STORED generated.
          */
-        return "PRAGMA table_xinfo('" . $tableName . "')";
+        return "PRAGMA table_xinfo('" . $this->escapeStringLiteral($table) . "')";
     }
 
     /**
      * Generates SQL to query indexes detail on a table
-     *
-     * @param string $index
-     *
-     * @return string
      */
     public function describeIndex(string $index): string
     {
-        return "PRAGMA index_info('" . $index . "')";
+        return "PRAGMA index_info('" . $this->escapeStringLiteral($index) . "')";
     }
 
     /**
      * Generates SQL to query indexes on a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
+     * @param string $schema
      */
     public function describeIndexes(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
-        return "PRAGMA index_list('" . $tableName . "')";
+        return "PRAGMA index_list('" . $this->escapeStringLiteral($table) . "')";
     }
 
     /**
      * Generates SQL to query foreign keys on a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
+     * @param string $schema
      */
     public function describeReferences(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
-        return "PRAGMA foreign_key_list('" . $tableName . "')";
+        return "PRAGMA foreign_key_list('" . $this->escapeStringLiteral($table) . "')";
     }
 
     /**
      * SQLite cannot DROP a CHECK constraint from an existing table.
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $checkName
-     *
-     * @return string
      * @throws Exception
      */
     public function dropCheck(
@@ -461,11 +407,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to delete a column from a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $columnName
-     *
-     * @return string
      * @throws Exception
      */
     public function dropColumn(
@@ -482,11 +423,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to delete a foreign key from a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $referenceName
-     *
-     * @return string
      * @throws Exception
      */
     public function dropForeignKey(
@@ -499,12 +435,6 @@ class Sqlite extends Dialect
 
     /**
      * Generates SQL to delete an index from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $indexName
-     *
-     * @return string
      */
     public function dropIndex(
         string $tableName,
@@ -521,10 +451,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to delete primary key from a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
      * @throws Exception
      */
     public function dropPrimaryKey(
@@ -536,12 +462,6 @@ class Sqlite extends Dialect
 
     /**
      * Generates SQL to drop a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return string
      */
     public function dropTable(
         string $tableName,
@@ -560,11 +480,7 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to drop a view
      *
-     * @param string $viewName
      * @param string $schemaName
-     * @param bool   $ifExists
-     *
-     * @return string
      */
     public function dropView(
         string $viewName,
@@ -583,10 +499,6 @@ class Sqlite extends Dialect
     /**
      * Returns a SQL modified with a FOR UPDATE clause. For SQLite, it returns
      * the original query
-     *
-     * @param string $sqlQuery
-     *
-     * @return string
      */
     public function forUpdate(string $sqlQuery, string $modifier = ''): string
     {
@@ -596,9 +508,6 @@ class Sqlite extends Dialect
     /**
      * Gets the column name in SQLite
      *
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     public function getColumnDefinition(ColumnInterface $column): string
@@ -746,18 +655,18 @@ class Sqlite extends Dialect
                 if (!empty($typeValues)) {
                     if (is_array($typeValues)) {
                         foreach ($typeValues as $value) {
-                            $valueSql .= "\""
-                                . addcslashes($value, "\"")
-                                . "\", ";
+                            /** @var string $escapedValue */
+                            $escapedValue = self::weakCallMethod($this, 'escapeStringLiteral', [$value]);
+                            $valueSql    .= "'" . $escapedValue . "', ";
                         }
 
                         $columnSql .= "("
                             . substr($valueSql, 0, -2)
                             . ")";
                     } else {
-                        $columnSql .= "(\""
-                            . addcslashes($typeValues, "\"")
-                            . "\")";
+                        $columnSql .= "('"
+                            . $this->escapeStringLiteral((string) $typeValues)
+                            . "')";
                     }
                 }
         }
@@ -774,21 +683,17 @@ class Sqlite extends Dialect
      * );
      * ```
      *
-     * @param string      $tableName
-     * @param string      $schemaName
-     * @param string|null $keyName
-     *
-     * @return string
+     * @param string $schema
      */
     public function listIndexesSql(
-        string $tableName,
-        string | null $schemaName = null,
+        string $table,
+        string | null $schema = null,
         string | null $keyName = null
     ): string {
         $sql = "SELECT sql "
             . "FROM sqlite_master "
             . "WHERE type = 'index' "
-            . "AND tbl_name = " . $this->escape($tableName) . " COLLATE NOCASE";
+            . "AND tbl_name = " . $this->escape($table) . " COLLATE NOCASE";
 
         if (!empty($keyName)) {
             $sql .= " AND name = " . $this->escape($keyName) . " COLLATE NOCASE";
@@ -807,8 +712,6 @@ class Sqlite extends Dialect
      * ```
      *
      * @param string $schemaName
-     *
-     * @return string
      */
     public function listTables(string | null $schemaName = null): string
     {
@@ -821,8 +724,6 @@ class Sqlite extends Dialect
      * Generates the SQL to list all views of a schema or user
      *
      * @param string $schemaName
-     *
-     * @return string
      */
     public function listViews(string | null $schemaName = null): string
     {
@@ -835,12 +736,6 @@ class Sqlite extends Dialect
     /**
      * Generates SQL to modify a column in a table
      *
-     * @param string               $tableName
-     * @param string               $schemaName
-     * @param ColumnInterface      $column
-     * @param ColumnInterface|null $currentColumn
-     *
-     * @return string
      * @throws Exception
      */
     public function modifyColumn(
@@ -856,10 +751,6 @@ class Sqlite extends Dialect
      * Appends a `RETURNING` clause to the supplied INSERT/UPDATE/DELETE
      * statement. SQLite 3.35+.
      *
-     * @param string $sqlQuery
-     * @param array  $columns
-     *
-     * @return string
      * @throws Exception
      */
     public function returning(string $sqlQuery, array $columns): string
@@ -878,10 +769,6 @@ class Sqlite extends Dialect
     /**
      * Returns a SQL modified a shared lock statement. For now this method
      * returns the original query
-     *
-     * @param string $sqlQuery
-     *
-     * @return string
      */
     public function sharedLock(string $sqlQuery, string $modifier = ''): string
     {
@@ -892,8 +779,6 @@ class Sqlite extends Dialect
      * SQLite cannot modify existing columns or add/drop foreign keys, primary
      * keys, or check constraints through `ALTER TABLE`; those operations throw
      * a dedicated `Sqlite*NotSupported` exception.
-     *
-     * @return bool
      */
     public function supportsAlterTable(): bool
     {
@@ -902,8 +787,6 @@ class Sqlite extends Dialect
 
     /**
      * SQLite (3.35+) supports the `RETURNING` clause.
-     *
-     * @return bool
      */
     public function supportsReturning(): bool
     {
@@ -925,53 +808,46 @@ class Sqlite extends Dialect
     ): string {
         return "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END "
             . "FROM sqlite_master "
-            . "WHERE type='table' AND tbl_name='" . $tableName . "'";
+            . "WHERE type='table' AND tbl_name='" . $this->escapeStringLiteral($tableName) . "'";
     }
 
     /**
      * Generates the SQL to describe the table creation options
      *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
+     * @param string $schema
      */
-    public function tableOptions(string $tableName, string | null $schemaName = null): string
+    public function tableOptions(string $table, string | null $schema = null): string
     {
         return "";
     }
 
     /**
      * Generates SQL to truncate a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function truncateTable(
         string $tableName,
         string | null $schemaName = ''
     ): string {
+        /**
+         * Double the double quote in the names, so that a name cannot end
+         * the identifier
+         */
         $schema = "";
         if (!empty($schemaName)) {
-            $schema = "\"" . $schemaName . "\".";
+            $schema = "\"" . str_replace("\"", "\"\"", $schemaName) . "\".";
         }
 
-        return "DELETE FROM " . $schema . "\"" . $tableName . "\"";
+        return "DELETE FROM " . $schema . "\"" . str_replace("\"", "\"\"", $tableName) . "\"";
     }
 
     /**
      * Generates SQL checking for the existence of a schema.view
      *
-     * @param string $viewName
      * @param string $schemaName
-     *
-     * @return string
      */
     public function viewExists(string $viewName, string | null $schemaName = null): string
     {
         return "SELECT CASE WHEN COUNT(*) > 0 THEN 1 ELSE 0 END FROM "
-            . "sqlite_master WHERE type='view' AND tbl_name='" . $viewName . "'";
+            . "sqlite_master WHERE type='view' AND tbl_name='" . $this->escapeStringLiteral($viewName) . "'";
     }
 }

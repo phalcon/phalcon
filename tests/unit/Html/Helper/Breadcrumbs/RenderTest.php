@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -131,5 +131,17 @@ final class RenderTest extends AbstractUnitTestCase
 </nav>";
         $actual   = $breadcrumbs->render();
         $this->assertSame($expected, $actual);
+    }
+
+    public function testLinkCannotBreakOutOfHref(): void
+    {
+        $breadcrumbs = (new TagFactory(new Escaper()))->breadcrumbs();
+        $breadcrumbs->add('Home', '"><script>alert(1)</script>');
+        $breadcrumbs->add('Current');
+
+        $this->assertStringNotContainsString(
+            '<script>',
+            $breadcrumbs->render()
+        );
     }
 }

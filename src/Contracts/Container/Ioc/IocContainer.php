@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -64,10 +64,11 @@ interface IocContainer
      *       logic defines the service lifetime, not the container (per se) and
      *       not the caller requesting the service.
      *
-     * @param ioc_service_name_string $serviceName
+     * @param  ioc_service_name_string $serviceName
      * @return ioc_service_object
      */
     public function getService(string $serviceName): object;
+
     /**
      * Is the container able to return an instance of the `$serviceName`?
      *

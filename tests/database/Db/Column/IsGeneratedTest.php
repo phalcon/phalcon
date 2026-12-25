@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -101,6 +101,7 @@ final class IsGeneratedTest extends AbstractDatabaseTestCase
             ]
         );
     }
+
     /**
      * Tests Phalcon\Db\Column :: isGenerated() - defaults to false when the
      * `generated` key is not provided in the definition array.

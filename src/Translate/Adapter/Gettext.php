@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate\Adapter;
 
+use Phalcon\Contracts\Translate\TranslateTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\InfoTrait;
 use Phalcon\Translate\Exception;
 use Phalcon\Translate\Exceptions\MissingGettextExtension;
@@ -20,7 +22,6 @@ use Phalcon\Translate\Exceptions\MissingRequiredParameter;
 use Phalcon\Translate\InterpolatorFactory;
 
 use function array_merge;
-use function bindtextdomain;
 use function dngettext;
 use function gettext;
 use function is_array;
@@ -49,42 +50,31 @@ use const LC_ALL;
  *
  * Allows translations using gettext
  *
- * @phpstan-type TOptions array{
- *      locale?: string,
- *      defaultDomain?: string,
- *      directory?: string,
- *      category?: string
- * }
+ * @phpstan-import-type translate_data from TranslateTypes
+ * @phpstan-import-type translate_gettext_defaults from TranslateTypes
+ * @phpstan-import-type translate_gettext_options from TranslateTypes
+ * @phpstan-import-type translate_placeholders from TranslateTypes
  */
 class Gettext extends AbstractAdapter
 {
     use InfoTrait;
+    use WeakTypesTrait;
+
+    protected int $category         = LC_ALL;
+
+    protected string $defaultDomain = "messages";
 
     /**
-     * @var int
-     */
-    protected int $category;
-
-    /**
-     * @var string
-     */
-    protected string $defaultDomain;
-
-    /**
-     * @var string|array<string, string>
+     * @phpstan-var string|translate_data
      */
     protected array | string $directory;
 
-    /**
-     * @var string|false
-     */
     protected false | string $locale;
 
     /**
      * Gettext constructor.
      *
-     * @param InterpolatorFactory $interpolator
-     * @param TOptions            $options
+     * @phpstan-param translate_gettext_options $options
      *
      * @throws Exception
      * @throws MissingGettextExtension
@@ -104,43 +94,40 @@ class Gettext extends AbstractAdapter
     }
 
     /**
-     * @return int
+     * Check whether is defined a translation key in the internal array
+     *
+     * @deprecated
      */
+    public function exists(string $index): bool
+    {
+        return $this->has($index);
+    }
+
     public function getCategory(): int
     {
         return $this->category;
     }
 
-    /**
-     * @return string
-     */
     public function getDefaultDomain(): string
     {
         return $this->defaultDomain;
     }
 
     /**
-     * @phpstan-return array<string, string>|string
+     * @phpstan-return translate_data|string
      */
-    public function getDirectory()
+    public function getDirectory(): array | string
     {
         return $this->directory;
     }
 
-    /**
-     * @return string|false
-     */
-    public function getLocale()
+    public function getLocale(): false | string
     {
         return $this->locale;
     }
 
     /**
      * Check whether is defined a translation key in the internal array
-     *
-     * @param string $index
-     *
-     * @return bool
      */
     public function has(string $index): bool
     {
@@ -152,9 +139,7 @@ class Gettext extends AbstractAdapter
      * Some languages have more than one form for plural messages dependent on
      * the count.
      *
-     * @phpstan-param array<string, string> $placeholders
-     *
-     * @return string
+     * @phpstan-param translate_placeholders $placeholders
      */
     public function nquery(
         string $msgid1,
@@ -179,9 +164,8 @@ class Gettext extends AbstractAdapter
      * $translator->query("你好 %name%！", ["name" => "Phalcon"]);
      * ```
      *
-     * @phpstan-param array<string, string> $placeholders
+     * @phpstan-param translate_placeholders $placeholders
      *
-     * @return string
      * @throws Exception
      */
     public function query(string $translateKey, array $placeholders = []): string
@@ -197,8 +181,6 @@ class Gettext extends AbstractAdapter
 
     /**
      * Sets the default domain
-     *
-     * @return string
      */
     public function resetDomain(): string
     {
@@ -207,8 +189,6 @@ class Gettext extends AbstractAdapter
 
     /**
      * Sets the domain default to search within when calls are made to gettext()
-     *
-     * @param string $domain
      */
     public function setDefaultDomain(string $domain): void
     {
@@ -231,21 +211,21 @@ class Gettext extends AbstractAdapter
      * );
      * ```
      *
-     * @param string|array<string, string> $directory
+     * @phpstan-param translate_data|string $directory
      */
     public function setDirectory($directory): void
     {
         if (!empty($directory)) {
-            $this->directory = $directory;
+            self::weakWrite($this, 'directory', $directory);
 
             if (is_array($directory)) {
                 foreach ($directory as $index => $item) {
-                    bindtextdomain($index, $item);
+                    self::weakCallArray('bindtextdomain', [$index, $item]);
                 }
             } else {
-                bindtextdomain(
-                    $this->getDefaultDomain(),
-                    $directory
+                self::weakCallArray(
+                    'bindtextdomain',
+                    [$this->getDefaultDomain(), $directory]
                 );
             }
         }
@@ -253,10 +233,6 @@ class Gettext extends AbstractAdapter
 
     /**
      * Changes the current domain (i.e. the translation file)
-     *
-     * @param string|null $domain
-     *
-     * @return string
      */
     public function setDomain(string | null $domain = null): string
     {
@@ -275,17 +251,15 @@ class Gettext extends AbstractAdapter
      *
      * ```php
      * // Set locale to Dutch
-     * $gettext->setLocale(LC_ALL, "nl_NL");
+     * $gettext->setLocale(LC_ALL, ["nl_NL"]);
      *
      * // Try different possible locale names for German
-     * $gettext->setLocale(LC_ALL, "de_DE@euro", "de_DE", "de", "ge");
+     * $gettext->setLocale(LC_ALL, ["de_DE@euro", "de_DE", "de", "ge"]);
      * ```
      *
-     * @phpstan-param array<string, mixed> $localeArray
-     *
-     * @return false|string
+     * @phpstan-param array<array-key, string> $localeArray
      */
-    public function setLocale(int $category, array $localeArray = [])
+    public function setLocale(int $category, array $localeArray = []): false | string
     {
         $this->locale   = setlocale($category, $localeArray);
         $this->category = $category;
@@ -303,7 +277,7 @@ class Gettext extends AbstractAdapter
     /**
      * Gets default options
      *
-     * @phpstan-return array<string, mixed>
+     * @phpstan-return translate_gettext_defaults
      */
     protected function getOptionsDefault(): array
     {
@@ -316,10 +290,7 @@ class Gettext extends AbstractAdapter
     /**
      * Validator for constructor
      *
-     * @phpstan-param TOptions $options
-     *
-     * @return void
-     * @throws MissingRequiredParameter
+     * @phpstan-param translate_gettext_options $options
      */
     protected function prepareOptions(array $options): void
     {
@@ -333,9 +304,13 @@ class Gettext extends AbstractAdapter
 
         $options = array_merge($this->getOptionsDefault(), $options);
 
-        $this->setLocale($options['category'], $options['locale']);
-        $this->setDefaultDomain($options['defaultDomain']);
+        self::weakCallMethod(
+            $this,
+            'setLocale',
+            [$options['category'], $options['locale']]
+        );
+        self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
         $this->setDirectory($options['directory']);
-        $this->setDomain($options['defaultDomain']);
+        self::weakCall($this, 'setDomain', $options['defaultDomain']);
     }
 }

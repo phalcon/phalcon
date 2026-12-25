@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,16 +13,20 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator;
 
+use Phalcon\Contracts\Filter\FilterTypes;
+use Phalcon\Di\DiInterface;
+use Phalcon\Di\InjectionAwareInterface;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractCombinedFieldsValidator;
-use Phalcon\Filter\Validation\Exception;
 use Phalcon\Filter\Validation\Exceptions\UniquenessConversionMustBeArray;
 use Phalcon\Filter\Validation\Exceptions\UniquenessModelRequired;
 use Phalcon\Filter\Validation\Exceptions\UniquenessOnlyForPhalconModel;
-use Phalcon\Messages\Message;
+use Phalcon\Mvc\EntityInterface;
 use Phalcon\Mvc\Model;
+use Phalcon\Mvc\Model\MetaDataInterface;
 use Phalcon\Mvc\ModelInterface;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_keys;
 use function get_class;
@@ -99,23 +103,28 @@ use function range;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_uniqueness_column_map from FilterTypes
+ * @phpstan-import-type filter_uniqueness_fields from FilterTypes
+ * @phpstan-import-type filter_uniqueness_params from FilterTypes
+ * @phpstan-import-type filter_uniqueness_values from FilterTypes
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class Uniqueness extends AbstractCombinedFieldsValidator
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field must be unique";
+    use WeakTypesTrait;
+
+    protected $template = "Field :field must be unique";
 
     /**
-     * @var array|null
+     * @phpstan-var filter_uniqueness_column_map|null
      */
     private array | null $columnMap = null;
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -128,11 +137,6 @@ class Uniqueness extends AbstractCombinedFieldsValidator
      *
      * The `attribute` option can be defined as an array when validating a
      * combination of fields; in that case resolve it to the mapped value.
-     *
-     * @param string     $key
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     public function getOption(string $key, mixed $defaultValue = null): mixed
     {
@@ -155,13 +159,8 @@ class Uniqueness extends AbstractCombinedFieldsValidator
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param mixed      $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, array | string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
         if (!$this->isUniqueness($validation, $field)) {
             $validation->appendMessage(
@@ -176,21 +175,24 @@ class Uniqueness extends AbstractCombinedFieldsValidator
 
     /**
      * The column map is used in the case to get real column name
-     *
-     * @param mixed  $record
-     * @param string $field
-     *
-     * @return string
      */
     protected function getColumnNameReal(mixed $record, string $field): string
     {
+        /**
+         * `isUniqueness()` only reaches the model path for a model record.
+         *
+         * @var EntityInterface&InjectionAwareInterface&ModelInterface $record
+         */
         // Caching columnMap
         if (Settings::get("orm.column_renaming") && !$this->columnMap) {
-            $this->columnMap = $record
-                ->getDI()
-                ->getShared("modelsMetadata")
-                ->getColumnMap($record)
-            ;
+            /** @var DiInterface $container */
+            $container = $record->getDI();
+            /** @var MetaDataInterface $metaData */
+            $metaData = $container->getShared("modelsMetadata");
+            /** @var filter_uniqueness_column_map|null $columnMap */
+            $columnMap = $metaData->getColumnMap($record);
+
+            $this->columnMap = $columnMap;
         }
 
         if (is_array($this->columnMap) && isset($this->columnMap[$field])) {
@@ -200,22 +202,8 @@ class Uniqueness extends AbstractCombinedFieldsValidator
         return $field;
     }
 
-    /**
-     * @param Validation   $validation
-     * @param array|string $field
-     *
-     * @return bool
-     * @throws Exception
-     */
-    protected function isUniqueness(
-        Validation $validation,
-        array | string $field
-    ): bool {
-//
-// @todo: Restore when new Collection is reintroduced
-//
-//        var isDocument;
-
+    protected function isUniqueness(Validation $validation, mixed $field): bool
+    {
         if (!is_array($field)) {
             $field = [$field];
         }
@@ -223,19 +211,31 @@ class Uniqueness extends AbstractCombinedFieldsValidator
         $values  = [];
         $convert = $this->getOption("convert");
 
+        /**
+         * A field list holds field names.
+         *
+         * @var array<array-key, string> $field
+         */
         foreach ($field as $singleField) {
-            $values[$singleField] = $validation->getValue($singleField);
+            $values[$singleField] = self::weakCallMethod($validation, 'getValue', [$singleField]);
         }
 
         if (null !== $convert) {
-            $values = $convert($values);
+            /**
+             * The `convert` option is a callable that reshapes the values.
+             */
+            $values = self::weakInvoke($convert, [$values]);
 
             if (!is_array($values)) {
                 throw new UniquenessConversionMustBeArray();
             }
         }
 
-        /** @var Model|null $record */
+        /**
+         * The values are keyed by field name.
+         *
+         * @var filter_uniqueness_values $values
+         */
         $record = $this->getOption("model");
 
         if (empty($record) || !is_object($record)) {
@@ -248,26 +248,11 @@ class Uniqueness extends AbstractCombinedFieldsValidator
         }
 
         $isModel = $record instanceof ModelInterface;
-//
-// @todo: Restore when new Collection is reintroduced
-//
-//        let isDocument = record instanceof CollectionInterface;
 
         if (true === $isModel) {
             $params = $this->isUniquenessModel($record, $field, $values);
-//
-// @todo: Restore when new Collection is reintroduced
-//
-//        } elseif isDocument {
-//            let params = this->isUniquenessCollection(record, field, values);
         } else {
             throw new UniquenessOnlyForPhalconModel();
-//
-// @todo: Restore when new Collection is reintroduced
-//
-//            throw new Exception(
-//                "The uniqueness validator works only with Phalcon\\Mvc\\Model or Phalcon\\Mvc\\Collection"
-//            );
         }
 
         /** @var class-string $className */
@@ -276,96 +261,24 @@ class Uniqueness extends AbstractCombinedFieldsValidator
         return $className::count($params) === 0;
     }
 
-
-//
-// @todo: Restore when new Collection is reintroduced
-//
-//    /**
-//     * Uniqueness method used for collection
-//     */
-//    protected function isUniquenessCollection(var record, array field, array values)
-//    {
-//        var exceptConditions, fieldExcept, notInValues, value, singleField,
-//            params, except, singleExcept;
-//
-//        let exceptConditions = [];
-//        let params = [
-//            "conditions" : []
-//        ];
-//
-//        for singleField in field {
-//            let fieldExcept = null;
-//            let notInValues = [];
-//            let value = values[singleField];
-//
-//            let except = this->getOption("except");
-//
-//            let params["conditions"][singleField] = value;
-//
-//            if except {
-//                if typeof except == "array" && count(field) > 1 {
-//                    if isset except[singleField] {
-//                        let fieldExcept = except[singleField];
-//                    }
-//                }
-//
-//                if fieldExcept != null {
-//                    if typeof fieldExcept == "array" {
-//                        for singleExcept in fieldExcept {
-//                            let notInValues[] = singleExcept;
-//                        }
-//
-//                        let exceptConditions[singleField] = [
-//                            "$nin": notInValues
-//                        ];
-//                    } else {
-//                        let exceptConditions[singleField] = [
-//                            "$ne": fieldExcept
-//                        ];
-//                    }
-//                } elseif typeof except == "array" && count(field) == 1 {
-//                    for singleExcept in except {
-//                        let notInValues[] = singleExcept;
-//                    }
-//
-//                    let params["conditions"][singleField] = [
-//                        "$nin": notInValues
-//                    ];
-//                } elseif count(field) == 1 {
-//                    let params["conditions"][singleField] = [
-//                        "$ne": except
-//                    ];
-//                }
-//            }
-//        }
-//
-//        if record->getDirtyState() == Collection::DIRTY_STATE_PERSISTENT {
-//            let params["conditions"]["_id"] = [
-//                "$ne": record->getId()
-//            ];
-//        }
-//
-//        if !empty exceptConditions {
-//            let params["conditions"]["$or"] = [exceptConditions];
-//        }
-//
-//        return params;
-//    }
-
     /**
      * Uniqueness method used for model
      *
-     * @param mixed $record
-     * @param array $field
-     * @param array $values
+     * @phpstan-param filter_uniqueness_fields $field
+     * @phpstan-param filter_uniqueness_values $values
      *
-     * @return array<string, list<string>|string>
+     * @phpstan-return filter_uniqueness_params
      */
     protected function isUniquenessModel(
         mixed $record,
         array $field,
         array $values
-    ): array {
+    ) {
+        /**
+         * `isUniqueness()` only reaches this method for a model record.
+         *
+         * @var EntityInterface&InjectionAwareInterface&ModelInterface $record
+         */
         $exceptConditions = [];
         $index            = 0;
         $params           = [
@@ -379,8 +292,10 @@ class Uniqueness extends AbstractCombinedFieldsValidator
             $notInValues = [];
             $value       = $values[$singleField];
 
+            /** @var string $attribute */
             $attribute = $this->getOption("attribute", $singleField);
-            $attribute = $this->getColumnNameReal($record, $attribute);
+            /** @var string $attribute */
+            $attribute = self::weakCallMethod($this, 'getColumnNameReal', [$record, $attribute]);
 
             if (null !== $value) {
                 $params["conditions"][] = $attribute . " = ?" . $index;
@@ -397,9 +312,13 @@ class Uniqueness extends AbstractCombinedFieldsValidator
                 ) {
                     foreach ($except as $exceptKey => $fieldExcept) {
                         $notInValues = [];
-                        $attribute   = $this->getColumnNameReal(
-                            $record,
-                            $this->getOption("attribute", $exceptKey)
+                        /** @var string $exceptAttribute */
+                        $exceptAttribute = $this->getOption("attribute", $exceptKey);
+                        /** @var string $attribute */
+                        $attribute = self::weakCallMethod(
+                            $this,
+                            'getColumnNameReal',
+                            [$record, $exceptAttribute]
                         );
 
                         if (is_array($fieldExcept)) {
@@ -420,9 +339,13 @@ class Uniqueness extends AbstractCombinedFieldsValidator
                         }
                     }
                 } elseif (count($field) === 1) {
-                    $attribute = $this->getColumnNameReal(
-                        $record,
-                        $this->getOption("attribute", $field[0])
+                    /** @var string $firstAttribute */
+                    $firstAttribute = $this->getOption("attribute", $field[0]);
+                    /** @var string $attribute */
+                    $attribute = self::weakCallMethod(
+                        $this,
+                        'getColumnNameReal',
+                        [$record, $firstAttribute]
                     );
 
                     if (is_array($except)) {
@@ -443,9 +366,13 @@ class Uniqueness extends AbstractCombinedFieldsValidator
                     }
                 } elseif (count($field) > 1) {
                     foreach ($field as $item) {
-                        $attribute = $this->getColumnNameReal(
-                            $record,
-                            $this->getOption("attribute", $item)
+                        /** @var string $itemAttribute */
+                        $itemAttribute = $this->getOption("attribute", $item);
+                        /** @var string $attribute */
+                        $attribute = self::weakCallMethod(
+                            $this,
+                            'getColumnNameReal',
+                            [$record, $itemAttribute]
                         );
 
                         if (is_array($except)) {
@@ -473,8 +400,18 @@ class Uniqueness extends AbstractCombinedFieldsValidator
          * If the operation is update, there must be values in the object
          */
         if ($record->getDirtyState() == Model::DIRTY_STATE_PERSISTENT) {
-            $metaData = $record->getDI()->getShared("modelsMetadata");
+            /** @var DiInterface $container */
+            $container = $record->getDI();
+            /** @var MetaDataInterface $metaData */
+            $metaData = $container->getShared("modelsMetadata");
+
             $attributes = $metaData->getPrimaryKeyAttributes($record);
+
+            /**
+             * The metadata service returns the primary key column names.
+             *
+             * @var array<array-key, string> $attributes
+             */
             foreach ($attributes as $primaryField) {
                 $params["conditions"][] = $this->getColumnNameReal(
                     $record,

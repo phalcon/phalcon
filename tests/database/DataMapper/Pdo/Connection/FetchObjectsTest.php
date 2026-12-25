@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -70,6 +70,7 @@ final class FetchObjectsTest extends AbstractDatabaseTestCase
         $this->assertEquals('darth', $all[2]->calculated);
         $this->assertEquals('darth', $all[3]->calculated);
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2020-01-25

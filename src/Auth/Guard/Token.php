@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -20,11 +20,12 @@ use Phalcon\Auth\Guard\Config\TokenGuardConfig;
 use Phalcon\Auth\Internal\ContainerResolver;
 use Phalcon\Auth\Internal\Options;
 use Phalcon\Contracts\Auth\Adapter\Adapter;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Http\RequestInterface;
 
 /**
- * @phpstan-import-type AuthCredentials from Adapter
+ * @phpstan-import-type auth_credentials from AuthTypes
  *
  * @extends AbstractGuard<TokenGuardConfig>
  */
@@ -63,7 +64,17 @@ class Token extends AbstractGuard
         );
     }
 
-    public function getTokenForRequest(): ?string
+    /**
+     * Returns the bearer token for the request.
+     *
+     * Security: for backward compatibility the configured input key is also
+     * read from the query string / request body, and is checked before the
+     * Authorization header. A token placed in a URL leaks through access logs,
+     * browser history and the Referer header (CWE-598) - always send it in the
+     * "Authorization: Bearer <token>" header and never as a query parameter.
+     * A header-only opt-in is planned for a future major version.
+     */
+    public function getTokenForRequest(): string | null
     {
         $token = $this->request->get($this->config->getInputKey(), null, null);
 
@@ -85,11 +96,12 @@ class Token extends AbstractGuard
     public function setRequest(RequestInterface $request): static
     {
         $this->request = $request;
+        $this->user    = null;
 
         return $this;
     }
 
-    public function user(): ?AuthUser
+    public function user(): AuthUser | null
     {
         if ($this->user !== null) {
             return $this->user;
@@ -112,7 +124,7 @@ class Token extends AbstractGuard
     }
 
     /**
-     * @phpstan-param AuthCredentials $credentials
+     * @phpstan-param auth_credentials $credentials
      */
     public function validate(array $credentials = []): bool
     {

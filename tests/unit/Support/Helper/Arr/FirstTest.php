@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,13 +26,13 @@ final class FirstTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrFirst(): void
     {
-        $object = new First();
+        $object     = new First();
         $collection = [
             'Phalcon',
             'Framework',
         ];
         $expected = 'Phalcon';
-        $actual = $object($collection);
+        $actual   = $object($collection);
         $this->assertSame($expected, $actual);
     }
 
@@ -42,13 +42,13 @@ final class FirstTest extends AbstractUnitTestCase
      */
     public function testSupportHelperArrFirstFunction(): void
     {
-        $object = new First();
+        $object     = new First();
         $collection = [
             'Phalcon',
             'Framework',
         ];
         $expected = 'Framework';
-        $actual = $object(
+        $actual   = $object(
             $collection,
             function ($element) {
                 return strlen($element) > 8;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-uuid
@@ -17,12 +17,15 @@ declare(strict_types=1);
 namespace Phalcon\Encryption\Security\Uuid;
 
 use DateTimeImmutable;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Shared base for all UUID version objects.
  */
 abstract class AbstractUuid implements UuidInterface
 {
+    use WeakTypesTrait;
+
     /**
      * @var string
      */
@@ -43,15 +46,11 @@ abstract class AbstractUuid implements UuidInterface
 
     /**
      * Cached SysNodeProvider instance - shared within the request via static.
-     *
-     * @var NodeProviderInterface|null
      */
-    protected static NodeProviderInterface|null $nodeProvider = null;
+    protected static NodeProviderInterface | null $nodeProvider = null;
 
     /**
      * The generated UUID string.
-     *
-     * @var string
      */
     protected string $uid = "";
 
@@ -64,7 +63,7 @@ abstract class AbstractUuid implements UuidInterface
     }
 
     /**
-     * Returns the UUID string for JSON serialisation.
+     * Returns the UUID string for JSON serialization.
      */
     public function jsonSerialize(): string
     {
@@ -106,23 +105,29 @@ abstract class AbstractUuid implements UuidInterface
      */
     protected function namespaceToBytes(string $uuid): string
     {
-        return hex2bin(
-            str_replace("-", "", $uuid)
-        );
+        /**
+         * cphalcon returns the false of a failed conversion with no change
+         */
+        return self::weakReturnString(hex2bin(str_replace("-", "", $uuid)));
     }
 
     /**
      * Converts a 60-bit UUID timestamp (100-ns intervals since UUID epoch) to
      * a DateTimeImmutable. Used by Version1 and Version6.
+     *
+     * @param int $timestamp
      */
     protected function uuidTimestampToDateTime(mixed $timestamp): DateTimeImmutable
     {
         $sec  = intdiv($timestamp, 10000000) - 12219292800;
         $usec = intdiv($timestamp % 10000000, 10);
 
-        return DateTimeImmutable::createFromFormat(
+        /** @phpstan-var DateTimeImmutable $dateTime */
+        $dateTime = DateTimeImmutable::createFromFormat(
             "U u",
             $sec . " " . str_pad((string) $usec, 6, "0", STR_PAD_LEFT)
         );
+
+        return $dateTime;
     }
 }

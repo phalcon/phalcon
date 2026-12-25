@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -16,109 +16,109 @@ namespace Phalcon\Storage\Adapter;
 use DateInterval;
 use DateTime;
 use Exception;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Traits\EventsAwareTrait;
 use Phalcon\Storage\Serializer\SerializerInterface;
 use Phalcon\Storage\SerializerFactory;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
 
 use function is_object;
+use function is_string;
 use function mb_strtolower;
 use function method_exists;
 
 /**
- * Class AbstractAdapter
+ * Storage AbstractAdapter
  *
- * @package Phalcon\Storage\Adapter
- *
- * @property mixed               $adapter
- * @property string              $defaultSerializer
- * @property int                 $lifetime
- * @property array               $options
- * @property string              $prefix
- * @property SerializerInterface $serializer
- * @property SerializerFactory   $serializerFactory
+ * @phpstan-import-type storage_keys from StorageTypes
+ * @phpstan-import-type storage_options from StorageTypes
  */
 abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 {
     use EventsAwareTrait;
     use GetTrait;
+    use WeakTypesTrait;
+
+    protected mixed $adapter = null;
 
     /**
-     * @var mixed
+     * Classes the "php" serializer may instantiate: true, false or a list
+     * of class names (the "allowedClasses" option)
+     *
+     * @var array<int, string>|bool
      */
-    protected $adapter;
+    protected array | bool $allowedClasses = true;
 
     /**
      * Name of the default serializer class
-     *
-     * @var string
      */
     protected string $defaultSerializer = 'php';
 
     /**
      * EventType prefix.
-     *
-     * @var string
      */
     protected string $eventType = "storage";
 
     /**
      * Name of the default TTL (time to live)
-     *
-     * @var int
      */
     protected int $lifetime = 3600;
 
     /**
-     * @var array
-     */
-    protected array $options = [];
-
-    /**
-     * @var string
-     */
-    protected string $prefix = 'ph-memo-';
-
-    /**
-     * Serializer
+     * @var array<string, mixed>
      *
-     * @var SerializerInterface|null
+     * @phpstan-var storage_options
      */
-    protected SerializerInterface | null $serializer;
+    protected array $options                         = [];
+
+    protected string $prefix                         = 'ph-memo-';
+
+    protected SerializerInterface | null $serializer = null;
 
     /**
      * Whether a leading prefix is stripped from incoming keys before the
      * adapter prefix is applied. Disable when keys are externally
      * generated identifiers that may legitimately start with the prefix
      * text (e.g. session ids).
-     *
-     * @var bool
      */
     protected bool $stripPrefix = true;
 
     /**
      * AbstractAdapter constructor.
      *
-     * @param SerializerFactory $serializerFactory
-     * @param array             $options
+     * @phpstan-param storage_options $options
      */
     protected function __construct(
         protected SerializerFactory $serializerFactory,
         array $options = []
     ) {
+        /** @var string $defaultSerializer */
+        $defaultSerializer = $this->getArrVal($options, 'defaultSerializer', 'php');
+        /** @var int $lifetime */
+        $lifetime = $this->getArrVal($options, 'lifetime', 3600);
+        /** @var SerializerInterface|null $serializer */
+        $serializer = $this->getArrVal($options, 'serializer', null);
+        /** @var array<int, string>|bool $allowedClasses */
+        $allowedClasses = $this->getArrVal($options, 'allowedClasses', true);
+
         /**
          * Lets set some defaults and options here
          */
-        $this->defaultSerializer = mb_strtolower(
-            $this->getArrVal($options, 'defaultSerializer', 'php')
+        $this->allowedClasses    = $allowedClasses;
+        self::weakWrite(
+            $this,
+            'defaultSerializer',
+            self::weakCallArray('mb_strtolower', [$defaultSerializer])
         );
-        $this->lifetime          = $this->getArrVal($options, 'lifetime', 3600);
-        $this->serializer        = $this->getArrVal($options, 'serializer', null);
+        $this->serializer        = $serializer;
         $this->stripPrefix       = (bool) $this->getArrVal($options, 'stripPrefix', true);
 
+        self::weakWrite($this, 'lifetime', $lifetime);
+
         if (isset($options['prefix'])) {
-            $this->prefix = $options['prefix'];
+            self::weakWrite($this, 'prefix', $options['prefix']);
         }
 
         unset(
@@ -134,48 +134,49 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Flushes/clears the cache
-     *
-     * @return bool
      */
     abstract public function clear(): bool;
 
     /**
      * Decrements a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     public function decrement(string $key, int $value = 1): false | int
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $this->fireManagerEvent($this->eventType . ":beforeDecrement", $key);
+        /**
+         * Fire the events only when an events manager is set. With no events
+         * manager, fireManagerEvent() does nothing.
+         */
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeDecrement", $key);
+        }
 
         $result = $this->doDecrement($key, $value);
 
-        $this->fireManagerEvent($this->eventType . ":afterDecrement", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterDecrement", $key);
+        }
 
         return $result;
     }
 
     /**
      * Deletes data from the adapter
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function delete(string $key): bool
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $this->fireManagerEvent($this->eventType . ":beforeDelete", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeDelete", $key);
+        }
 
         $result = $this->doDelete($key);
 
-        $this->fireManagerEvent($this->eventType . ":afterDelete", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterDelete", $key);
+        }
 
         return $result;
     }
@@ -183,53 +184,54 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Deletes multiple data from the adapter
      *
-     * @param array $keys
-     *
-     * @return bool
+     * @phpstan-param storage_keys $keys
      */
     public function deleteMultiple(array $keys): bool
     {
         $filteredKeys = [];
         foreach ($keys as $key) {
-            $filteredKeys[] = $this->getKeyWithoutPrefix($key);
+            /** @var string $filteredKey */
+            $filteredKey    = self::weakCallMethod($this, 'getKeyWithoutPrefix', [$key]);
+            $filteredKeys[] = $filteredKey;
         }
 
         $keys = $filteredKeys;
 
-        $this->fireManagerEvent($this->eventType . ":beforeDeleteMultiple", $keys);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeDeleteMultiple", $keys);
+        }
 
         $result = $this->doDeleteMultiple($keys);
 
-        $this->fireManagerEvent($this->eventType . ":afterDeleteMultiple", $keys);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterDeleteMultiple", $keys);
+        }
 
         return $result;
     }
 
     /**
      * Reads data from the adapter
-     *
-     * @param string     $key
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed|null
      */
     public function get(string $key, mixed $defaultValue = null): mixed
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $this->fireManagerEvent($this->eventType . ":beforeGet", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeGet", $key);
+        }
 
         $result = $this->doGet($key, $defaultValue);
 
-        $this->fireManagerEvent($this->eventType . ":afterGet", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterGet", $key);
+        }
 
         return $result;
     }
 
     /**
      * Returns the adapter - connects to the storage if not connected
-     *
-     * @return mixed
      */
     public function getAdapter(): mixed
     {
@@ -238,8 +240,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Name of the default serializer class
-     *
-     * @return string
      */
     public function getDefaultSerializer(): string
     {
@@ -249,16 +249,12 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Returns all the keys stored
      *
-     * @param string $prefix
-     *
-     * @return array
+     * @phpstan-return storage_keys
      */
     abstract public function getKeys(string $prefix = ''): array;
 
     /**
      * Returns the lifetime
-     *
-     * @return int
      */
     public function getLifetime(): int
     {
@@ -267,8 +263,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Returns the prefix
-     *
-     * @return string
      */
     public function getPrefix(): string
     {
@@ -277,8 +271,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Get the serializer
-     *
-     * @return SerializerInterface|null
      */
     public function getSerializer(): SerializerInterface | null
     {
@@ -287,41 +279,40 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Checks if an element exists in the cache
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function has(string $key): bool
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $this->fireManagerEvent($this->eventType . ":beforeHas", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeHas", $key);
+        }
 
         $result = $this->doHas($key);
 
-        $this->fireManagerEvent($this->eventType . ":afterHas", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterHas", $key);
+        }
 
         return $result;
     }
 
     /**
      * Increments a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     public function increment(string $key, int $value = 1): false | int
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $this->fireManagerEvent($this->eventType . ":beforeIncrement", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeIncrement", $key);
+        }
 
         $result = $this->doIncrement($key, $value);
 
-        $this->fireManagerEvent($this->eventType . ":afterIncrement", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterIncrement", $key);
+        }
 
         return $result;
     }
@@ -332,29 +323,24 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * is `0` or a negative number, a `delete()` will be issued, since this
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
-     *
-     * @param string                $key
-     * @param mixed                 $value
-     * @param DateInterval|int|null $ttl
-     *
-     * @return bool
      */
     public function set(string $key, mixed $value, mixed $ttl = null): bool
     {
         $key = $this->getKeyWithoutPrefix($key);
 
-        $this->fireManagerEvent($this->eventType . ":beforeSet", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":beforeSet", $key);
+        }
 
         $result = $this->doSet($key, $value, $ttl);
 
-        $this->fireManagerEvent($this->eventType . ":afterSet", $key);
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent($this->eventType . ":afterSet", $key);
+        }
 
         return $result;
     }
 
-    /**
-     * @param string $serializer
-     */
     public function setDefaultSerializer(string $serializer): void
     {
         $this->defaultSerializer = mb_strtolower($serializer);
@@ -362,29 +348,18 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
     /**
      * Decrements a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     abstract protected function doDecrement(string $key, int $value = 1): false | int;
 
     /**
      * Deletes data from the adapter
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     abstract protected function doDelete(string $key): bool;
 
     /**
      * Deletes multiple data from the adapter
      *
-     * @param array $keys
-     *
-     * @return bool
+     * @phpstan-param storage_keys $keys
      */
     protected function doDeleteMultiple(array $keys): bool
     {
@@ -398,11 +373,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         return $result;
     }
 
-    /**
-     * @param string $key
-     *
-     * @return mixed
-     */
     protected function doGet(string $key, mixed $defaultValue = null): mixed
     {
         if (true !== $this->doHas($key)) {
@@ -414,32 +384,26 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         return $this->getUnserializedData($content, $defaultValue);
     }
 
-    /**
-     * @param string $key
-     *
-     * @return mixed
-     */
     protected function doGetData(string $key): mixed
     {
-        return $this->getAdapter()->get($key);
+        /**
+         * Every adapter that relies on this implementation is backed by a
+         * client exposing `get()`; the rest override `doGet()`/`doGetData()`.
+         *
+         * @var \Memcached|\Redis|\RedisCluster $adapter
+         */
+        $adapter = $this->getAdapter();
+
+        return $adapter->get($key);
     }
 
     /**
      * Checks if an element exists in the cache
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     abstract protected function doHas(string $key): bool;
 
     /**
      * Increments a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     abstract protected function doIncrement(string $key, int $value = 1): false | int;
 
@@ -450,21 +414,16 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
      *
-     * @param string                $key
-     * @param mixed                 $value
      * @param DateInterval|int|null $ttl
-     *
-     * @return bool
      */
     abstract protected function doSet(string $key, mixed $value, mixed $ttl = null): bool;
 
     /**
      * Filters the keys array based on global and passed prefix
      *
-     * @param mixed  $keys
-     * @param string $prefix
+     * @phpstan-param array<array-key, int|string>|false $keys
      *
-     * @return array
+     * @phpstan-return storage_keys
      */
     protected function getFilteredKeys($keys, string $prefix): array
     {
@@ -473,7 +432,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         $keys    = !$keys ? [] : $keys;
 
         foreach ($keys as $key) {
-            if (str_starts_with($key, $needle)) {
+            if (is_string($key) && str_starts_with($key, $needle)) {
                 $results[] = $key;
             }
         }
@@ -485,10 +444,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
      * Check if the key has the prefix and remove it, otherwise just return the
      * key unaltered. When the `stripPrefix` option is `false` the key is
      * always returned unaltered.
-     *
-     * @param string $key
-     *
-     * @return string
      */
     protected function getKeyWithoutPrefix(string $key): string
     {
@@ -502,9 +457,7 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Returns the key requested, prefixed
      *
-     * @param string $key
-     *
-     * @return string
+     * @param float|int|string $key
      */
     protected function getPrefixedKey(mixed $key): string
     {
@@ -514,9 +467,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Returns serialized data
      *
-     * @param mixed $content
-     *
-     * @return mixed|string|null
      * @throws Exception
      */
     protected function getSerializedData(mixed $content): mixed
@@ -532,9 +482,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Calculates the TTL for a cache item
      *
-     * @param DateInterval|int|null $ttl
-     *
-     * @return int
      * @throws Exception
      */
     protected function getTtl(mixed $ttl): int
@@ -545,21 +492,15 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
 
         if (is_object($ttl) && $ttl instanceof DateInterval) {
             $dateTime = new DateTime('@0');
-            return $dateTime->add($ttl)
-                            ->getTimestamp()
-            ;
+            return $dateTime->add($ttl)->getTimestamp();
         }
 
+        /** @var float|int|string $ttl */
         return (int)$ttl;
     }
 
     /**
      * Returns unserialized data
-     *
-     * @param mixed      $content
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed
      */
     protected function getUnserializedData(
         mixed $content,
@@ -584,7 +525,6 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
     /**
      * Initializes the serializer
      *
-     * @return void
      * @throws Exception
      */
     protected function initSerializer(): void
@@ -595,6 +535,15 @@ abstract class AbstractAdapter implements AdapterInterface, EventsAwareInterface
         ) {
             $className        = $this->defaultSerializer;
             $this->serializer = $this->serializerFactory->newInstance($className);
+
+            /**
+             * Hand the class allow-list to a serializer that supports it
+             * (the "php" serializer), so stored bytes cannot build
+             * arbitrary objects on read.
+             */
+            if (method_exists($this->serializer, 'setAllowedClasses')) {
+                $this->serializer->setAllowedClasses($this->allowedClasses);
+            }
         }
     }
 }

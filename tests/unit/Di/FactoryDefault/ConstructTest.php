@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,9 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Unit\Di\FactoryDefault;
 
 use Phalcon\Annotations\Adapter\Memory as MemoryAnnotations;
-use Phalcon\Annotations\Annotations;
 use Phalcon\Assets\Manager as ManagerAssets;
-use Phalcon\Db\Event\Factory as EventFactory;
 use Phalcon\Di\FactoryDefault;
 use Phalcon\Encryption\Crypt;
 use Phalcon\Encryption\Security;
@@ -36,7 +34,6 @@ use Phalcon\Mvc\Model\Transaction\Manager as TransactionManager;
 use Phalcon\Mvc\Router;
 use Phalcon\Mvc\Url;
 use Phalcon\Queue\QueueFactory;
-use Phalcon\Storage\SerializerFactory;
 use Phalcon\Support\HelperFactory;
 use Phalcon\Support\Settings;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
@@ -52,10 +49,6 @@ final class ConstructTest extends AbstractUnitTestCase
         return [
             [
                 'annotations',
-                Annotations::class,
-            ],
-            [
-                'annotationsMemory',
                 MemoryAnnotations::class,
             ],
             [
@@ -89,10 +82,6 @@ final class ConstructTest extends AbstractUnitTestCase
             [
                 'flashSession',
                 Session::class,
-            ],
-            [
-                'modelsEventFactory',
-                EventFactory::class,
             ],
             [
                 'filter',
@@ -135,10 +124,6 @@ final class ConstructTest extends AbstractUnitTestCase
                 Security::class,
             ],
             [
-                'storageSerializer',
-                SerializerFactory::class,
-            ],
-            [
                 'tag',
                 TagFactory::class,
             ],
@@ -150,10 +135,6 @@ final class ConstructTest extends AbstractUnitTestCase
                 'url',
                 Url::class,
             ],
-            [
-                'modelsEventFactory',
-                EventFactory::class,
-            ]
         ];
     }
 
@@ -165,8 +146,48 @@ final class ConstructTest extends AbstractUnitTestCase
     {
         $container = new FactoryDefault();
 
-        $expected = 25;
+        $expected = 22;
         $actual   = count($container->getServices());
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-29
+     */
+    public function testDiFactoryDefaultConstructFilterHasDefaultMapper(): void
+    {
+        $container = new FactoryDefault();
+        $filter    = $container->getShared('filter');
+
+        $this->assertInstanceOf(Filter::class, $filter);
+        $this->assertSame($filter, $container->getShared('filter'));
+
+        foreach (array_keys(Filter::getDefaultMapper()) as $name) {
+            $this->assertTrue($filter->has($name));
+        }
+
+        $this->assertSame('hello', $filter->sanitize('  hello  ', 'trim'));
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-29
+     */
+    public function testDiFactoryDefaultConstructFilterIsLazy(): void
+    {
+        $container = new FactoryDefault();
+
+        $expected = [
+            'className' => Filter::class,
+            'arguments' => [
+                [
+                    'type'  => 'parameter',
+                    'value' => Filter::getDefaultMapper(),
+                ],
+            ],
+        ];
+        $actual   = $container->getService('filter')->getDefinition();
         $this->assertSame($expected, $actual);
     }
 
@@ -181,11 +202,11 @@ final class ConstructTest extends AbstractUnitTestCase
     ): void {
         $container = new FactoryDefault();
 
-        $params = match ($service) {
-            'sessionBag' => ['someName'],
-            'modelsEventFactory' => [$container],
-            default => null,
-        };
+        if ('sessionBag' === $service) {
+            $params = ['someName'];
+        } else {
+            $params = null;
+        }
 
         $actual = $container->get($service, $params);
         $this->assertInstanceOf($class, $actual);

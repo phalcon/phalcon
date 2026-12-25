@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -43,10 +43,6 @@ class ObjectProcessor implements Processor
 {
     /**
      * Whether the definition is an Object (not Closure)
-     *
-     * @param mixed $definition
-     *
-     * @return bool
      */
     public function canProcess(mixed $definition): bool
     {
@@ -55,12 +51,6 @@ class ObjectProcessor implements Processor
 
     /**
      * Process the Object
-     *
-     * @param string $name
-     * @param mixed  $definition
-     * @param object $container
-     *
-     * @return ServiceDefinition
      */
     public function process(
         string $name,
@@ -68,7 +58,7 @@ class ObjectProcessor implements Processor
         object $container
     ): ServiceDefinition {
         $def = new ServiceDefinition($name, DefinitionType::OBJECT_TYPE, $definition);
-        $def->setFactory(static function () use ($definition) {
+        $def->setFactory(static function (mixed $container = null) use ($definition) {
             return $definition;
         });
 

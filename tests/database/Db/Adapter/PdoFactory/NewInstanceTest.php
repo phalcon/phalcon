@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -31,7 +31,7 @@ final class NewInstanceTest extends AbstractDatabaseTestCase
     public function testDbAdapterPdoFactoryNewInstanceMysql(): void
     {
         $factory = new PdoFactory();
-        $adapter = $factory->newInstance('mysql', Talon::settings()->getDatabaseOptions('mysql'));
+        $adapter = $factory->newInstance(self::getDatabaseDialect(), self::getDatabaseOptions());
 
         $this->assertInstanceOf(Mysql::class, $adapter);
     }

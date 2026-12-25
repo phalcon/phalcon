@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,24 +13,15 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Events\Fake;
 
-use Phalcon\Events\PsrEventInterface;
-use Phalcon\Events\Traits\EventsAwareTrait;
+use Phalcon\Events\AbstractEventsAware;
 
 /**
- * Fake component that exposes fireManagerEvent() and firePsrEvent()
- * for coverage of EventsAwareTrait L69-72 and L80-81.
+ * Fake component that exposes fireManagerEvent() for coverage.
  */
-class ComponentFireManager
+class ComponentFireManager extends AbstractEventsAware
 {
-    use EventsAwareTrait;
-
     public function callFireManagerEvent(string $eventName, mixed $data = null): mixed
     {
         return $this->fireManagerEvent($eventName, $data);
-    }
-
-    public function callFirePsrEvent(PsrEventInterface $event, ?string $name = null): mixed
-    {
-        return $this->firePsrEvent($event, $name);
     }
 }

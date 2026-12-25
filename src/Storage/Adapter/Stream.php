@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,30 +13,32 @@ declare(strict_types=1);
 
 namespace Phalcon\Storage\Adapter;
 
-use DateInterval;
-use Exception as BaseException;
 use FilesystemIterator;
 use Iterator;
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Storage\Exceptions\InvalidConfiguration;
 use Phalcon\Storage\SerializerFactory;
+use Phalcon\Support\Traits\FilePathTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
 use Phalcon\Traits\Support\Helper\Str\DirFromFileTrait;
 use Phalcon\Traits\Support\Helper\Str\DirSeparatorTrait;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use SplFileInfo;
 
-use function fclose;
+use function error_clear_last;
+use function error_reporting;
 use function flock;
-use function is_dir;
 use function is_int;
-use function mkdir;
 use function restore_error_handler;
 use function serialize;
 use function set_error_handler;
+use function str_replace;
 use function time;
-use function unlink;
 
 use const E_NOTICE;
+use const E_WARNING;
 use const LOCK_EX;
 use const LOCK_SH;
 
@@ -49,36 +51,33 @@ use const LOCK_SH;
  * - getKeys(): recursive directory traversal; cost grows with the entry count.
  * - Serializers: Phalcon-side only.
  *
- * @phpstan-type TOptions array{
- *     storageDir?: string,
- *     defaultSerializer?: string,
- *     lifetime?: int,
- *     prefix?: string
- * }
- * @property string $storageDir
- * @property array  $options
+ * @phpstan-import-type storage_keys from StorageTypes
+ * @phpstan-import-type storage_stream_options from StorageTypes
+ * @phpstan-import-type storage_stream_payload from StorageTypes
  */
 class Stream extends AbstractAdapter
 {
     use DirFromFileTrait;
     use DirSeparatorTrait;
+    use FilePathTrait;
     use FileTrait;
+    use WeakTypesTrait;
 
     /**
-     * @var string
+     * @var positive-int
      */
-    protected string $prefix = 'ph-strm';
+    protected int $dirChunkLength = 2;
 
-    /**
-     * @var string
-     */
+    protected int $dirDepth = 0;
+
+    protected string $prefix     = 'ph-strm';
+
     protected string $storageDir = '';
 
     /**
      * Stream constructor.
      *
-     * @param SerializerFactory $factory
-     * @param TOptions          $options
+     * @phpstan-param storage_stream_options $options
      *
      * @throws InvalidConfiguration
      */
@@ -86,6 +85,7 @@ class Stream extends AbstractAdapter
         SerializerFactory $factory,
         array $options = []
     ) {
+        /** @var string $storageDir */
         $storageDir = $this->getArrVal($options, 'storageDir', '');
         if (empty($storageDir)) {
             throw new InvalidConfiguration(
@@ -93,10 +93,33 @@ class Stream extends AbstractAdapter
             );
         }
 
+        /** @var int $dirChunkLength */
+        $dirChunkLength = $this->getArrVal($options, 'dirChunkLength', 2, 'int');
+        if ($dirChunkLength < 1) {
+            throw new InvalidConfiguration(
+                "The 'dirChunkLength' option must be greater than 0"
+            );
+        }
+
+        /** @var int $dirDepth */
+        $dirDepth = $this->getArrVal($options, 'dirDepth', 0, 'int');
+        if ($dirDepth < 0) {
+            throw new InvalidConfiguration(
+                "The 'dirDepth' option must be 0 or greater"
+            );
+        }
+
         /**
          * Lets set some defaults and options here
          */
-        $this->storageDir = $this->toDirSeparator($storageDir);
+        $this->dirChunkLength = $dirChunkLength;
+        $this->dirDepth       = $dirDepth;
+
+        self::weakWrite(
+            $this,
+            'storageDir',
+            self::weakCallMethod($this, 'toDirSeparator', [$storageDir])
+        );
 
         parent::__construct($factory, $options);
 
@@ -117,6 +140,7 @@ class Stream extends AbstractAdapter
 
         $iterator = $this->getIterator($directory);
 
+        /** @var SplFileInfo $file */
         foreach ($iterator as $file) {
             if (true === $file->isFile() && true !== $this->phpUnlink($file->getPathName())) {
                 $result = false;
@@ -129,9 +153,7 @@ class Stream extends AbstractAdapter
     /**
      * Stores data in the adapter
      *
-     * @param string $prefix
-     *
-     * @return array
+     * @phpstan-return storage_keys
      */
     public function getKeys(string $prefix = ''): array
     {
@@ -144,6 +166,7 @@ class Stream extends AbstractAdapter
 
         $iterator = $this->getIterator($directory);
 
+        /** @var SplFileInfo $file */
         foreach ($iterator as $file) {
             if (true === $file->isFile()) {
                 $files[] = $this->prefix . $file->getFilename();
@@ -156,11 +179,6 @@ class Stream extends AbstractAdapter
     /**
      * Stores data in the adapter forever. The key needs to manually deleted
      * from the adapter.
-     *
-     * @param string $key
-     * @param mixed  $data
-     *
-     * @return bool
      */
     public function setForever(string $key, mixed $data): bool
     {
@@ -175,11 +193,6 @@ class Stream extends AbstractAdapter
 
     /**
      * Decrements a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
      */
     protected function doDecrement(string $key, int $value = 1): false | int
     {
@@ -187,6 +200,7 @@ class Stream extends AbstractAdapter
             return false;
         }
 
+        /** @var float|int|string $data */
         $data = $this->doGet($key);
         $data = (int)$data - $value;
 
@@ -199,11 +213,7 @@ class Stream extends AbstractAdapter
     }
 
     /**
-     * Reads data from the adapter
-     *
-     * @param string $key
-     *
-     * @return bool
+     * Deletes data from the adapter
      */
     protected function doDelete(string $key): bool
     {
@@ -213,16 +223,11 @@ class Stream extends AbstractAdapter
 
         $filepath = $this->getFilepath($key);
 
-        return unlink($filepath);
+        return $this->phpUnlink($filepath);
     }
 
     /**
      * Reads data from the adapter
-     *
-     * @param string     $key
-     * @param mixed|null $defaultValue
-     *
-     * @return mixed|null
      */
     protected function doGet(string $key, mixed $defaultValue = null): mixed
     {
@@ -245,10 +250,6 @@ class Stream extends AbstractAdapter
 
     /**
      * Checks if an element exists in the cache and is not expired
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     protected function doHas(string $key): bool
     {
@@ -268,12 +269,6 @@ class Stream extends AbstractAdapter
 
     /**
      * Increments a stored number
-     *
-     * @param string $key
-     * @param int    $value
-     *
-     * @return false|int
-     * @throws BaseException
      */
     protected function doIncrement(string $key, int $value = 1): false | int
     {
@@ -281,6 +276,7 @@ class Stream extends AbstractAdapter
             return false;
         }
 
+        /** @var float|int|string $data */
         $data = $this->doGet($key);
         $data = (int)$data + $value;
 
@@ -298,13 +294,6 @@ class Stream extends AbstractAdapter
      * is `0` or a negative number, a `delete()` will be issued, since this
      * item has expired. If you need to set this key forever, you should use
      * the `setForever()` method.
-     *
-     * @param string                $key
-     * @param mixed                 $value
-     * @param DateInterval|int|null $ttl
-     *
-     * @return bool
-     * @throws BaseException
      */
     protected function doSet(string $key, mixed $value, mixed $ttl = null): bool
     {
@@ -323,39 +312,49 @@ class Stream extends AbstractAdapter
 
     /**
      * Returns the folder based on the storageDir and the prefix
-     *
-     * @param string $key
-     *
-     * @return string
      */
     private function getDir(string $key = ''): string
     {
         $dirPrefix   = $this->toDirSeparator(
             $this->storageDir . $this->prefix
         );
-        $dirFromFile = $this->toDirFromFile($this->getKeyWithoutPrefix($key));
+        $dirFromFile = $this->toDirFromFile(
+            $this->getKeyWithoutPrefix($key),
+            true,
+            $this->dirChunkLength,
+            $this->dirDepth
+        );
 
         return $this->toDirSeparator($dirPrefix . $dirFromFile);
     }
 
     /**
      * Returns the full path to the file
-     *
-     * @param string $key
-     *
-     * @return string
      */
     private function getFilepath(string $key): string
     {
-        return $this->getDir($key) . $this->getKeyWithoutPrefix($key);
+        /**
+         * Remove path separators from the key so a crafted key cannot climb
+         * out of the storage directory (CWE-22). str_replace is used rather
+         * than prepareVirtualPath because the latter also lower-cases the key,
+         * which would no longer match the stored file name.
+         */
+        $plain = $this->getKeyWithoutPrefix($key);
+        $name  = str_replace(['/', '\\', ':'], '_', $plain);
+
+        /**
+         * A key with a path separator gets a hash suffix, so it cannot share
+         * a file with a key that spells the "_" replacement itself.
+         */
+        if (str_contains($plain, '/') || str_contains($plain, '\\') || str_contains($plain, ':')) {
+            $name .= '_' . sha1($plain);
+        }
+
+        return $this->getDir($key) . $name;
     }
 
     /**
      * Returns an iterator for the directory contents
-     *
-     * @param string $dir
-     *
-     * @return Iterator
      */
     private function getIterator(string $dir): Iterator
     {
@@ -372,9 +371,7 @@ class Stream extends AbstractAdapter
      * Gets the file contents and returns an array or an error if something
      * went wrong
      *
-     * @param string $filepath
-     *
-     * @return array
+     * @phpstan-return storage_stream_payload
      */
     private function getPayload(string $filepath): array
     {
@@ -392,7 +389,7 @@ class Stream extends AbstractAdapter
             $payload = $this->phpFileGetContents($filepath);
         }
 
-        fclose($pointer);
+        $this->phpFclose($pointer);
 
         /**
          * No results
@@ -401,23 +398,32 @@ class Stream extends AbstractAdapter
             return [];
         }
 
+        /**
+         * unserialize() reports a broken payload with E_NOTICE before PHP
+         * 8.3 and with E_WARNING from PHP 8.3.
+         */
         $warning = false;
         set_error_handler(
-            function () use (&$warning) {
+            function () use (&$warning): bool {
                 $warning = true;
+
+                return true;
             },
-            E_NOTICE
+            E_NOTICE | E_WARNING
         );
 
-        try {
-            $data = unserialize($payload);
-        } catch (\ValueError $e) {
-            $data = [];
-        }
+        /**
+         * The payload is only ever a metadata array (the stored value is a
+         * nested serialized string). Refuse to build any object so a crafted
+         * cache file cannot fire magic methods on read (CWE-502).
+         *
+         * @var false|storage_stream_payload $data
+         */
+        $data = unserialize($payload, ['allowed_classes' => false]);
 
         restore_error_handler();
 
-        if (true === $warning || false === $data) {
+        if (true === $warning || !is_array($data)) {
             $data = [];
         }
 
@@ -427,9 +433,7 @@ class Stream extends AbstractAdapter
     /**
      * Returns if the cache has expired for this item or not
      *
-     * @param array $payload
-     *
-     * @return bool
+     * @phpstan-param storage_stream_payload $payload
      */
     private function isExpired(array $payload): bool
     {
@@ -446,22 +450,26 @@ class Stream extends AbstractAdapter
     /**
      * Stores an array payload on the file system
      *
-     * @param array  $payload
-     * @param string $key
-     *
-     * @return bool
+     * @phpstan-param storage_stream_payload $payload
      */
     private function storePayload(array $payload, string $key): bool
     {
         $payload   = serialize($payload);
         $directory = $this->getDir($key);
 
-        if (true !== is_dir($directory)) {
-            mkdir($directory, 0777, true);
+        /**
+         * A different process can make the directory after the test. Do not
+         * report the "File exists" warning that this condition causes.
+         */
+        if (true !== $this->phpIsDir($directory)) {
+            $errorLevel = error_reporting(0);
+            $this->phpMkdir($directory, 0755, true);
+            error_clear_last();
+            error_reporting($errorLevel);
         }
 
         return false !== $this->phpFilePutContents(
-            $directory . $key,
+            $this->getFilepath($key),
             $payload,
             LOCK_EX
         );

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -26,7 +26,7 @@ use Phalcon\Contracts\Auth\AuthUser as AuthUserContract;
 class AuthUser implements AuthUserContract
 {
     /**
-     * @var array<string, mixed>
+     * @phpstan-var array<string, mixed>
      */
     protected array $data;
 

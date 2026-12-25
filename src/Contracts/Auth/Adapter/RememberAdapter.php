@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -31,9 +31,11 @@ interface RememberAdapter extends Adapter
 
     /**
      * Retrieve a user by the remember-me cookie payload.
+     *
+     * @param int|string $id
      */
     public function retrieveByToken(
-        int | string $id,
+        mixed $id,
         string $token,
         ?string $userAgent = null
     ): ?AuthUser;

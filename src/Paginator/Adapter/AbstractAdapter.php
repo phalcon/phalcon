@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,39 +13,43 @@ declare(strict_types=1);
 
 namespace Phalcon\Paginator\Adapter;
 
+use Phalcon\Contracts\Paginator\PaginatorTypes;
 use Phalcon\Paginator\Exception;
 use Phalcon\Paginator\Exceptions\InvalidLimit;
 use Phalcon\Paginator\Exceptions\MissingRequiredParameter;
 use Phalcon\Paginator\Repository;
 use Phalcon\Paginator\RepositoryInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
+/**
+ * Phalcon\Paginator\Adapter\AbstractAdapter
+ *
+ * @phpstan-import-type paginator_config from PaginatorTypes
+ * @phpstan-import-type paginator_properties from PaginatorTypes
+ */
 abstract class AbstractAdapter implements AdapterInterface
 {
+    use WeakTypesTrait;
+
     /**
      * Number of rows to show in the paginator. By default is null
-     *
-     * @var int|null
      */
     protected int | null $limitRows = null;
 
     /**
      * Current page in paginate
-     *
-     * @var int|null
      */
     protected int | null $page = null;
 
     /**
      * Repository for pagination
-     *
-     * @var RepositoryInterface
      */
     protected RepositoryInterface $repository;
 
     /**
      * Constructor
      *
-     * @param array $config
+     * @param paginator_config $config
      *
      * @throws Exception
      */
@@ -58,33 +62,33 @@ abstract class AbstractAdapter implements AdapterInterface
             throw new MissingRequiredParameter("limit");
         }
 
-        $this->setLimit($config["limit"]);
+        self::weakCall($this, 'setLimit', $config["limit"]);
 
         if (isset($config["page"])) {
-            $this->setCurrentPage($config["page"]);
+            self::weakCall($this, 'setCurrentPage', $config["page"]);
         }
 
         if (isset($config["repository"])) {
-            $this->setRepository($config["repository"]);
+            /** @var RepositoryInterface $repository */
+            $repository = $config["repository"];
+
+            $this->setRepository($repository);
         }
     }
 
     /**
      * Get current rows limit
-     *
-     * @return int
      */
     public function getLimit(): int
     {
-        return $this->limitRows;
+        /** @var int $limitRows */
+        $limitRows = $this->limitRows;
+
+        return $limitRows;
     }
 
     /**
      * Set the current page number
-     *
-     * @param int $page
-     *
-     * @return AdapterInterface
      */
     public function setCurrentPage(int $page): AdapterInterface
     {
@@ -95,11 +99,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Set current rows limit
-     *
-     * @param int $limit
-     *
-     * @return AdapterInterface
-     * @throws Exception
      */
     public function setLimit(int $limit): AdapterInterface
     {
@@ -114,10 +113,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Sets current repository for pagination
-     *
-     * @param RepositoryInterface $repository
-     *
-     * @return AdapterInterface
      */
     public function setRepository(RepositoryInterface $repository): AdapterInterface
     {
@@ -129,9 +124,7 @@ abstract class AbstractAdapter implements AdapterInterface
     /**
      * Gets current repository for pagination
      *
-     * @param array|null $properties
-     *
-     * @return RepositoryInterface
+     * @param paginator_properties|null $properties
      */
     protected function getRepository(
         array | null $properties = null

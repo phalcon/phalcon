@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -19,13 +19,16 @@ use Phalcon\Config\Adapter\Ini;
 use Phalcon\Config\Adapter\Json;
 use Phalcon\Config\Adapter\Php;
 use Phalcon\Config\Adapter\Yaml;
+use Phalcon\Config\Exceptions\ConfigNotArrayOrObject;
 use Phalcon\Config\Exceptions\MissingConfigOption;
 use Phalcon\Config\Exceptions\MissingFileExtension;
-use Phalcon\Traits\Factory\FactoryTrait;
+use Phalcon\Contracts\Config\ConfigTypes;
+use Phalcon\Factory\AbstractFactory;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
+use function is_array;
 use function is_string;
 use function pathinfo;
-use function strtolower;
 
 use const INI_SCANNER_RAW;
 use const PATHINFO_EXTENSION;
@@ -45,22 +48,14 @@ use const PATHINFO_EXTENSION;
  * $config = (new ConfigFactory())->load($options);
  *```
  *
- * @phpstan-type TConfig = array{
- *      adapter?: string,
- *      filePath?: string,
- *      mode?: string|null,
- *      callbacks?: array<string, callable>|null
- * }
- * @phpstan-type TConfigReturn = array{
- *      adapter: string,
- *      filePath: string,
- *      mode?: string|null,
- *      callbacks?: array<string, callable>|null
- * }
+ * @phpstan-import-type config_callbacks from ConfigTypes
+ * @phpstan-import-type config_extra_arguments from ConfigTypes
+ * @phpstan-import-type config_options from ConfigTypes
+ * @phpstan-import-type config_options_resolved from ConfigTypes
  */
-class ConfigFactory
+class ConfigFactory extends AbstractFactory
 {
-    use FactoryTrait;
+    use WeakTypesTrait;
 
     /**
      * ConfigFactory constructor.
@@ -75,19 +70,19 @@ class ConfigFactory
     /**
      * Load a config to create a new instance
      *
-     * @param TConfig|string|Config $config
+     * @phpstan-param ConfigInterface|config_options|string $config
      *
-     * @return ConfigInterface
      * @throws Exception
      */
-    public function load(array | string | Config $config): ConfigInterface
+    public function load(mixed $config): ConfigInterface
     {
         $configArray = $this->parseConfig($config);
 
-        $adapter  = strtolower($configArray['adapter']);
+        /** @var string $adapter */
+        $adapter  = self::weakCallArray('strtolower', [$configArray['adapter']]);
         $filePath = $configArray['filePath'];
 
-        if (empty(pathinfo($filePath, PATHINFO_EXTENSION))) {
+        if (empty(self::weakCallArray('pathinfo', [$filePath, PATHINFO_EXTENSION]))) {
             $filePath .= '.' . $adapter;
         }
 
@@ -100,6 +95,7 @@ class ConfigFactory
             $param = $configArray[$spec[$adapter]['option']]
                 ?? $spec[$adapter]['default'];
 
+            /** @var config_callbacks|int|string|null $param */
             return $this->newInstance($adapter, $filePath, $param);
         }
 
@@ -109,17 +105,14 @@ class ConfigFactory
     /**
      * Returns a new Config instance
      *
-     * @param string                                  $name
-     * @param string                                  $fileName
-     * @param array<string, callable>|string|int|null $params
+     * @phpstan-param config_callbacks|int|string|null $params
      *
-     * @return ConfigInterface
      * @throws BaseException
      */
     public function newInstance(
         string $name,
         string $fileName,
-        array | string | int | null $params = null
+        mixed $params = null
     ): ConfigInterface {
         $definition = $this->getService($name);
         $arguments  = [$fileName];
@@ -149,7 +142,7 @@ class ConfigFactory
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -161,7 +154,7 @@ class ConfigFactory
      * option carrying it and its default value. Single source for the
      * parameter-forwarding knowledge used by `load()` and `newInstance()`.
      *
-     * @return array<string, array{option: string|null, default: mixed}>
+     * @phpstan-return config_extra_arguments
      */
     protected function getExtraArguments(): array
     {
@@ -173,7 +166,9 @@ class ConfigFactory
     }
 
     /**
-     * @return string[]
+     * Returns the available adapters
+     *
+     * @return array<string, string>
      */
     protected function getServices(): array
     {
@@ -187,12 +182,12 @@ class ConfigFactory
     }
 
     /**
-     * @param TConfig|ConfigInterface|string $config
+     * @phpstan-param ConfigInterface|config_options|string $config
      *
-     * @return TConfigReturn
+     * @phpstan-return config_options_resolved
      * @throws Exception
      */
-    protected function parseConfig(array | ConfigInterface | string $config): array
+    protected function parseConfig(mixed $config): array
     {
         if (is_string($config)) {
             $oldConfig = $config;
@@ -212,13 +207,19 @@ class ConfigFactory
             $config = $config->toArray();
         }
 
+        if (!is_array($config)) {
+            throw new ConfigNotArrayOrObject();
+        }
+
+        /** @var config_options $config */
         $this->checkConfigArray($config);
 
+        /** @var config_options_resolved $config */
         return $config;
     }
 
     /**
-     * @param TConfig $config
+     * @phpstan-param config_options $config
      *
      * @throws Exception
      */

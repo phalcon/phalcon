@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -32,14 +32,14 @@ namespace Phalcon\Contracts\Queue;
 interface Processor
 {
     public const ACK     = "enqueue.ack";
+
     public const REJECT  = "enqueue.reject";
+
     public const REQUEUE = "enqueue.requeue";
 
     /**
      * Processes the message and returns one of the ACK / REJECT / REQUEUE
      * constants, or an object whose string form is one of those values.
-     *
-     * @return string|object
      */
-    public function process(Message $message, Context $context): string|object;
+    public function process(Message $message, Context $context): object | string;
 }

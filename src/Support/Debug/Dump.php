@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -17,9 +17,11 @@ use InvalidArgumentException;
 use JsonException;
 use Phalcon\Container\Container;
 use Phalcon\Contracts\Support\Debug\TemplateAware;
+use Phalcon\Contracts\Support\SupportTypes;
 use Phalcon\Di\DiInterface;
 use Phalcon\Support\Debug\Traits\TemplateAwareTrait;
 use Phalcon\Support\Helper\Json\Encode;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\InterpolateTrait;
 use Reflection;
 use ReflectionClass;
@@ -34,7 +36,9 @@ use function get_class;
 use function get_class_methods;
 use function get_object_vars;
 use function get_parent_class;
+use function gettype;
 use function htmlentities;
+use function htmlspecialchars;
 use function implode;
 use function in_array;
 use function is_array;
@@ -43,12 +47,14 @@ use function is_float;
 use function is_int;
 use function is_numeric;
 use function is_object;
+use function is_resource;
 use function is_string;
 use function mb_strlen;
 use function nl2br;
 use function str_repeat;
 
 use const ENT_IGNORE;
+use const ENT_QUOTES;
 use const JSON_PRETTY_PRINT;
 use const JSON_THROW_ON_ERROR;
 use const JSON_UNESCAPED_SLASHES;
@@ -72,40 +78,32 @@ use const PHP_EOL;
  * echo (new \Phalcon\Debug\Dump())->variables($foo, $bar, $baz);
  * ```
  *
- * @property bool  $detailed
- * @property array $methods
- * @property array $styles
+ * @phpstan-import-type support_debug_styles from SupportTypes
  */
 class Dump implements TemplateAware
 {
     use InterpolateTrait;
     use TemplateAwareTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var bool
-     */
     protected bool $detailed = false;
 
     /**
-     * @var array
+     * @var array<array-key, class-string>
      */
     protected array $methods = [];
 
     /**
-     * @var array
+     * @phpstan-var support_debug_styles
      */
     protected array $styles = [];
 
-    /**
-     * @var Encode
-     */
     private Encode $encode;
 
     /**
      * Dump constructor.
      *
-     * @param array $styles
-     * @param bool  $detailed
+     * @phpstan-param support_debug_styles $styles
      */
     public function __construct(array $styles = [], bool $detailed = false)
     {
@@ -118,23 +116,21 @@ class Dump implements TemplateAware
 
     /**
      * Alias of variables() method
-     *
-     * @return string
      */
     public function all(): string
     {
-        return call_user_func_array(
+        /** @var string $output */
+        $output = call_user_func_array(
             [
                 $this,
                 'variables',
             ],
             func_get_args()
         );
+
+        return $output;
     }
 
-    /**
-     * @return bool
-     */
     public function getDetailed(): bool
     {
         return $this->detailed;
@@ -143,10 +139,6 @@ class Dump implements TemplateAware
     /**
      * Alias of variable() method
      *
-     * @param mixed       $variable
-     * @param string|null $name
-     *
-     * @return string
      * @throws ReflectionException
      */
     public function one(mixed $variable, string | null $name = null): string
@@ -154,9 +146,6 @@ class Dump implements TemplateAware
         return $this->variable($variable, $name);
     }
 
-    /**
-     * @param bool $flag
-     */
     public function setDetailed(bool $flag): void
     {
         $this->detailed = $flag;
@@ -165,9 +154,8 @@ class Dump implements TemplateAware
     /**
      * Set styles for vars type
      *
-     * @param array $styles
-     *
-     * @return array
+     * @phpstan-param  support_debug_styles $styles
+     * @phpstan-return support_debug_styles
      */
     public function setStyles(array $styles = []): array
     {
@@ -208,10 +196,7 @@ class Dump implements TemplateAware
      * echo (new \Phalcon\Debug\Dump())->toJson($foo);
      * ```
      *
-     * @param mixed $variable
-     *
-     * @return string
-     * @throws InvalidArgumentException if the JSON cannot be encoded.
+     * @throws InvalidArgumentException
      * @throws JsonException
      */
     public function toJson(mixed $variable): string
@@ -229,10 +214,6 @@ class Dump implements TemplateAware
      * echo (new \Phalcon\Debug\Dump())->variable($foo, "foo");
      * ```
      *
-     * @param mixed       $variable
-     * @param string|null $name
-     *
-     * @return string
      * @throws ReflectionException
      */
     public function variable(mixed $variable, string | null $name = null): string
@@ -258,7 +239,6 @@ class Dump implements TemplateAware
      * echo (new \Phalcon\Debug\Dump())->variables($foo, $bar, $baz);
      * ```
      *
-     * @return string
      * @throws ReflectionException
      */
     public function variables(): string
@@ -275,10 +255,6 @@ class Dump implements TemplateAware
 
     /**
      * Returns the embedded default template for the given name.
-     *
-     * @param string $name
-     *
-     * @return string
      */
     protected function defaultTemplate(string $name): string
     {
@@ -306,15 +282,11 @@ class Dump implements TemplateAware
 
     /**
      * Get style for type
-     *
-     * @param string $type
-     *
-     * @return string
      */
     protected function getStyle(string $type): string
     {
         if (isset($this->styles[$type])) {
-            return $this->styles[$type];
+            return self::weakReturnString($this->styles[$type]);
         }
 
         return 'color:gray';
@@ -323,11 +295,6 @@ class Dump implements TemplateAware
     /**
      * Prepare an HTML string of information about a single variable.
      *
-     * @param mixed       $variable
-     * @param string|null $name
-     * @param int         $tab
-     *
-     * @return string
      * @throws ReflectionException
      */
     protected function output(
@@ -346,7 +313,7 @@ class Dump implements TemplateAware
             $message = $this->getTemplate('arrayHeader') . PHP_EOL;
             $context = [
                 'style' => $this->getStyle('arr'),
-                'count' => count($variable),
+                'count' => (string) count($variable),
             ];
 
             $output .= $this->toInterpolate($message, $context);
@@ -356,7 +323,7 @@ class Dump implements TemplateAware
                 $message = $this->getTemplate('arrayKey');
                 $context = [
                     'style' => $this->getStyle('arr'),
-                    'key'   => $key,
+                    'key'   => htmlspecialchars((string) $key, ENT_QUOTES, 'utf-8'),
                 ];
                 $output  .= $this->toInterpolate($message, $context);
 
@@ -366,6 +333,8 @@ class Dump implements TemplateAware
                     true !== is_int($key) &&
                     $name === $key
                 ) {
+                    $output .= "\n";
+
                     continue;
                 }
 
@@ -404,7 +373,7 @@ class Dump implements TemplateAware
                     $message = $this->getTemplate('objectProperty');
                     $context = [
                         'style' => $this->getStyle('obj'),
-                        'key'   => $key,
+                        'key'   => htmlspecialchars((string) $key, ENT_QUOTES, 'utf-8'),
                         'type'  => 'public',
                     ];
 
@@ -436,9 +405,17 @@ class Dump implements TemplateAware
                         'type'  => $type,
                     ];
 
+                    /**
+                     * A typed property without a value cannot be read
+                     */
+                    $value = '[uninitialized]';
+                    if (true === $property->isInitialized($variable)) {
+                        $value = $this->output($property->getValue($variable), '', $tab + 1);
+                    }
+
                     $output .= str_repeat($space, $tab)
                         . $this->toInterpolate($message, $context)
-                        . $this->output($property->getValue($variable), '', $tab + 1)
+                        . $value
                         . "\n";
                 }
             }
@@ -448,7 +425,7 @@ class Dump implements TemplateAware
             $context = [
                 'style' => $this->getStyle('obj'),
                 'class' => get_class($variable),
-                'count' => count($attr),
+                'count' => (string) count($attr),
             ];
 
             $output .= str_repeat($space, $tab)
@@ -484,7 +461,7 @@ class Dump implements TemplateAware
             $message = $this->getOutputBold('Integer') . ' ' . $this->getTemplate('varParens');
             $context = [
                 'style' => $this->getStyle('int'),
-                'var'   => $variable,
+                'var'   => (string) $variable,
             ];
 
             return $output . $this->toInterpolate($message, $context);
@@ -494,7 +471,7 @@ class Dump implements TemplateAware
             $message = $this->getOutputBold('Float') . ' ' . $this->getTemplate('varParens');
             $context = [
                 'style' => $this->getStyle('float'),
-                'var'   => $variable,
+                'var'   => (string) $variable,
             ];
 
             return $output . $this->toInterpolate($message, $context);
@@ -504,8 +481,8 @@ class Dump implements TemplateAware
             $message = $this->getOutputBold('Numeric String') . ' ' . $this->getTemplate('lengthValue');
             $context = [
                 'style'  => $this->getStyle('num'),
-                'length' => mb_strlen((string)$variable),
-                'var'    => $variable,
+                'length' => (string) mb_strlen((string)$variable),
+                'var'    => (string) $variable,
             ];
 
             return $output . $this->toInterpolate($message, $context);
@@ -515,7 +492,7 @@ class Dump implements TemplateAware
             $message = $this->getOutputBold('String') . ' ' . $this->getTemplate('lengthValue');
             $context = [
                 'style'  => $this->getStyle('str'),
-                'length' => mb_strlen($variable),
+                'length' => (string) mb_strlen($variable),
                 'var'    => nl2br(htmlentities($variable, ENT_IGNORE, 'utf-8')),
             ];
 
@@ -544,17 +521,18 @@ class Dump implements TemplateAware
         $message = $this->getTemplate('varParens');
         $context = [
             'style' => $this->getStyle('other'),
-            'var'   => $variable,
+            /**
+             * Only resources reach this point; they stringify to
+             * "Resource id #n".
+             */
+            'var'   => is_resource($variable)
+                ? (string) $variable
+                : gettype($variable),
         ];
 
         return $output . $this->toInterpolate($message, $context);
     }
 
-    /**
-     * @param string $text
-     *
-     * @return string
-     */
     private function getOutputBold(string $text): string
     {
         return $this->toInterpolate(

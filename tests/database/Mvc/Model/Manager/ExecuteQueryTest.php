@@ -5,8 +5,8 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the
- * LICENSE.txt file that was distributed with this source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -31,8 +31,6 @@ final class ExecuteQueryTest extends AbstractDatabaseTestCase
 
     /**
      * Executed before each test
-     *
-     * @return void
      */
     public function setUp(): void
     {
@@ -49,6 +47,7 @@ final class ExecuteQueryTest extends AbstractDatabaseTestCase
         $connection = self::getPdoConnection();
         (new InvoicesMigration($connection));
     }
+
     /**
      * @issue  https://github.com/phalcon/cphalcon/issues/15024
      * @author Phalcon Team <team@phalcon.io>
@@ -61,7 +60,7 @@ final class ExecuteQueryTest extends AbstractDatabaseTestCase
     {
         /** @var ManagerInterface $manager */
         $manager = $this->getService("modelsManager");
-        $sql = sprintf("SELECT * FROM [%s]", Invoices::class);
+        $sql     = sprintf("SELECT * FROM [%s]", Invoices::class);
         $this->assertInstanceOf(Simple::class, $manager->executeQuery($sql));
         $sql = sprintf("SELECT SUM(inv_total) AS s FROM [%s]", Invoices::class);
         $this->assertInstanceOf(Simple::class, $manager->executeQuery($sql));
@@ -86,14 +85,8 @@ final class ExecuteQueryTest extends AbstractDatabaseTestCase
     #[Group('mysql')]
     #[Group('pgsql')]
     #[Group('sqlite')]
-    public function testMvcModelManagerExecuteQueryIssue16976(): void
+    public function testMvcModelManagerExecuteQueryUpdateSetExpressionWithPlaceholder(): void
     {
-        $this->markTestSkipped(
-            "Skipped pending re-implementation of #16976. "
-            . "Original fix reverted because the substitution path triggered "
-            . "a use-after-free during record->update (#17042)."
-        );
-
         /** @var ManagerInterface $manager */
         $manager = $this->getService("modelsManager");
 

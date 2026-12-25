@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,7 +14,9 @@ declare(strict_types=1);
 namespace Phalcon\Tests\Database\Mvc\Model\Resultset;
 
 use Phalcon\Mvc\Model\Exceptions\InvalidReturnedRecord;
+use Phalcon\Mvc\Model\Resultset;
 use Phalcon\Tests\AbstractDatabaseTestCase;
+use Phalcon\Tests\Support\Models\Invoices;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -47,6 +49,17 @@ final class DeleteTest extends AbstractDatabaseTestCase
     }
 
     /**
+     * @return array<string, array{0: bool}>
+     */
+    public static function getTransactionExamples(): array
+    {
+        return [
+            'outer transaction'       => [false],
+            'stale transaction level' => [true],
+        ];
+    }
+
+    /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-06-22
      */
@@ -67,5 +80,56 @@ final class DeleteTest extends AbstractDatabaseTestCase
         }
 
         $this->assertTrue($resultset->delete());
+    }
+
+    /**
+     * A resultset with HYDRATE_ARRAYS has no model objects to delete.
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/880
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-20
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    public function testMvcModelResultsetDeleteHydrateArrays(): void
+    {
+        $resultset = $this->getResultset('simple');
+        $resultset->setHydrateMode(Resultset::HYDRATE_ARRAYS);
+
+        $this->expectException(InvalidReturnedRecord::class);
+        $this->expectExceptionMessage('The returned record is not valid');
+
+        $resultset->delete();
+    }
+
+    /**
+     * Deleting a resultset inside an outer transaction must not commit it
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-09-16
+     * @issue  https://github.com/phalcon/cphalcon/issues/17546
+     */
+    #[Group('mysql')]
+    #[Group('pgsql')]
+    #[Group('sqlite')]
+    #[DataProvider('getTransactionExamples')]
+    public function testMvcModelResultsetDeleteInsideTransaction(bool $stale): void
+    {
+        $db = $this->container->get('db');
+
+        if ($stale) {
+            $db->begin();
+            $db->getInternalHandler()->commit();
+        }
+
+        $this->assertTrue($db->begin());
+        $this->assertTrue($this->getResultset('simple')->delete());
+        $this->assertSame(0, Invoices::count());
+        $this->assertSame(1, $db->getTransactionLevel());
+        $this->assertTrue($db->isUnderTransaction());
+
+        $this->assertTrue($db->rollback());
+        $this->assertSame(3, Invoices::count());
     }
 }

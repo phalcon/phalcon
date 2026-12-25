@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Assets;
 
-use Exception as BaseException;
 use Phalcon\Assets\Asset\Css as AssetCss;
 use Phalcon\Assets\Asset\Js as AssetJs;
 use Phalcon\Assets\Exceptions\AssetSourceTargetCollision;
@@ -25,58 +24,49 @@ use Phalcon\Assets\Exceptions\InvalidTargetPath;
 use Phalcon\Assets\Exceptions\TargetPathIsDirectory;
 use Phalcon\Assets\Inline\Css as InlineCss;
 use Phalcon\Assets\Inline\Js as InlineJs;
-use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
+use Phalcon\Contracts\Assets\AssetsTypes;
+use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Html\Helper\Link;
 use Phalcon\Html\Helper\Script;
 use Phalcon\Html\TagFactory;
+use Phalcon\Mvc\Url;
+use Phalcon\Support\Traits\WeakTypesTrait;
+use Phalcon\Traits\Php\FileTrait;
 
 use function call_user_func_array;
-use function file_exists;
-use function file_put_contents;
 use function filemtime;
 use function is_array;
 use function is_dir;
-use function is_object;
 
 use const PHP_EOL;
 
 /**
  * Manages collections of CSS/JavaScript assets
  *
- * @phpstan-type TOptions = array{
- *      sourceBasePath?: string,
- *      targetBasePath?: string
- * }
- *
- * @phpstan-type TParameters = array{
- *      local?: bool,
- *      type?: string,
- *      rel?: string,
- *      string?: string,
- *      0?: string,
- *      1?: string
- * }
+ * @phpstan-import-type assets_asset_list from AssetsTypes
+ * @phpstan-import-type assets_attributes from AssetsTypes
+ * @phpstan-import-type assets_callback from AssetsTypes
+ * @phpstan-import-type assets_collections from AssetsTypes
+ * @phpstan-import-type assets_filters from AssetsTypes
+ * @phpstan-import-type assets_options from AssetsTypes
+ * @phpstan-import-type assets_parameters from AssetsTypes
  */
-class Manager implements InjectionAwareInterface
+class Manager extends AbstractInjectionAware
 {
-    use InjectionAwareTrait;
+    use FileTrait;
+    use WeakTypesTrait;
 
     /**
-     * @var array<string, Collection>
+     * @var assets_collections
      */
-    protected array $collections = [];
+    protected array $collections   = [];
 
-    /**
-     * @var bool
-     */
     protected bool $implicitOutput = true;
 
     /**
      * Manager constructor.
      *
-     * @param TagFactory $tagFactory
-     * @param TOptions   $options
+     * @param assets_options $options
      */
     public function __construct(
         protected TagFactory $tagFactory,
@@ -86,10 +76,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Adds a raw asset to the manager
-     *
-     * @param Asset $asset
-     *
-     * @return static
      */
     public function addAsset(Asset $asset): static
     {
@@ -103,11 +89,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Adds an asset by its type
-     *
-     * @param string $type
-     * @param Asset  $asset
-     *
-     * @return static
      */
     public function addAssetByType(string $type, Asset $asset): static
     {
@@ -120,14 +101,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Adds a CSS asset to the 'css' collection
      *
-     * @param string                $path
-     * @param bool                  $local
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
-     * @param string|null           $version
-     * @param bool                  $autoVersion
-     *
-     * @return static
+     * @param assets_attributes $attributes
      */
     public function addCss(
         string $path,
@@ -147,10 +121,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Adds a raw inline code to the manager
-     *
-     * @param Inline $code
-     *
-     * @return static
      */
     public function addInlineCode(Inline $code): static
     {
@@ -164,11 +134,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Adds an inline code by its type
-     *
-     * @param string $type
-     * @param Inline $code
-     *
-     * @return static
      */
     public function addInlineCodeByType(string $type, Inline $code): static
     {
@@ -181,11 +146,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Adds an inline CSS to the 'css' collection
      *
-     * @param string                $content
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
-     *
-     * @return static
+     * @param assets_attributes $attributes
      */
     public function addInlineCss(
         string $content,
@@ -203,11 +164,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Adds an inline JavaScript to the 'js' collection
      *
-     * @param string                $content
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
-     *
-     * @return static
+     * @param assets_attributes $attributes
      */
     public function addInlineJs(
         string $content,
@@ -230,14 +187,7 @@ class Manager implements InjectionAwareInterface
      * $assets->addJs("https://jquery.my-cdn.com/jquery.js", false);
      *```
      *
-     * @param string                $path
-     * @param bool                  $local
-     * @param bool                  $filter
-     * @param array<string, string> $attributes
-     * @param string|null           $version
-     * @param bool                  $autoVersion
-     *
-     * @return static
+     * @param assets_attributes $attributes
      */
     public function addJs(
         string $path,
@@ -257,10 +207,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Creates/Returns a collection of assets
-     *
-     * @param string $name
-     *
-     * @return Collection
      */
     public function collection(string $name): Collection
     {
@@ -270,10 +216,11 @@ class Manager implements InjectionAwareInterface
     /**
      * Creates/Returns a collection of assets by type
      *
-     * @param AssetInterface[] $assets
-     * @param string           $type
+     * The `instanceof` guard below is the validation, so the parameter stays a
+     * plain array here.
      *
-     * @return AssetInterface[]
+     * @param  array<array-key, mixed> $assets
+     * @return assets_asset_list
      */
     public function collectionAssetsByType(array $assets, string $type): array
     {
@@ -291,16 +238,28 @@ class Manager implements InjectionAwareInterface
     }
 
     /**
+     * Returns true or false if collection exists.
+     *
+     * ```php
+     * if ($manager->exists("jsHeader")) {
+     *     // \Phalcon\Assets\Collection
+     *     $collection = $manager->get("jsHeader");
+     * }
+     * ```
+     *
+     * @deprecated
+     */
+    public function exists(string $name): bool
+    {
+        return $this->has($name);
+    }
+
+    /**
      * Returns a collection by its id.
      *
      * ```php
      * $scripts = $assets->get("js");
      * ```
-     *
-     * @param string $name
-     *
-     * @return Collection
-     * @throws Exception
      */
     public function get(string $name): Collection
     {
@@ -314,7 +273,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Returns existing collections in the manager
      *
-     * @return array<string, Collection>
+     * @return assets_collections
      */
     public function getCollections(): array
     {
@@ -323,8 +282,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Returns the CSS collection of assets
-     *
-     * @return Collection
      */
     public function getCss(): Collection
     {
@@ -333,8 +290,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Returns the CSS collection of assets
-     *
-     * @return Collection
      */
     public function getJs(): Collection
     {
@@ -344,7 +299,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Returns the manager options
      *
-     * @return TOptions
+     * @return assets_options
      */
     public function getOptions(): array
     {
@@ -354,9 +309,12 @@ class Manager implements InjectionAwareInterface
     /**
      * Returns true or false if collection exists.
      *
-     * @param string $name
-     *
-     * @return bool
+     * ```php
+     * if ($manager->has("jsHeader")) {
+     *     // \Phalcon\Assets\Collection
+     *     $collection = $manager->get("jsHeader");
+     * }
+     * ```
      */
     public function has(string $name): bool
     {
@@ -365,12 +323,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Traverses a collection calling the callback to generate its HTML
-     *
-     * @param Collection $collection
-     * @param string     $type
-     *
-     * @return string|null
-     * @throws Exception
      */
     public function output(Collection $collection, string $type): string | null
     {
@@ -387,7 +339,10 @@ class Manager implements InjectionAwareInterface
         /**
          * Get the assets as an array
          */
-        $assets = $this->collectionAssetsByType($collection->getAssets(), $type);
+        $assets = $this->collectionAssetsByType(
+            $collection->getAssets(),
+            $type
+        );
 
         /**
          * Get filters in the collection
@@ -435,7 +390,8 @@ class Manager implements InjectionAwareInterface
             /**
              * Check if the collection have its own target base path
              */
-            $join = $this->getJoin($collection, $completeTargetPath);
+            /** @var bool $join */
+            $join = self::weakCallMethod($this, 'getJoin', [$collection, $completeTargetPath]);
         }
 
         /** @var Asset $asset */
@@ -453,14 +409,16 @@ class Manager implements InjectionAwareInterface
                     /**
                      * Get the complete path
                      */
-                    $sourcePath = $this->getSourcePath($asset, $completeSourcePath);
+                    /** @var string $sourcePath */
+                    $sourcePath = self::weakCallMethod($this, 'getSourcePath', [$asset, $completeSourcePath]);
                 }
 
                 /**
                  * Get the target path, we need to write the filtered content to
                  * a file
                  */
-                $targetPath = $asset->getRealTargetPath($completeTargetPath);
+                /** @var string $targetPath */
+                $targetPath = self::weakCallMethod($asset, 'getRealTargetPath', [$completeTargetPath]);
 
                 /**
                  * We need a valid final target path
@@ -506,7 +464,8 @@ class Manager implements InjectionAwareInterface
                 /**
                  * Gets the asset's content
                  */
-                $content = $asset->getContent($completeSourcePath);
+                /** @var string $content */
+                $content = self::weakCallMethod($asset, 'getContent', [$completeSourcePath]);
 
                 /**
                  * Apply the collection filters; the asset opts in via its own
@@ -530,7 +489,7 @@ class Manager implements InjectionAwareInterface
                      * Write the file using file-put-contents. This respects the
                      * openbase-dir also writes to streams
                      */
-                    file_put_contents($targetPath, $filteredContent);
+                    $this->phpFilePutContents($targetPath, $filteredContent);
                 }
             }
 
@@ -570,12 +529,27 @@ class Manager implements InjectionAwareInterface
             true === $join
         ) {
             /**
+             * A symbolic link at the target file sends the write outside the
+             * assets directory. Refuse it.
+             */
+            if (true === self::weakCallArray('is_link', [$completeTargetPath])) {
+                /** @var InvalidAssetTargetPath $exception */
+                $exception = self::weakNew(InvalidAssetTargetPath::class, [$completeTargetPath]);
+                throw $exception;
+            }
+
+            /**
              * Write the file using file_put_contents. This respects the
              * openbase-dir also writes to streams
              */
-            file_put_contents($completeTargetPath, $filteredJoinedContent);
+            self::weakCallMethod($this, 'phpFilePutContents', [$completeTargetPath, $filteredJoinedContent]);
 
-            $output = $this->getOutput($collection, $completeTargetPath, $callback, $output);
+            /** @var string $output */
+            $output = self::weakCallMethod(
+                $this,
+                'getOutput',
+                [$collection, $completeTargetPath, $callback, $output]
+            );
         }
 
         return $output;
@@ -584,31 +558,26 @@ class Manager implements InjectionAwareInterface
     /**
      * Prints the HTML for CSS assets
      *
-     * @param string|null $name
-     *
-     * @return string|null
      * @throws Exception
      */
-    public function outputCss(string | null $name = null): string | null
+    public function outputCss(string | null $name = null): string
     {
         $collection = $this->getCss();
         if (!empty($name)) {
             $collection = $this->get($name);
         }
 
-        return $this->output($collection, 'css');
+        return (string)$this->output($collection, 'css');
     }
 
     /**
      * Traverses a collection and generate its HTML
      *
-     * @param Collection $collection
-     * @param string     $type
+     * @param string $type
      *
-     * @return string
      * @throws Exception
      */
-    public function outputInline(Collection $collection, string $type): string
+    public function outputInline(Collection $collection, mixed $type): string
     {
         $output        = "";
         $html          = "";
@@ -666,11 +635,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Prints the HTML for inline CSS
-     *
-     * @param string|null $name
-     *
-     * @return string
-     * @throws Exception
      */
     public function outputInlineCss(string | null $name = null): string
     {
@@ -684,11 +648,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Prints the HTML for inline JS
-     *
-     * @param string|null $name
-     *
-     * @return string
-     * @throws Exception
      */
     public function outputInlineJs(string | null $name = null): string
     {
@@ -702,20 +661,15 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Prints the HTML for JS assets
-     *
-     * @param string|null $name
-     *
-     * @return string|null
-     * @throws Exception
      */
-    public function outputJs(string | null $name = null): string | null
+    public function outputJs(string | null $name = null): string
     {
         $collection = $this->getJs();
         if (!empty($name)) {
             $collection = $this->get($name);
         }
 
-        return $this->output($collection, 'js');
+        return (string)$this->output($collection, 'js');
     }
 
     /**
@@ -724,11 +678,6 @@ class Manager implements InjectionAwareInterface
      *```php
      * $assets->set("js", $collection);
      *```
-     *
-     * @param string     $name
-     * @param Collection $collection
-     *
-     * @return static
      */
     public function set(string $name, Collection $collection): static
     {
@@ -740,9 +689,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Sets the manager options
      *
-     * @param TOptions $options
-     *
-     * $return static
+     * @param assets_options $options
      */
     public function setOptions(array $options): static
     {
@@ -753,10 +700,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Sets if the HTML generated must be directly printed or returned
-     *
-     * @param bool $implicitOutput
-     *
-     * $return static
      */
     public function useImplicitOutput(bool $implicitOutput): static
     {
@@ -770,11 +713,11 @@ class Manager implements InjectionAwareInterface
      * when `$mustFilter` is true; every filter must be a `FilterInterface`
      * instance.
      *
-     * @param string $content
-     * @param array  $filters
-     * @param bool   $mustFilter
+     * The `instanceof` guard below is the validation, so the parameter stays a
+     * plain array here.
      *
-     * @return string
+     * @param array<array-key, mixed> $filters
+     *
      * @throws InvalidFilter
      */
     private function applyFilters(
@@ -806,12 +749,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Calculates the prefixed path including the version
-     *
-     * @param Collection $collection
-     * @param string     $path
-     * @param string     $filePath
-     *
-     * @return string
      */
     private function calculatePrefixedPath(
         Collection $collection,
@@ -836,11 +773,6 @@ class Manager implements InjectionAwareInterface
         return $prefixedPath;
     }
 
-    /**
-     * @param string $type
-     *
-     * @return Collection
-     */
     private function checkAndCreateCollection(string $type): Collection
     {
         if (!isset($this->collections[$type])) {
@@ -853,11 +785,7 @@ class Manager implements InjectionAwareInterface
     /**
      * Builds a LINK[rel="stylesheet"] tag
      *
-     * @param mixed $parameters
-     * @param bool  $local
-     *
-     * @return string
-     * @throws BaseException
+     * @throws Exception
      */
     private function cssLink(mixed $parameters = [], bool $local = true): string
     {
@@ -871,15 +799,13 @@ class Manager implements InjectionAwareInterface
     }
 
     /**
-     * @param array<Manager|string> $callback
-     * @param array<string, string> $attributes
-     * @param string                $prefixedPath
-     * @param bool                  $local
+     * The native type stays `mixed`, matching the Zephir `var callback`.
      *
-     * @return string
+     * @param assets_callback   $callback
+     * @param assets_attributes $attributes
      */
     private function doCallback(
-        array $callback,
+        mixed $callback,
         array $attributes,
         string $prefixedPath,
         bool $local
@@ -898,14 +824,13 @@ class Manager implements InjectionAwareInterface
         /**
          * Call the callback to generate the HTML
          */
-        return call_user_func_array($callback, $parameters);
+        /** @var string $html */
+        $html = call_user_func_array($callback, $parameters);
+
+        return $html;
     }
 
     /**
-     * @param Collection $collection
-     * @param string     $completeTargetPath
-     *
-     * @return bool
      * @throws Exception
      */
     private function getJoin(Collection $collection, string $completeTargetPath): bool
@@ -932,12 +857,7 @@ class Manager implements InjectionAwareInterface
     }
 
     /**
-     * @param Collection                       $collection
-     * @param string                           $completeTargetPath
-     * @param array<array-key, Manager|string> $callback
-     * @param string                           $output
-     *
-     * @return string
+     * @param assets_callback $callback
      */
     private function getOutput(
         Collection $collection,
@@ -974,10 +894,6 @@ class Manager implements InjectionAwareInterface
     }
 
     /**
-     * @param Asset  $asset
-     * @param string $completeSourcePath
-     *
-     * @return string
      * @throws Exception
      */
     private function getSourcePath(Asset $asset, string $completeSourcePath): string
@@ -996,12 +912,6 @@ class Manager implements InjectionAwareInterface
     }
 
     /**
-     * @param Asset  $asset
-     * @param string $targetPath
-     * @param string $sourcePath
-     * @param bool   $filterNeeded
-     *
-     * @return bool
      * @throws Exception
      */
     private function isFilterNeeded(
@@ -1018,12 +928,12 @@ class Manager implements InjectionAwareInterface
                 throw new AssetSourceTargetCollision($targetPath);
             }
 
-            if (true === file_exists($targetPath)) {
+            if (true === $this->phpFileExists($targetPath)) {
                 if (filemtime($targetPath) !== filemtime($sourcePath)) {
-                    $filterNeeded = true;
+                    return true;
                 }
             } else {
-                $filterNeeded = true;
+                return true;
             }
         }
 
@@ -1031,11 +941,7 @@ class Manager implements InjectionAwareInterface
     }
 
     /**
-     * @param mixed $parameters
-     * @param bool  $local
-     *
-     * @return string
-     * @throws BaseException
+     * @throws Exception
      */
     private function jsLink(mixed $parameters = [], bool $local = true): string
     {
@@ -1050,15 +956,6 @@ class Manager implements InjectionAwareInterface
 
     /**
      * Processes common parameters for js/css link generation
-     *
-     * @param mixed  $parameters
-     * @param bool   $local
-     * @param string $helperClass
-     * @param string $type
-     * @param string $name
-     *
-     * @return string
-     * @throws BaseException
      */
     private function processParameters(
         mixed $parameters,
@@ -1112,9 +1009,13 @@ class Manager implements InjectionAwareInterface
          */
         if (true === $local) {
             if (null !== $this->container && $this->container->has("url")) {
-                $tag = $this->container->get("url")->getStatic($tag);
+                /** @var Url $url */
+                $url = $this->container->get("url");
+                $tag = $url->getStatic($tag);
             } else {
-                $tag = "/" . ltrim($tag, "/");
+                /** @var string $trimmedTag */
+                $trimmedTag = self::weakCallArray('ltrim', [$tag, "/"]);
+                $tag        = "/" . $trimmedTag;
             }
         }
 
@@ -1122,6 +1023,7 @@ class Manager implements InjectionAwareInterface
         $helper = $this->tagFactory->newInstance($helperClass);
 
         $helper->__invoke(""); // no indentation
+        /** @var assets_parameters $params */
         $helper->add($tag, $params);
 
         $output = (string)$helper;

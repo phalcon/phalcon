@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -98,6 +98,28 @@ final class GetPutTest extends AbstractHttpBase
 
         $actual = $request->getPut();
         $this->assertSame($expected, $actual);
+
+        $this->unregisterStream();
+    }
+
+    /**
+     * @issue  https://github.com/phalcon/phalcon/issues/930
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-07
+     */
+    public function testHttpRequestGetPutJsonScalar(): void
+    {
+        $this->registerStream();
+
+        file_put_contents(Http::STREAM, 'null');
+
+        $_SERVER['REQUEST_METHOD'] = Http::METHOD_PUT;
+        $_SERVER['CONTENT_TYPE']   = Http::CONTENT_TYPE_JSON;
+
+        $request = $this->getRequestObject();
+
+        $actual = $request->getPut();
+        $this->assertSame([], $actual);
 
         $this->unregisterStream();
     }

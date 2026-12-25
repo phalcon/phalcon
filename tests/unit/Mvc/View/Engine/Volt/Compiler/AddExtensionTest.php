@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,7 +24,7 @@ class AddExtensionTest extends AbstractUnitTestCase
      */
     public function testMvcViewEngineVoltCompilerAddExtension(): void
     {
-        $extension = new class {
+        $extension = new class () {
         };
 
         $compiler = new Compiler();

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,8 +25,6 @@ class StringVal implements Sanitizer
     /**
      * @param string $input The text to sanitize
      * @param int    $flags The flags for `htmlspecialchars()`
-     *
-     * @return string
      */
     public function __invoke(string $input, int $flags = 11): string
     {

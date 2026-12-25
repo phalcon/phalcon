@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -22,7 +22,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Queue\Consumer;
 
-use function function_exists;
+use Phalcon\Traits\Php\InfoTrait;
+
 use function memory_get_usage;
 use function pcntl_async_signals;
 use function pcntl_signal;
@@ -38,6 +39,8 @@ use function time;
  */
 class Worker
 {
+    use InfoTrait;
+
     protected WorkerOptions $options;
 
     public function __construct(protected QueueConsumer $consumer, ?WorkerOptions $options = null)
@@ -46,9 +49,12 @@ class Worker
     }
 
     /**
-     * Signal handler: requests a graceful stop.
+     * Signal handler: requests a graceful stop. PHP sends the signal
+     * information as the second argument. This method does not use it.
+     *
+     * @param array<string, mixed>|null $info
      */
-    public function handleSignal(int $signal): void
+    public function handleSignal(int $signal, ?array $info = null): void
     {
         $this->consumer->stop();
     }
@@ -107,9 +113,13 @@ class Worker
         return $processed;
     }
 
+    /**
+     * Installs graceful-shutdown signal handlers when ext-pcntl is available;
+     * a no-op otherwise (the lifetime bounds still apply).
+     */
     private function installSignalHandlers(): void
     {
-        if (!function_exists('pcntl_async_signals')) {
+        if (!$this->phpFunctionExists('pcntl_async_signals')) {
             return;
         }
 

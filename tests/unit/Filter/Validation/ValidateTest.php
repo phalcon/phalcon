@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,7 +21,6 @@ use Phalcon\Filter\Validation\Validator\PresenceOf;
 use Phalcon\Messages\Message;
 use Phalcon\Messages\Messages;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
-use PHPUnit\Framework\Attributes\Test;
 use stdClass;
 
 use function date;
@@ -39,6 +38,7 @@ final class ValidateTest extends AbstractUnitTestCase
     {
         Di::reset();
     }
+
     /**
      * @issue  https://github.com/phalcon/cphalcon/issues/10405
      * @author Phalcon Team <team@phalcon.io>
@@ -69,9 +69,9 @@ final class ValidateTest extends AbstractUnitTestCase
         $validation->bind(
             new stdClass(),
             [
-                'day' => date('d'),
+                'day'   => date('d'),
                 'month' => date('m'),
-                'year' => (string)(intval(date('Y')) + 1),
+                'year'  => (string)(intval(date('Y')) + 1),
             ]
         );
 

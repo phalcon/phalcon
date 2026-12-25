@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-uuid
@@ -39,9 +39,6 @@ class SysNodeProvider implements NodeProviderInterface
     use FileTrait;
     use InfoTrait;
 
-    /**
-     * @var string|null
-     */
     private string | null $node = null;
 
     /**
@@ -55,6 +52,7 @@ class SysNodeProvider implements NodeProviderInterface
         }
 
         if ($this->phpFunctionExists("apcu_fetch")) {
+            /** @phpstan-var false|string $cached */
             $cached = apcu_fetch("__phalcon_uuid_node");
             if ($cached !== false) {
                 $this->node = $cached;
@@ -75,7 +73,10 @@ class SysNodeProvider implements NodeProviderInterface
                         continue;
                     }
 
-                    $node = trim($this->phpFileGetContents($address));
+                    /** @phpstan-var string $contents */
+                    $contents = $this->phpFileGetContents($address);
+
+                    $node = trim($contents);
                     $node = str_replace(":", "", $node);
 
                     if ($this->isValidNode($node)) {
@@ -141,11 +142,11 @@ class SysNodeProvider implements NodeProviderInterface
             $output = ob_get_clean();
 
             if (
-                    preg_match(
-                        "/([0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2})/i",
-                        $output,
-                        $matches
-                    )
+                preg_match(
+                    "/([0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2})/i",
+                    $output,
+                    $matches
+                )
             ) {
                 $node = str_replace(":", "", $matches[1]);
             }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -18,13 +18,14 @@ namespace Phalcon\Auth\Adapter;
 
 use Phalcon\Auth\Adapter\Config\MemoryAdapterConfig;
 use Phalcon\Auth\Internal\Options;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Encryption\Security\Security;
 
 /**
  * In-memory adapter - useful for tests and small read-only user lists.
  *
- * @phpstan-import-type AuthUserRow from AbstractArrayAdapter
+ * @phpstan-import-type auth_user_row from AuthTypes
  *
  * @extends AbstractArrayAdapter<MemoryAdapterConfig>
  */
@@ -33,7 +34,7 @@ class Memory extends AbstractArrayAdapter
     /**
      * Map of id => user row for O(1) retrieveById lookup.
      *
-     * @var array<int|string, AuthUserRow>
+     * @phpstan-var array<int|string, auth_user_row>
      */
     private array $idStore = [];
 
@@ -71,6 +72,9 @@ class Memory extends AbstractArrayAdapter
         return $this->hydrate($this->idStore[$id]);
     }
 
+    /**
+     * @phpstan-return list<auth_user_row>
+     */
     protected function loadUsers(): array
     {
         return $this->config->getUsers();

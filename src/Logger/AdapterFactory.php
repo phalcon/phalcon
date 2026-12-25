@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,23 +14,24 @@ declare(strict_types=1);
 namespace Phalcon\Logger;
 
 use Exception as BaseException;
+use Phalcon\Contracts\Logger\LoggerTypes;
+use Phalcon\Factory\AbstractFactory;
 use Phalcon\Logger\Adapter\AdapterInterface;
 use Phalcon\Logger\Adapter\Noop;
 use Phalcon\Logger\Adapter\Stream;
 use Phalcon\Logger\Adapter\Syslog;
-use Phalcon\Traits\Factory\FactoryTrait;
 
 /**
  * Factory used to create adapters used for Logging
+ *
+ * @phpstan-import-type logger_adapter_options from LoggerTypes
  */
-class AdapterFactory
+class AdapterFactory extends AbstractFactory
 {
-    use FactoryTrait;
-
     /**
      * AdapterFactory constructor.
      *
-     * @param array $services
+     * @param array<string, class-string<AdapterInterface>> $services
      */
     public function __construct(array $services = [])
     {
@@ -40,11 +41,8 @@ class AdapterFactory
     /**
      * Create a new instance of the adapter
      *
-     * @param string $name
-     * @param string $fileName
-     * @param array  $options
+     * @phpstan-param logger_adapter_options $options
      *
-     * @return AdapterInterface
      * @throws BaseException
      */
     public function newInstance(
@@ -52,13 +50,14 @@ class AdapterFactory
         string $fileName,
         array $options = []
     ): AdapterInterface {
+        /** @var class-string<AdapterInterface> $definition */
         $definition = $this->getService($name);
 
         return new $definition($fileName, $options);
     }
 
     /**
-     * @return string
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {
@@ -66,7 +65,9 @@ class AdapterFactory
     }
 
     /**
-     * @return string[]
+     * Returns the available adapters
+     *
+     * @return array<string, string>
      */
     protected function getServices(): array
     {

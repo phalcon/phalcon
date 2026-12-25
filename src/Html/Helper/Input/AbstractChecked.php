@@ -17,10 +17,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Helper\Input;
 
-use Phalcon\Html\Escaper\EscaperInterface;
-use Phalcon\Html\Helper\Doctype;
+use Phalcon\Contracts\Html\HtmlTypes;
 
-use function array_key_exists;
 use function array_merge;
 use function is_string;
 use function strtolower;
@@ -35,44 +33,26 @@ use function strtolower;
  * mixed int/string form input round-trips correctly (e.g. `value=0` against
  * `checked="0"`). Strict (`===`) matching is available via `strict(true)`.
  *
- * @property array $label
- * @property bool  $strict
+ * @phpstan-import-type html_attributes from HtmlTypes
+ * @phpstan-import-type html_checked_label from HtmlTypes
  */
 abstract class AbstractChecked extends AbstractInput
 {
     /**
-     * @var array
+     * @phpstan-var html_checked_label
      */
-    protected array $label = [];
+    protected array $label = [
+        'start' => '',
+        'text'  => '',
+        'end'   => '',
+    ];
 
-    /**
-     * @var bool
-     */
     protected bool $strict = false;
-
-    /**
-     * @param EscaperInterface $escaper
-     * @param Doctype|null     $doctype
-     */
-    public function __construct(
-        EscaperInterface $escaper,
-        ?Doctype $doctype = null
-    ) {
-        parent::__construct($escaper, $doctype);
-
-        $this->label = [
-            'start' => '',
-            'text'  => '',
-            'end'   => '',
-        ];
-    }
 
     /**
      * Returns the HTML for the input, optionally surrounded by the label
      * fragment configured via `label()` and preceded by the hidden companion
      * input emitted when an `unchecked` attribute is supplied.
-     *
-     * @return string
      */
     public function __toString()
     {
@@ -100,13 +80,11 @@ abstract class AbstractChecked extends AbstractInput
      * pseudo-attribute, if present, becomes the label text and is stripped
      * from the rendered attributes.
      *
-     * @param array $attributes
-     *
-     * @return static
+     * @phpstan-param html_attributes $attributes
      */
     public function label(array $attributes = []): static
     {
-        $text = $attributes['text'] ?? '';
+        $text = $this->escaper->html((string) ($attributes['text'] ?? ''));
         unset($attributes['text']);
 
         $attributes = array_merge(
@@ -131,10 +109,6 @@ abstract class AbstractChecked extends AbstractInput
      * checked. Defaults to loose (`==`), which matches typical form-input
      * round-tripping where types may differ between the source data and the
      * value rendered into the markup.
-     *
-     * @param bool $flag
-     *
-     * @return static
      */
     public function strict(bool $flag = true): static
     {
@@ -153,32 +127,30 @@ abstract class AbstractChecked extends AbstractInput
     protected function processChecked(): void
     {
         $attributes = $this->attributes;
+        $checked    = $attributes['checked'] ?? null;
 
-        if (!array_key_exists('checked', $attributes)) {
-            return;
-        }
-
-        $checked = $attributes['checked'];
         unset($attributes['checked']);
 
-        $matched = false;
+        if (null !== $checked) {
+            $matched = false;
 
-        if ($checked === true) {
-            $matched = true;
-        } elseif (is_string($checked) && strtolower($checked) === 'checked') {
-            $matched = true;
-        } else {
-            $value = $attributes['value'] ?? null;
-
-            if ($this->strict) {
-                $matched = $checked === $value;
+            if ($checked === true) {
+                $matched = true;
+            } elseif (is_string($checked) && strtolower($checked) === 'checked') {
+                $matched = true;
             } else {
-                $matched = $checked == $value;
-            }
-        }
+                $value = $attributes['value'] ?? null;
 
-        if ($matched) {
-            $attributes['checked'] = 'checked';
+                if ($this->strict) {
+                    $matched = $checked === $value;
+                } else {
+                    $matched = $checked == $value;
+                }
+            }
+
+            if ($matched) {
+                $attributes['checked'] = 'checked';
+            }
         }
 
         $this->attributes = $attributes;
@@ -187,8 +159,6 @@ abstract class AbstractChecked extends AbstractInput
     /**
      * Returns the markup for the optional hidden companion input that lets
      * a checkbox/radio submit a value when unchecked.
-     *
-     * @return string
      */
     protected function processUnchecked(): string
     {

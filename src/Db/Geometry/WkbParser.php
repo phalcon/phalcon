@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -30,19 +30,10 @@ use function unpack;
  */
 class WkbParser
 {
-    /**
-     * @var string
-     */
     protected string $buffer = "";
 
-    /**
-     * @var int
-     */
     protected int $length = 0;
 
-    /**
-     * @var int
-     */
     protected int $position = 0;
 
     public function parse(string $raw): GeometryInterface
@@ -115,8 +106,19 @@ class WkbParser
         return (float) $arr[1];
     }
 
-    protected function readGeometry(int $outerSrid): GeometryInterface
+    protected function readGeometry(int $outerSrid, int $depth = 0): GeometryInterface
     {
+        /**
+         * A GeometryCollection may nest, and this parser compiles to a native
+         * C function in cphalcon, so unbounded nesting exhausts the process
+         * stack. Cap the depth to fail loudly instead of crashing (CWE-674).
+         */
+        if ($depth > 32) {
+            throw new InvalidWkb(
+                "geometry nesting exceeds the maximum supported depth"
+            );
+        }
+
         $byteOrder = $this->readByte();
         $little    = ($byteOrder === 1);
         $typeWord  = $this->readUint32($little);
@@ -163,18 +165,25 @@ class WkbParser
                 $items = [];
 
                 for ($i = 0; $i < $count; $i++) {
-                    $items[] = $this->readGeometry($srid);
+                    $items[] = $this->readGeometry($srid, $depth + 1);
                 }
 
+                /**
+                 * The WKB type code decides what the members are, so each
+                 * branch below narrows the list the loop above collected.
+                 */
                 if ($baseType === 4) {
+                    /** @var list<Point> $items */
                     return new MultiPoint($items, $srid);
                 }
 
                 if ($baseType === 5) {
+                    /** @var list<LineString> $items */
                     return new MultiLineString($items, $srid);
                 }
 
                 if ($baseType === 6) {
+                    /** @var list<Polygon> $items */
                     return new MultiPolygon($items, $srid);
                 }
 
@@ -195,6 +204,9 @@ class WkbParser
         return new Point($x, $y, $srid);
     }
 
+    /**
+     * @return list<Point>
+     */
     protected function readPointList(bool $little, bool $hasZ, bool $hasM): array
     {
         $count  = $this->readUint32($little);
@@ -212,6 +224,9 @@ class WkbParser
         return $points;
     }
 
+    /**
+     * @return list<list<Point>>
+     */
     protected function readRingList(bool $little, bool $hasZ, bool $hasM): array
     {
         $count = $this->readUint32($little);

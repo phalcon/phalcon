@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Config;
 
+use Phalcon\Config\Exceptions\InvalidMergeData;
+use Phalcon\Contracts\Config\ConfigTypes;
 use Phalcon\Support\Collection;
 
-use function array_shift;
+use function count;
 use function explode;
 use function is_array;
 use function is_object;
@@ -28,7 +30,7 @@ use function method_exists;
  * code.
  *
  *```php
- * $config = new \Phalcon\Config(
+ * $config = new \Phalcon\Config\Config(
  *     [
  *         "database" => [
  *             "adapter"  => "Mysql",
@@ -45,20 +47,19 @@ use function method_exists;
  *     ]
  * );
  *```
+ *
+ * @extends Collection<mixed>
+ *
+ * @phpstan-import-type config_data from ConfigTypes
  */
 class Config extends Collection implements ConfigInterface
 {
     public const DEFAULT_PATH_DELIMITER = ".";
 
-    /**
-     * @var string
-     */
     protected string $pathDelimiter = self::DEFAULT_PATH_DELIMITER;
 
     /**
      * Gets the default path delimiter
-     *
-     * @return string
      */
     public function getPathDelimiter(): string
     {
@@ -69,7 +70,7 @@ class Config extends Collection implements ConfigInterface
      * Merges a configuration into the current one
      *
      *```php
-     * $appConfig = new \Phalcon\Config(
+     * $appConfig = new \Phalcon\Config\Config(
      *     [
      *         "database" => [
      *             "host" => "localhost",
@@ -80,26 +81,25 @@ class Config extends Collection implements ConfigInterface
      * $globalConfig->merge($appConfig);
      *```
      *
-     * @param array|ConfigInterface $toMerge
+     * @phpstan-param config_data|ConfigInterface $toMerge
      *
-     * @return ConfigInterface
      * @throws Exception
      */
-    public function merge(array | ConfigInterface $toMerge): ConfigInterface
+    public function merge(mixed $toMerge): ConfigInterface
     {
+        if (is_array($toMerge)) {
+            $target = $toMerge;
+        } elseif ($toMerge instanceof ConfigInterface) {
+            $target = $toMerge->toArray();
+        } else {
+            throw new InvalidMergeData();
+        }
+
         $source = $this->toArray();
 
         $this->clear();
 
-        if (is_array($toMerge)) {
-            $result = $this->internalMerge($source, $toMerge);
-
-            $this->init($result);
-
-            return $this;
-        }
-
-        $result = $this->internalMerge($source, $toMerge->toArray());
+        $result = $this->internalMerge($source, $target);
 
         $this->init($result);
 
@@ -112,18 +112,12 @@ class Config extends Collection implements ConfigInterface
      *```php
      * echo $config->path("unknown.path", "default", ".");
      *```
-     *
-     * @param string      $path
-     * @param mixed|null  $defaultValue
-     * @param string|null $delimiter
-     *
-     * @return mixed
      */
     public function path(
         string $path,
         mixed $defaultValue = null,
         string | null $delimiter = null
-    ) {
+    ): mixed {
         if (true === $this->has($path)) {
             return $this->get($path);
         }
@@ -134,39 +128,50 @@ class Config extends Collection implements ConfigInterface
 
         /** @var non-empty-string $delimiter */
         $config = clone $this;
+        $index  = 0;
         $keys   = explode($delimiter, $path);
+        $last   = count($keys) - 1;
 
-        while ([] !== $keys) {
-            $key = array_shift($keys);
-
-            if (true !== $config->has($key)) {
-                break;
-            }
-
-            if (true === empty($keys)) {
-                return $config->get($key);
-            }
-
-            $config = $config->get($key);
+        /**
+         * get() gives null for a missing key. Before the last key, a
+         * missing key or an empty value gives the default value.
+         */
+        while ($index < $last) {
+            /**
+             * A leaf value here means the path goes deeper than the data;
+             * it fails the same way in the Zephir implementation.
+             *
+             * @var ConfigInterface|null $config
+             */
+            $config = $config->get($keys[$index]);
 
             if (empty($config)) {
-                break;
+                return $defaultValue;
             }
+
+            $index++;
         }
 
-        return $defaultValue;
+        $key   = $keys[$last];
+        $value = $config->get($key);
+
+        /**
+         * get() gives null for a missing key and for a null value. Only a
+         * missing key gives the default value.
+         */
+        if (null === $value && null !== $defaultValue && true !== $config->has($key)) {
+            return $defaultValue;
+        }
+
+        return $value;
     }
 
     /**
      * Sets the default path delimiter
-     *
-     * @param string|null $delimiter
-     *
-     * @return ConfigInterface
      */
     public function setPathDelimiter(string | null $delimiter = null): ConfigInterface
     {
-        $this->pathDelimiter = $delimiter;
+        $this->pathDelimiter = (string) $delimiter;
 
         return $this;
     }
@@ -207,8 +212,6 @@ class Config extends Collection implements ConfigInterface
      * `sort()` and `where()` would otherwise fail on any adapter instance.
      *
      * @param array<int|string, mixed> $data
-     *
-     * @return static
      */
     protected function cloneEmpty(array $data = []): static
     {
@@ -253,13 +256,18 @@ class Config extends Collection implements ConfigInterface
      * `strictNull` and `type` flags of this instance. The `type` guard is
      * applied to leaf values only - arrays are not validated themselves;
      * the nested Config validates its own leaves.
-     *
-     * @param mixed $element
-     * @param mixed $value
      */
     protected function setData(mixed $element, mixed $value): void
     {
-        if (!is_array($value)) {
+        /**
+         * The mixed signature mirrors the untyped Zephir parameter; a
+         * collection key is always an int or a string.
+         *
+         * validateType() does nothing when there is no type.
+         *
+         * @var int|string $element
+         */
+        if (!is_array($value) && null !== $this->type) {
             $this->validateType($value);
         }
 
@@ -275,10 +283,8 @@ class Config extends Collection implements ConfigInterface
                 $this->strictNull,
                 $this->type
             );
-
-            return;
+        } else {
+            $this->data[$element] = $value;
         }
-
-        $this->data[$element] = $value;
     }
 }

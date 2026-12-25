@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -21,10 +21,6 @@ class Msgpack extends Igbinary
 
     /**
      * Serializes data
-     *
-     * @param mixed $value
-     *
-     * @return string
      */
     protected function doSerialize(mixed $value): string
     {
@@ -32,9 +28,7 @@ class Msgpack extends Igbinary
     }
 
     /**
-     * @param mixed $value
-     *
-     * @return mixed
+     * @param string $value
      */
     protected function doUnserialize($value)
     {

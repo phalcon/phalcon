@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,10 +23,6 @@ class FakeCryptOpensslRandomPseudoBytes extends Crypt
      * returns false), so a failure is signalled by an exception, which
      * Crypt::encrypt() catches and rethrows as RandomBytesGenerationFailed
      * ("Cannot calculate Random Pseudo Bytes").
-     *
-     * @param int $length
-     *
-     * @return string
      *
      * @link https://php.net/manual/en/function.openssl-random-pseudo-bytes
      */

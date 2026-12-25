@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,7 @@ namespace Phalcon\Cli\Router;
 
 use Phalcon\Cli\Router\Exceptions\BeforeMatchNotCallable;
 use Phalcon\Cli\Router\Exceptions\InvalidRoutePaths;
+use Phalcon\Contracts\Cli\CliTypes;
 use Phalcon\Traits\Support\Helper\Str\UncamelizeTrait;
 
 use function array_flip;
@@ -34,72 +35,58 @@ use function substr;
 
 /**
  * This class represents every route added to the router
+ *
+ * @phpstan-import-type cli_route_converters from CliTypes
+ * @phpstan-import-type cli_route_extracted from CliTypes
+ * @phpstan-import-type cli_route_paths from CliTypes
+ * @phpstan-import-type cli_route_reversed_paths from CliTypes
  */
 class Route implements RouteInterface
 {
     use UncamelizeTrait;
 
-    public const DEFAULT_DELIMITER = " ";
-
     /**
      * @var string
      */
-    protected static string $delimiterPath = self::DEFAULT_DELIMITER;
-    /**
-     * @var int
-     */
-    protected static int $uniqueId = 0;
+    public const DEFAULT_DELIMITER          = " ";
+
+    protected static ?string $delimiterPath = self::DEFAULT_DELIMITER;
+
+    protected static int $uniqueId          = 0;
 
     /**
      * @var mixed|null
      */
-    protected mixed $beforeMatch = null;
+    protected mixed $beforeMatch      = null;
 
-    /**
-     * @var string
-     */
     protected string $compiledPattern = "";
 
     /**
-     * @var array
+     * @phpstan-var cli_route_converters
      */
     protected array $converters = [];
 
-    /**
-     * @var string
-     */
     protected string $delimiter;
 
-    /**
-     * @var string
-     */
     protected string $description = "";
+
+    protected string $name        = "";
+
     /**
-     * @var string
+     * @phpstan-var cli_route_paths
      */
-    protected string $name = "";
-    /**
-     * @var array
-     */
-    protected array $paths = [];
-    /**
-     * @var string
-     */
+    protected array $paths    = [];
+
     protected string $pattern = "";
-    /**
-     * @var string
-     */
+
     protected string $routeId;
 
     /**
      * Constructor
      *
-     * @param string       $pattern
-     * @param array|string $paths
-     *
-     * @throws Exception
+     * @phpstan-param mixed $paths
      */
-    public function __construct(string $pattern, array | string $paths = [])
+    public function __construct(string $pattern, mixed $paths = null)
     {
         // Get the delimiter from the static member delimiterPath
         $this->delimiter = self::$delimiterPath;
@@ -123,22 +110,16 @@ class Route implements RouteInterface
      * are created: routes built before and after a change keep their own
      * delimiter, and `Console::setArgument()` reads the current value when it
      * parses arguments.
-     *
-     * @param string $delimiter
-     *
-     * @return void
      */
-    public static function delimiter(string $delimiter): void
+    public static function delimiter(?string $delimiter = null): void
     {
         self::$delimiterPath = $delimiter;
     }
 
     /**
      * Get routing delimiter
-     *
-     * @return string
      */
-    public static function getDelimiter(): string
+    public static function getDelimiter(): ?string
     {
         return self::$delimiterPath;
     }
@@ -149,8 +130,6 @@ class Route implements RouteInterface
      * Intended for test isolation only. The router keys its route map by the
      * route id, so resetting the sequence while a router still holds routes
      * makes newly created routes overwrite existing entries.
-     *
-     * @return void
      */
     public static function reset(): void
     {
@@ -161,10 +140,6 @@ class Route implements RouteInterface
      * Sets a callback that is called if the route is matched.
      * The developer can implement any arbitrary conditions here
      * If the callback returns false the route is treated as not matched
-     *
-     * @param mixed $callback
-     *
-     * @return RouteInterface
      */
     public function beforeMatch(mixed $callback): RouteInterface
     {
@@ -180,25 +155,23 @@ class Route implements RouteInterface
     /**
      * Replaces placeholders from pattern returning a valid PCRE regular
      * expression
-     *
-     * @param string $pattern
-     *
-     * @return string
      */
     public function compilePattern(string $pattern): string
     {
+        $delimiter = (string) $this->delimiter;
+
         // If a pattern contains ':', maybe there are placeholders to replace
         if (str_contains($pattern, ":")) {
             // This is a pattern for valid identifiers
-            $idPattern = $this->delimiter . "([a-zA-Z0-9\\_\\-]+)";
+            $idPattern = $delimiter . "([a-zA-Z0-9\\_\\-]+)";
             $map       = [
-                ":delimiter"                    => $this->delimiter,
-                $this->delimiter . ":module"    => $idPattern,
-                $this->delimiter . ":task"      => $idPattern,
-                $this->delimiter . ":namespace" => $idPattern,
-                $this->delimiter . ":action"    => $idPattern,
-                $this->delimiter . ":params"    => "(" . $this->delimiter . ".*)?",
-                $this->delimiter . ":int"       => $this->delimiter . "([0-9]+)",
+                ":delimiter"                 => $delimiter,
+                $delimiter . ":module"       => $idPattern,
+                $delimiter . ":task"         => $idPattern,
+                $delimiter . ":namespace"    => $idPattern,
+                $delimiter . ":action"       => $idPattern,
+                $delimiter . ":params"       => "(" . $delimiter . ".*)?",
+                $delimiter . ":int"          => $delimiter . "([0-9]+)",
             ];
 
             $pattern = str_replace(
@@ -223,12 +196,9 @@ class Route implements RouteInterface
      * Adds a converter to perform an additional transformation for certain
      * parameter
      *
-     * @param string   $name
      * @param callable $converter
-     *
-     * @return RouteInterface
      */
-    public function convert(string $name, callable $converter): RouteInterface
+    public function convert(string $name, $converter): RouteInterface
     {
         $this->converters[$name] = $converter;
 
@@ -238,9 +208,7 @@ class Route implements RouteInterface
     /**
      * Extracts parameters from a string
      *
-     * @param string $pattern
-     *
-     * @return array|bool
+     * @phpstan-return cli_route_extracted|false
      */
     public function extractNamedParams(string $pattern): array | bool
     {
@@ -386,8 +354,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the 'before match' callback if any
-     *
-     * @return mixed
      */
     public function getBeforeMatch(): mixed
     {
@@ -396,8 +362,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's compiled pattern
-     *
-     * @return string
      */
     public function getCompiledPattern(): string
     {
@@ -407,7 +371,7 @@ class Route implements RouteInterface
     /**
      * Returns the router converter
      *
-     * @return array
+     * @phpstan-return cli_route_converters
      */
     public function getConverters(): array
     {
@@ -416,8 +380,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's description
-     *
-     * @return string
      */
     public function getDescription(): string
     {
@@ -426,8 +388,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's name
-     *
-     * @return string
      */
     public function getName(): string
     {
@@ -437,7 +397,7 @@ class Route implements RouteInterface
     /**
      * Returns the paths
      *
-     * @return array
+     * @phpstan-return cli_route_paths
      */
     public function getPaths(): array
     {
@@ -446,8 +406,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's pattern
-     *
-     * @return string
      */
     public function getPattern(): string
     {
@@ -457,7 +415,7 @@ class Route implements RouteInterface
     /**
      * Returns the paths using positions as keys and names as values
      *
-     * @return array
+     * @phpstan-return cli_route_reversed_paths
      */
     public function getReversedPaths(): array
     {
@@ -466,8 +424,6 @@ class Route implements RouteInterface
 
     /**
      * Returns the route's id
-     *
-     * @return string
      */
     public function getRouteId(): string
     {
@@ -477,14 +433,14 @@ class Route implements RouteInterface
     /**
      * Reconfigure the route adding a new pattern and a set of paths
      *
-     * @param string       $pattern
-     * @param array|string $paths
-     *
-     * @return void
-     * @throws Exception
+     * @phpstan-param mixed $paths
      */
-    public function reConfigure(string $pattern, array | string $paths = []): void
+    public function reConfigure(string $pattern, $paths = null): void
     {
+        if (null === $paths) {
+            $paths = [];
+        }
+
         if (is_string($paths)) {
             $moduleName = null;
             $taskName   = null;
@@ -568,7 +524,7 @@ class Route implements RouteInterface
                 /**
                  * The route has named parameters, so we need to extract them
                  */
-                /** @var array $extracted */
+                /** @phpstan-var cli_route_extracted $extracted */
                 $extracted   = $this->extractNamedParams($pattern);
                 $pcrePattern = $extracted[0];
                 $routePaths  = array_merge($routePaths, $extracted[1]);
@@ -585,7 +541,7 @@ class Route implements RouteInterface
             if (str_contains($pattern, ":delimiter")) {
                 $pattern = str_replace(
                     ":delimiter",
-                    $this->delimiter,
+                    (string) $this->delimiter,
                     $pattern
                 );
             }
@@ -606,15 +562,12 @@ class Route implements RouteInterface
         /**
          * Update the route's paths
          */
+        /** @phpstan-var cli_route_paths $routePaths */
         $this->paths = $routePaths;
     }
 
     /**
      * Sets the route's description
-     *
-     * @param string $description
-     *
-     * @return RouteInterface
      */
     public function setDescription(string $description): RouteInterface
     {
@@ -634,10 +587,6 @@ class Route implements RouteInterface
      *     ]
      * )->setName("about");
      *```
-     *
-     * @param string $name
-     *
-     * @return RouteInterface
      */
     public function setName(string $name): RouteInterface
     {

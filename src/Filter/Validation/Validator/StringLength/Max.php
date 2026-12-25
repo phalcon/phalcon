@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,20 +13,20 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator\StringLength;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
-use Phalcon\Filter\Validation\AbstractValidator;
-use Phalcon\Filter\Validation\Exception;
-use Phalcon\Messages\Message;
-use Phalcon\Traits\Php\InfoTrait;
 
 use function is_array;
-use function mb_strlen;
-use function strlen;
 
 /**
  * Validates that a string has the specified maximum constraints
  * The test is passed if for a string's length L, L<=max, i.e. L must
  * be at most max.
+ *
+ * The "included" option is true by default. Set the option to false
+ * for L<max, i.e. L must be less than max. The "includedMaximum" option
+ * is an alias of "included". If you set the two options, "included" has
+ * precedence.
  *
  * ```php
  * use Phalcon\Filter\Validation;
@@ -68,20 +68,17 @@ use function strlen;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
-class Max extends AbstractValidator
+class Max extends AbstractStringLength
 {
-    use InfoTrait;
-
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "Field :field must not exceed :max characters long";
+    protected $template = "Field :field must not exceed :max characters long";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -89,34 +86,33 @@ class Max extends AbstractValidator
     }
 
     /**
-     * Executes the validation
+     * Compares the length of the value with the maximum
      *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
+     * @param int|string $field
      */
-    public function validate(Validation $validation, string $field): bool
-    {
-        $value = $validation->getValue($field);
-        if ($this->allowEmpty($field, $value)) {
-            return true;
-        }
-
-        // Check if mbstring is available to calculate the correct length
-        if ($this->phpFunctionExists("mb_strlen")) {
-            $length = mb_strlen((string)$value);
-        } else {
-            $length = strlen((string)$value);
-        }
-
+    protected function validateLength(
+        Validation $validation,
+        mixed $field,
+        int $length
+    ): bool {
         $maximum = $this->getOption("max");
 
         if (is_array($maximum)) {
             $maximum = $maximum[$field];
         }
 
-        $included = $this->getOption("included");
+        /**
+         * "includedMaximum" is an alias of "included". The maximum is
+         * inclusive if no option is set. hasOption() uses isset(), thus a
+         * null value also counts as not set
+         */
+        $included = true;
+
+        if ($this->hasOption("included")) {
+            $included = $this->getOption("included");
+        } elseif ($this->hasOption("includedMaximum")) {
+            $included = $this->getOption("includedMaximum");
+        }
 
         if (is_array($included)) {
             $included = (bool)$included[$field];

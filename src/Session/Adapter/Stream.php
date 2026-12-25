@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Session\Adapter;
 
+use Phalcon\Contracts\Session\SessionTypes;
 use Phalcon\Session\Adapter\Exceptions\AdapterRuntimeError;
 use Phalcon\Session\Adapter\Exceptions\InvalidSavePath;
 use Phalcon\Session\Adapter\Exceptions\SavePathUnavailable;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
 use Phalcon\Traits\Php\IniTrait;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
@@ -24,7 +26,6 @@ use Phalcon\Traits\Support\Helper\Str\DirSeparatorTrait;
 use function error_clear_last;
 use function error_get_last;
 use function error_reporting;
-use function file_exists;
 
 /**
  * Phalcon\Session\Adapter\Stream
@@ -46,9 +47,10 @@ use function file_exists;
  * $session->setAdapter($files);
  * ```
  *
- * @property array  $options
- * @property string $prefix
- * @property string $path
+ * @phpstan-import-type session_files from SessionTypes
+ * @phpstan-import-type session_stream_options from SessionTypes
+ *
+ * @phpstan-property session_stream_options $options
  */
 class Stream extends Noop
 {
@@ -56,47 +58,43 @@ class Stream extends Noop
     use FileTrait;
     use GetTrait;
     use IniTrait;
+    use WeakTypesTrait;
 
     /**
      * Session options
      *
-     * @var array
+     * @phpstan-var session_stream_options
      */
     protected array $options = [];
 
     /**
      * Session prefix
-     *
-     * @var string
      */
     protected string $prefix = '';
 
     /**
      * The path of the session files
-     *
-     * @var string
      */
     private string $path = '';
 
     /**
-     * Stream constructor.
+     * Constructor
      *
-     * @param array $options = [
-     *                       'prefix'   => '',
-     *                       'savePath' => ''
-     *                       ]
+     * @phpstan-param session_stream_options $options
      *
      * @throws InvalidSavePath
      * @throws SavePathUnavailable
      */
     public function __construct(array $options = [])
     {
-        $this->prefix  = $this->getArrVal($options, 'prefix', '');
+        self::weakWrite($this, 'prefix', $this->getArrVal($options, 'prefix', ''));
         $this->options = $options;
 
         /**
          * Get the save_path from the passed options. If not defined
          * get it from php.ini
+         *
+         * @var string $path
          */
         $path = $this->getArrVal($options, 'savePath', $this->phpIniGet('session.save_path'));
 
@@ -104,33 +102,33 @@ class Stream extends Noop
             throw new InvalidSavePath();
         }
 
-        if (true !== $this->phpIsWritable($path)) {
-            throw new SavePathUnavailable($path);
+        if (true !== self::weakCallMethod($this, 'phpIsWritable', [$path])) {
+            /** @var SavePathUnavailable $exception */
+            $exception = self::weakNew(SavePathUnavailable::class, [$path]);
+            throw $exception;
         }
 
-        $this->path = $this->toDirSeparator($path);
+        self::weakWrite(
+            $this,
+            'path',
+            self::weakCallMethod($this, 'toDirSeparator', [$path])
+        );
     }
 
-    /**
-     * @param string $id
-     *
-     * @return bool
-     */
     public function destroy(string $id): bool
     {
         $file = $this->path . $this->getPrefixedName($id);
 
-        if (file_exists($file) && is_file($file)) {
-            unlink($file);
+        if ($this->phpFileExists($file) && is_file($file)) {
+            $this->phpUnlink($file);
         }
 
         return true;
     }
 
     /**
-     * @param int $max_lifetime
+     * Garbage Collector
      *
-     * @return false|int
      * @throws AdapterRuntimeError
      */
     public function gc(int $max_lifetime): false | int
@@ -147,11 +145,11 @@ class Stream extends Noop
         if (!empty($glob)) {
             foreach ($glob as $file) {
                 if (
-                    file_exists($file) &&
+                    $this->phpFileExists($file) &&
                     is_file($file) &&
                     filemtime($file) < $time
                 ) {
-                    unlink($file);
+                    $this->phpUnlink($file);
                 }
             }
         }
@@ -160,22 +158,15 @@ class Stream extends Noop
     }
 
     /**
-     * Ignore the savePath and use local defined path
-     *
-     * @param string $path
-     * @param string $name
-     *
-     * @return bool
-     */
+    * Ignore the savePath and use local defined path
+    */
     public function open(string $path, string $name): bool
     {
         return true;
     }
 
     /**
-     * @param string $id
-     *
-     * @return string
+     * Reads data from the adapter
      */
     public function read(string $id): string
     {
@@ -183,13 +174,14 @@ class Stream extends Noop
         $data = "";
 
         if (true === $this->phpFileExists($name)) {
+            /** @var resource $pointer */
             $pointer = $this->phpFopen($name, 'r');
 
             if (true === flock($pointer, LOCK_SH)) {
                 $data = $this->phpFileGetContents($name);
             }
 
-            fclose($pointer);
+            $this->phpFclose($pointer);
 
             if (false === $data) {
                 return "";
@@ -201,11 +193,6 @@ class Stream extends Noop
 
     /**
      * Refresh the session file modification time without changing its data
-     *
-     * @param string $id
-     * @param string $data
-     *
-     * @return bool
      */
     public function updateTimestamp(string $id, string $data): bool
     {
@@ -216,22 +203,12 @@ class Stream extends Noop
 
     /**
      * Validate the session id (used when strict mode is enabled)
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     public function validateId(string $id): bool
     {
         return $this->phpFileExists($this->path . $this->getPrefixedName($id));
     }
 
-    /**
-     * @param string $id
-     * @param string $data
-     *
-     * @return bool
-     */
     public function write(string $id, string $data): bool
     {
         $name = $this->path . $this->getPrefixedName($id);
@@ -242,9 +219,7 @@ class Stream extends Noop
     /**
      * Gets the glob array or returns false on failure
      *
-     * @param string $pattern
-     *
-     * @return array|false
+     * @phpstan-return session_files|false
      */
     protected function getGlobFiles(string $pattern): array | false
     {
@@ -259,14 +234,18 @@ class Stream extends Noop
     /**
      * Helper method to get the name prefixed
      *
-     * @param mixed $name
-     *
-     * @return string
+     * @param float|int|string $name
      */
-    protected function getPrefixedName($name): string
+    protected function getPrefixedName(mixed $name): string
     {
         $name = (string)$name;
 
-        return $this->prefix . $name;
+        /**
+         * Remove path separators from the id so a crafted id cannot climb out
+         * of the session directory (CWE-22) when a handler method is called
+         * directly, bypassing the Manager id validation. Mirrors the sibling
+         * Storage\Adapter\Stream hardening.
+         */
+        return $this->prefix . str_replace(['/', '\\', ':'], '_', $name);
     }
 }

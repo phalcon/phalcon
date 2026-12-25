@@ -28,12 +28,6 @@ use const PREG_SPLIT_NO_EMPTY;
  */
 class PascalCase
 {
-    /**
-     * @param string      $text
-     * @param string|null $delimiters
-     *
-     * @return string
-     */
     public function __invoke(
         string $text,
         string | null $delimiters = null
@@ -51,9 +45,6 @@ class PascalCase
     }
 
     /**
-     * @param string      $text
-     * @param string|null $delimiters
-     *
      * @return string[]
      */
     protected function processArray(
@@ -68,7 +59,7 @@ class PascalCase
          */
         $delimiters = str_replace(['\-', '-'], ['-', '\-'], $delimiters);
 
-        /** @var list<string>|false $result */
+        /** @var false|list<string> $result */
         $result = preg_split(
             '/[' . $delimiters . ']+/',
             $text,

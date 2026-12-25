@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -27,12 +27,12 @@ class ArrayLoader implements Schema
      * @param array<int, array<string, mixed>> $definitions
      */
     public function __construct(
-        private readonly array $definitions
+        protected readonly array $definitions
     ) {
     }
 
     /**
-     * @return array<int, array<string, mixed>>
+     * @phpstan-return array<int, array<string, mixed>>
      * @throws Exception
      */
     public function load(): array
@@ -45,9 +45,6 @@ class ArrayLoader implements Schema
     }
 
     /**
-     * @param mixed $definition
-     * @param int   $index
-     *
      * @throws Exception
      */
     protected function validateDefinition(mixed $definition, int $index): void

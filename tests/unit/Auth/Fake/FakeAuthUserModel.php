@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -123,7 +123,7 @@ class FakeAuthUserModel implements AuthUser, AuthRemember
         string $token,
         ?string $userAgent = null
     ): RememberToken {
-        $entry                       = new FakeRememberToken($token, $userAgent ?? '');
+        $entry                        = new FakeRememberToken($token, $userAgent ?? '');
         $this->rememberTokens[$token] = $entry;
 
         return $entry;

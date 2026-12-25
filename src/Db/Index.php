@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Db;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\Exceptions\InvalidIndexColumns;
 use Phalcon\Db\Exceptions\InvalidIndexDirections;
 use Phalcon\Db\Exceptions\InvalidIndexWhere;
@@ -55,6 +56,10 @@ use Phalcon\Db\Exceptions\InvalidIndexWhere;
  *     ]
  * );
  *```
+ *
+ * @phpstan-import-type db_index_columns from DbTypes
+ * @phpstan-import-type db_index_definition from DbTypes
+ * @phpstan-import-type db_index_directions from DbTypes
  */
 class Index implements IndexInterface
 {
@@ -62,7 +67,7 @@ class Index implements IndexInterface
      * Index columns. Entries may be plain strings (column names) or
      * `Phalcon\Db\RawValue` instances (functional/expression index entries).
      *
-     * @var array
+     * @var db_index_columns
      */
     protected array $columns;
 
@@ -70,8 +75,6 @@ class Index implements IndexInterface
      * Whether to build the index without taking a strong lock that blocks
      * writes - emits `CONCURRENTLY` between `INDEX` and the index name on
      * PostgreSQL. MySQL and SQLite ignore the flag.
-     *
-     * @var bool
      */
     protected bool $concurrent = false;
 
@@ -80,22 +83,18 @@ class Index implements IndexInterface
      * "emit no per-column direction" - preserves the legacy plain
      * `(col1, col2)` rendering.
      *
-     * @var array
+     * @var db_index_directions
      */
     protected array $directions = [];
 
     /**
      * Whether the index is declared `INVISIBLE` (MySQL 8.0+).
-     *
-     * @var bool
      */
     protected bool $invisible = false;
 
     /**
      * Optional partial-index `WHERE` predicate. Supported by PostgreSQL and
      * SQLite. Empty string means no predicate.
-     *
-     * @var string
      */
     protected string $where = "";
 
@@ -108,9 +107,7 @@ class Index implements IndexInterface
      * `columns` key in the second argument; when present, the third
      * positional `type` argument is ignored in favor of the definition.
      *
-     * @param string $name
-     * @param array  $columnsOrDefinition
-     * @param string $type
+     * @phpstan-param db_index_columns|db_index_definition $columnsOrDefinition
      *
      * @throws Exception
      */
@@ -120,6 +117,7 @@ class Index implements IndexInterface
         protected string $type = ""
     ) {
         if (isset($columnsOrDefinition['columns'])) {
+            /** @var db_index_definition $columnsOrDefinition */
             if (!is_array($columnsOrDefinition['columns'])) {
                 throw new InvalidIndexColumns();
             }
@@ -152,6 +150,7 @@ class Index implements IndexInterface
                 $this->concurrent = (bool) $columnsOrDefinition['concurrently'];
             }
         } else {
+            /** @var db_index_columns $columnsOrDefinition */
             $this->columns = $columnsOrDefinition;
         }
     }
@@ -159,7 +158,7 @@ class Index implements IndexInterface
     /**
      * Index columns
      *
-     * @return array
+     * @phpstan-return db_index_columns
      */
     public function getColumns(): array
     {
@@ -171,7 +170,7 @@ class Index implements IndexInterface
      * Empty array means the index was declared without explicit per-column
      * directions.
      *
-     * @return array
+     * @phpstan-return db_index_directions
      */
     public function getDirections(): array
     {
@@ -180,8 +179,6 @@ class Index implements IndexInterface
 
     /**
      * Index name
-     *
-     * @return string
      */
     public function getName(): string
     {
@@ -190,8 +187,6 @@ class Index implements IndexInterface
 
     /**
      * Index type
-     *
-     * @return string
      */
     public function getType(): string
     {
@@ -201,8 +196,6 @@ class Index implements IndexInterface
     /**
      * Returns the partial-index `WHERE` predicate, or an empty string when
      * the index has none.
-     *
-     * @return string
      */
     public function getWhere(): string
     {
@@ -211,8 +204,6 @@ class Index implements IndexInterface
 
     /**
      * Whether the index is built `CONCURRENTLY` (PostgreSQL only).
-     *
-     * @return bool
      */
     public function isConcurrent(): bool
     {
@@ -221,8 +212,6 @@ class Index implements IndexInterface
 
     /**
      * Whether the index is declared `INVISIBLE` (MySQL 8.0+).
-     *
-     * @return bool
      */
     public function isInvisible(): bool
     {

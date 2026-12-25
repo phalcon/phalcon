@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -31,16 +31,13 @@ class DoesNotImplement extends Exception
     }
 
     /**
-     * Throws when $value is not an instance of $interface. Keeps the
+     * Throws when value is not an instance of the given interface. Keeps the
      * "must implement" guard shared across adapters, guards and the manager
      * in one place.
      *
      * @template TExpected of object
      *
-     * @param mixed                   $value
-     * @param class-string<TExpected> $interface
-     * @param string                  $type
-     * @param string                  $name
+     * @param class-string<TExpected> $interfaceName
      *
      * @phpstan-assert TExpected $value
      *
@@ -48,11 +45,11 @@ class DoesNotImplement extends Exception
      */
     public static function assert(
         mixed $value,
-        string $interface,
+        string $interfaceName,
         string $type,
         string $name
     ): void {
-        if (!($value instanceof $interface)) {
+        if (!($value instanceof $interfaceName)) {
             throw new self($type, $name);
         }
     }

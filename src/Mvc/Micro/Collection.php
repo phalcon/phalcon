@@ -5,13 +5,15 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\Mvc\Micro;
+
+use Phalcon\Contracts\Mvc\MvcTypes;
 
 /**
  * Groups Micro-Mvc handlers as controllers
@@ -29,41 +31,31 @@ namespace Phalcon\Mvc\Micro;
  *
  * $app->mount($collection);
  *```
+ *
+ * @phpstan-import-type mvc_micro_handlers from MvcTypes
  */
 class Collection implements CollectionInterface
 {
     /**
-     * @var callable
+     * @var callable|null
      */
-    protected mixed $handler;
+    protected mixed $handler = null;
 
     /**
-     * @var array
+     * @phpstan-var mvc_micro_handlers
      */
     protected array $handlers = [];
 
-    /**
-     * @var bool
-     */
-    protected bool $isLazy = false;
+    protected bool $isLazy    = false;
 
-    /**
-     * @var string
-     */
-    protected string $prefix = '';
+    protected string $prefix  = '';
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is DELETE.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function delete(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('DELETE', $routePattern, $handler, $name);
@@ -73,16 +65,10 @@ class Collection implements CollectionInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is GET.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function get(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('GET', $routePattern, $handler, $name);
@@ -95,7 +81,7 @@ class Collection implements CollectionInterface
      *
      * @return mixed
      */
-    public function getHandler(): mixed
+    public function getHandler()
     {
         return $this->handler;
     }
@@ -103,7 +89,7 @@ class Collection implements CollectionInterface
     /**
      * Returns the registered handlers
      *
-     * @return array
+     * @phpstan-return mvc_micro_handlers
      */
     public function getHandlers(): array
     {
@@ -112,8 +98,6 @@ class Collection implements CollectionInterface
 
     /**
      * Returns the collection prefix if any
-     *
-     * @return string
      */
     public function getPrefix(): string
     {
@@ -122,16 +106,10 @@ class Collection implements CollectionInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is HEAD.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function head(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('HEAD', $routePattern, $handler, $name);
@@ -141,8 +119,6 @@ class Collection implements CollectionInterface
 
     /**
      * Returns if the main handler must be lazy loaded
-     *
-     * @return bool
      */
     public function isLazy(): bool
     {
@@ -151,16 +127,10 @@ class Collection implements CollectionInterface
 
     /**
      * Maps a route to a handler.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function map(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('', $routePattern, $handler, $name);
@@ -179,18 +149,11 @@ class Collection implements CollectionInterface
      *     'test'
      * );
      * ```
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param array|string    $method
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function mapVia(
         string $routePattern,
-        callable | string $handler,
-        array | string $method,
+        mixed $handler,
+        mixed $method,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap($method, $routePattern, $handler, $name);
@@ -201,16 +164,10 @@ class Collection implements CollectionInterface
     /**
      * Maps a route to a handler that only matches if the HTTP method is
      * OPTIONS.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function options(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('OPTIONS', $routePattern, $handler, $name);
@@ -220,16 +177,10 @@ class Collection implements CollectionInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is PATCH.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function patch(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('PATCH', $routePattern, $handler, $name);
@@ -239,16 +190,10 @@ class Collection implements CollectionInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is POST.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function post(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('POST', $routePattern, $handler, $name);
@@ -258,16 +203,10 @@ class Collection implements CollectionInterface
 
     /**
      * Maps a route to a handler that only matches if the HTTP method is PUT.
-     *
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return CollectionInterface
      */
     public function put(
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): CollectionInterface {
         $this->addMap('PUT', $routePattern, $handler, $name);
@@ -277,14 +216,10 @@ class Collection implements CollectionInterface
 
     /**
      * Sets the main handler.
-     *
-     * @param mixed $handler
-     * @param bool  $isLazy
-     *
-     * @return CollectionInterface
      */
     public function setHandler(mixed $handler, bool $isLazy = false): CollectionInterface
     {
+        /** @var callable $handler */
         $this->handler = $handler;
         $this->isLazy  = $isLazy;
 
@@ -293,10 +228,6 @@ class Collection implements CollectionInterface
 
     /**
      * Sets if the main handler must be lazy loaded
-     *
-     * @param bool $isLazy
-     *
-     * @return CollectionInterface
      */
     public function setLazy(bool $isLazy): CollectionInterface
     {
@@ -307,10 +238,6 @@ class Collection implements CollectionInterface
 
     /**
      * Sets a prefix for all routes added to the collection
-     *
-     * @param string $prefix
-     *
-     * @return CollectionInterface
      */
     public function setPrefix(string $prefix): CollectionInterface
     {
@@ -321,20 +248,17 @@ class Collection implements CollectionInterface
 
     /**
      * Internal function to add a handler to the group.
-     *
-     * @param array|string    $method
-     * @param string          $routePattern
-     * @param callable|string $handler
-     * @param string|null     $name
-     *
-     * @return void
      */
     protected function addMap(
-        array | string $method,
+        mixed $method,
         string $routePattern,
-        callable | string $handler,
+        mixed $handler,
         string | null $name = null
     ): void {
+        /**
+         * @var array<array-key, string>|string $method
+         * @var callable|string                 $handler
+         */
         $this->handlers[] = [$method, $routePattern, $handler, $name];
     }
 }

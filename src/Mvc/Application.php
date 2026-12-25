@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -23,6 +23,7 @@ use Phalcon\Mvc\Application\Exception;
 use Phalcon\Mvc\Application\Exceptions\ContainerRequired;
 use Phalcon\Mvc\Application\Exceptions\InvalidModuleDefinition;
 use Phalcon\Mvc\Application\Exceptions\ModuleDefinitionPathNotFound;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
 
 use function call_user_func_array;
@@ -78,35 +79,26 @@ use function is_string;
 class Application extends AbstractApplication
 {
     use FileTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var bool
-     */
     protected bool $implicitView = true;
 
-    /**
-     * @var bool
-     */
     protected bool $sendCookies = true;
 
-    /**
-     * @var bool
-     */
     protected bool $sendHeaders = true;
 
     /**
      * Handles a MVC request
      *
-     * @param string $uri
-     *
-     * @return ResponseInterface|bool
      * @throws ApplicationException
      * @throws Exception
      * @throws EventsException
      */
-    public function handle(string $uri): ResponseInterface | bool
+    public function handle(string $uri): bool | ResponseInterface
     {
-        $this->checkContainer(ContainerRequired::class, 'internal services');
+        if (null === $this->container) {
+            throw new ContainerRequired();
+        }
 
         /**
          * Call boot event, this allows the developer to perform initialization
@@ -117,8 +109,10 @@ class Application extends AbstractApplication
         }
 
         if ($this->container instanceof DiInterface) {
+            /** @var RouterInterface $router */
             $router = $this->container->getShared("router");
         } else {
+            /** @var RouterInterface $router */
             $router = $this->container->get("router");
         }
 
@@ -144,7 +138,7 @@ class Application extends AbstractApplication
                 /**
                  * Directly call the match callback
                  */
-                $possibleResponse = call_user_func_array(
+                $possibleResponse = self::weakCallArray(
                     $match,
                     $router->getParams()
                 );
@@ -154,8 +148,10 @@ class Application extends AbstractApplication
                  */
                 if (is_string($possibleResponse)) {
                     if ($this->container instanceof DiInterface) {
+                        /** @var ResponseInterface $response */
                         $response = $this->container->getShared("response");
                     } else {
+                        /** @var ResponseInterface $response */
                         $response = $this->container->get("response");
                     }
 
@@ -235,6 +231,7 @@ class Application extends AbstractApplication
                     }
                 }
 
+                /** @var ModuleDefinitionInterface $moduleObject */
                 $moduleObject = $this->container->get($className);
 
                 /**
@@ -265,7 +262,7 @@ class Application extends AbstractApplication
             /**
              * The "afterStartModule" event is a notification fired once the
              * module has started. Its return value is intentionally ignored:
-             * the module is already booted, so handling cannot be cancelled
+             * the module is already booted, so handling cannot be canceled
              * here. (Phalcon\Cli\Console still honors a `false` return for
              * backward compatibility; the two are unified in the next major.)
              */
@@ -278,8 +275,10 @@ class Application extends AbstractApplication
         $view = null;
         if (true === $this->implicitView) {
             if ($this->container instanceof DiInterface) {
+                /** @var ViewInterface $view */
                 $view = $this->container->getShared("view");
             } else {
+                /** @var ViewInterface $view */
                 $view = $this->container->get("view");
             }
         }
@@ -289,8 +288,10 @@ class Application extends AbstractApplication
          * Assign the values passed from the router
          */
         if ($this->container instanceof DiInterface) {
+            /** @var DispatcherInterface $dispatcher */
             $dispatcher = $this->container->getShared("dispatcher");
         } else {
+            /** @var DispatcherInterface $dispatcher */
             $dispatcher = $this->container->get("dispatcher");
         }
 
@@ -329,8 +330,10 @@ class Application extends AbstractApplication
          */
         if (false === $possibleResponse) {
             if ($this->container instanceof DiInterface) {
+                /** @var ResponseInterface $response */
                 $response = $this->container->getShared("response");
             } else {
+                /** @var ResponseInterface $response */
                 $response = $this->container->get("response");
             }
         } else {
@@ -339,8 +342,10 @@ class Application extends AbstractApplication
              */
             if (is_string($possibleResponse)) {
                 if ($this->container instanceof DiInterface) {
+                    /** @var ResponseInterface $response */
                     $response = $this->container->getShared("response");
                 } else {
+                    /** @var ResponseInterface $response */
                     $response = $this->container->get("response");
                 }
 
@@ -401,8 +406,10 @@ class Application extends AbstractApplication
                     $response = $possibleResponse;
                 } else {
                     if ($this->container instanceof DiInterface) {
+                        /** @var ResponseInterface $response */
                         $response = $this->container->getShared("response");
                     } else {
+                        /** @var ResponseInterface $response */
                         $response = $this->container->get("response");
                     }
 
@@ -445,8 +452,6 @@ class Application extends AbstractApplication
     /**
      * Enables or disables sending cookies by each request handling
      *
-     * @param bool $sendCookies
-     *
      * @return $this
      */
     public function sendCookiesOnHandleRequest(bool $sendCookies): static
@@ -459,9 +464,9 @@ class Application extends AbstractApplication
     /**
      * Enables or disables sending headers by each request handling
      *
-     * @param bool $sendHeaders
-     *
      * @return Application
+     *
+     * @phpstan-return static
      */
     public function sendHeadersOnHandleRequest(bool $sendHeaders): static
     {
@@ -474,9 +479,9 @@ class Application extends AbstractApplication
      * By default, the view is implicitly buffering all the output
      * You can full disable the view component using this method
      *
-     * @param bool $implicitView
-     *
      * @return Application
+     *
+     * @phpstan-return static
      */
     public function useImplicitView(bool $implicitView): static
     {

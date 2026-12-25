@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,45 +13,47 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Link;
 
+use Phalcon\Contracts\Html\Link\LinkTypes;
 use Phalcon\Html\Link\Interfaces\EvolvableLinkInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Class Phalcon\Html\Link\EvolvableLink
+ *
+ * @phpstan-import-type link_attribute_value from LinkTypes
  */
 class EvolvableLink extends Link implements EvolvableLinkInterface
 {
+    use WeakTypesTrait;
+
     /**
      * Returns an instance with the specified attribute added.
      *
      * If the specified attribute is already present, it will be overwritten
      * with the new value.
      *
-     * @param string $attribute The attribute to include.
-     * @param mixed  $value     The value of the attribute to set.
-     *
-     * @return $this
+     * @phpstan-param link_attribute_value $value
      */
-    public function withAttribute(string $attribute, mixed $value): static
+    public function withAttribute(mixed $attribute, mixed $value): static
     {
-        return $this->doWithAttribute($attribute, $value);
+        /** @var static */
+        return self::weakCallMethod($this, 'doWithAttribute', [$attribute, $value]);
     }
 
     /**
      * Returns an instance with the specified href.
      *
      * @param string $href
-     *       The href value to include.  It must be one of:
-     *       - An absolute URI, as defined by RFC 5988.
-     *       - A relative URI, as defined by RFC 5988. The base of the relative
-     *       link is assumed to be known based on context by the client.
-     *       - A URI template as defined by RFC 6570.
-     *       - An object implementing __toString() that produces one of the
-     *       above values.
+     *                     The href value to include.  It must be one of:
+     *                     - An absolute URI, as defined by RFC 5988.
+     *                     - A relative URI, as defined by RFC 5988. The base of the relative
+     *                     link is assumed to be known based on context by the client.
+     *                     - A URI template as defined by RFC 6570.
+     *                     - An object implementing __toString() that produces one of the
+     *                     above values.
      *
      * An implementing library SHOULD evaluate a passed object to a string
      * immediately rather than waiting for it to be returned later.
-     *
-     * @return $this
      */
     public function withHref(string $href): static
     {
@@ -63,10 +65,6 @@ class EvolvableLink extends Link implements EvolvableLinkInterface
      *
      * If the specified attribute is not present, this method MUST return
      * normally without errors.
-     *
-     * @param string $attribute The attribute to remove.
-     *
-     * @return $this
      */
     public function withoutAttribute(string $attribute): static
     {
@@ -76,12 +74,8 @@ class EvolvableLink extends Link implements EvolvableLinkInterface
     /**
      * Returns an instance with the specified relationship excluded.
      *
-     * If the specified rel is already not present, this method MUST return
+     * If the specified rel is not present, this method MUST return
      * normally without errors.
-     *
-     * @param string $rel The relationship value to exclude.
-     *
-     * @return $this
      */
     public function withoutRel(string $rel): static
     {
@@ -93,10 +87,6 @@ class EvolvableLink extends Link implements EvolvableLinkInterface
      *
      * If the specified rel is already present, this method MUST return
      * normally without errors, but without adding the rel a second time.
-     *
-     * @param string $rel The relationship value to add.
-     *
-     * @return $this
      */
     public function withRel(string $rel): static
     {

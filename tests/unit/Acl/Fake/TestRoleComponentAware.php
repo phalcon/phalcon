@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,11 +18,6 @@ use Phalcon\Acl\RoleAwareInterface;
 
 class TestRoleComponentAware implements RoleAwareInterface, ComponentAwareInterface
 {
-    /**
-     * @param int    $user
-     * @param string $componentName
-     * @param string $roleName
-     */
     public function __construct(
         protected int $user,
         protected string $componentName,
@@ -30,25 +25,16 @@ class TestRoleComponentAware implements RoleAwareInterface, ComponentAwareInterf
     ) {
     }
 
-    /**
-     * @return string
-     */
     public function getComponentName(): string
     {
         return $this->componentName;
     }
 
-    /**
-     * @return string
-     */
     public function getRoleName(): string
     {
         return $this->roleName;
     }
 
-    /**
-     * @return int
-     */
     public function getUser(): int
     {
         return $this->user;

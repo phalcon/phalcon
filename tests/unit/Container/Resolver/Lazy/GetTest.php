@@ -1,5 +1,14 @@
 <?php
 
+/**
+ * This file is part of the Phalcon Framework.
+ *
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
 declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Container\Resolver\Lazy;
@@ -7,7 +16,6 @@ namespace Phalcon\Tests\Unit\Container\Resolver\Lazy;
 use Phalcon\Container\Resolver\Lazy\FunctionCall;
 use Phalcon\Container\Resolver\Lazy\Get;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
-use Phalcon\Tests\Unit\Container\Fake\FakeContainer;
 use Phalcon\Tests\Unit\Container\Resolver\Fake\FakeContainerWithServiceResolution;
 use Phalcon\Tests\Unit\Container\Resolver\Fake\FakeNameContainer;
 use stdClass;
@@ -56,11 +64,11 @@ final class GetTest extends AbstractUnitTestCase
      */
     public function testContainerResolverLazyGetResolveWithNestedLazyId(): void
     {
-        $service = new stdClass();
+        $service   = new stdClass();
         $container = new FakeContainerWithServiceResolution($service);
-        $inner = new FunctionCall('strtolower', ['TARGET']);
-        $outer = new Get($inner);
-        $result = $outer->resolve($container);
+        $inner     = new FunctionCall('strtolower', ['TARGET']);
+        $outer     = new Get($inner);
+        $result    = $outer->resolve($container);
 
         $this->assertSame($service, $result);
         $this->assertSame('target', $container->lastId);

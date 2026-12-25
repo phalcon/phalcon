@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,44 +15,29 @@ namespace Phalcon\Acl\Traits;
 
 /**
  * This class defines role/component names and their descriptions
- *
- * @property string      $name
- * @property string|null $description
  */
 trait ItemTrait
 {
     /**
      * Role/Component description
-     *
-     * @var string|null
      */
-    private string | null $description = null;
-    /**
-     * Role/Component name
-     *
-     * @var string
-     */
-    private string $name;
+    protected string | null $description = null;
 
     /**
-     * @return string
+     * Role/Component name
      */
+    protected string $name;
+
     public function __toString(): string
     {
         return $this->name;
     }
 
-    /**
-     * @return string|null
-     */
     public function getDescription(): string | null
     {
         return $this->description;
     }
 
-    /**
-     * @return string
-     */
     public function getName(): string
     {
         return $this->name;

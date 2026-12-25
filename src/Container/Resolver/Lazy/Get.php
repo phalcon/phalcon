@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -33,24 +33,24 @@ declare(strict_types=1);
 
 namespace Phalcon\Container\Resolver\Lazy;
 
+use Phalcon\Contracts\Container\Service\Collection;
+
 class Get extends Lazy
 {
     public function __construct(
-        protected string|Lazy $id
+        protected mixed $id
     ) {
     }
 
     /**
      * Resolve a shared instance
-     *
-     * @param object $ioc
-     *
-     * @return mixed
      */
     public function resolve(object $ioc): mixed
     {
+        /** @var string $id */
         $id = $this->resolveArgument($ioc, $this->id);
 
+        /** @var Collection $ioc */
         return $ioc->get($id);
     }
 }

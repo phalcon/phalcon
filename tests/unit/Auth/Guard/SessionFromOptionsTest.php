@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -34,6 +34,7 @@ use Phalcon\Tests\Unit\Auth\Fake\FakeSessionManager;
 final class SessionFromOptionsTest extends AbstractUnitTestCase
 {
     private Memory $adapter;
+
     private Container $container;
 
     protected function setUp(): void
@@ -62,6 +63,21 @@ final class SessionFromOptionsTest extends AbstractUnitTestCase
 
         $this->assertSame('session_admin', $guard->getName());
         $this->assertSame('rmem_admin', $guard->getRememberName());
+    }
+
+    public function testFromOptionsAppliesRememberSecure(): void
+    {
+        $guard = Session::fromOptions(
+            $this->adapter,
+            $this->container,
+            ['rememberSecure' => false]
+        );
+
+        $this->assertFalse($guard->getConfig()->getRememberSecure());
+
+        $guard = Session::fromOptions($this->adapter, $this->container, []);
+
+        $this->assertTrue($guard->getConfig()->getRememberSecure());
     }
 
     public function testFromOptionsAppliesSuffix(): void

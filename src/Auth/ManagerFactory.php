@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -23,12 +23,14 @@ use Phalcon\Auth\Exceptions\UnknownGuard;
 use Phalcon\Auth\Guard\GuardLocator;
 use Phalcon\Auth\Internal\Options;
 use Phalcon\Config\ConfigInterface;
-use Phalcon\Contracts\Auth\Access\Access;
 use Phalcon\Contracts\Auth\Adapter\Adapter;
+use Phalcon\Contracts\Auth\AuthTypes;
 use Phalcon\Contracts\Auth\Guard\Guard;
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Di\DiInterface;
 use Phalcon\Encryption\Security;
+use Phalcon\Support\Traits\ConfigTrait;
+use Throwable;
 
 /**
  * Single entry-point factory that builds a fully wired Phalcon\Auth\Manager
@@ -70,20 +72,14 @@ use Phalcon\Encryption\Security;
  *      ],
  *  ]
  *
- * @phpstan-type GuardConfig array{
- *     type: string,
- *     default?: bool,
- *     adapter: array{name: string, options?: array<string, mixed>},
- *     options?: array<string, mixed>,
- * }
- *
- * @phpstan-type AuthConfig array{
- *     guards?: array<string, GuardConfig>,
- *     access?: array<string, class-string<Access>>,
- * }
+ * @phpstan-import-type auth_adapter_config from AuthTypes
+ * @phpstan-import-type auth_config from AuthTypes
+ * @phpstan-import-type auth_guard_config from AuthTypes
  */
 class ManagerFactory
 {
+    use ConfigTrait;
+
     protected readonly AccessLocator $accessLocator;
 
     protected readonly AdapterLocator $adapterLocator;
@@ -98,32 +94,30 @@ class ManagerFactory
         ?AccessLocator $accessLocator = null,
     ) {
         $this->adapterLocator = $adapterLocator ?? new AdapterLocator($container);
-        $this->guardLocator   = $guardLocator   ?? new GuardLocator($container);
-        $this->accessLocator  = $accessLocator  ?? new AccessLocator($container);
+        $this->guardLocator   = $guardLocator ?? new GuardLocator($container);
+        $this->accessLocator  = $accessLocator ?? new AccessLocator($container);
     }
 
     /**
-     * @phpstan-param AuthConfig|ConfigInterface $config
+     * @phpstan-param auth_config|ConfigInterface $config
      *
      * @throws Exception
      */
-    public function load(array | ConfigInterface $config): Manager
+    public function load(mixed $config): Manager
     {
-        if ($config instanceof ConfigInterface) {
-            /** @var AuthConfig $config */
-            $config = $config->toArray();
-        }
+        /** @var auth_config $config */
+        $config = $this->checkConfig($config);
 
         $manager = new Manager($this->accessLocator);
 
-        /** @var array<string, GuardConfig> $guards */
+        /** @var array<string, auth_guard_config> $guards */
         $guards = $config['guards'] ?? [];
 
         foreach ($guards as $name => $gconf) {
-            $adapter = $this->buildAdapter(
-                $this->adapterLocator,
-                Options::requireArray($gconf, 'adapter', "guard '" . $name . "'")
-            );
+            /** @var auth_adapter_config $adapterConfig */
+            $adapterConfig = Options::requireArray($gconf, 'adapter', "guard '" . $name . "'");
+
+            $adapter = $this->buildAdapter($this->adapterLocator, $adapterConfig);
             $guard   = $this->buildGuard(
                 $this->guardLocator,
                 Options::requireString($gconf, 'type', "guard '" . $name . "'"),
@@ -147,7 +141,7 @@ class ManagerFactory
     }
 
     /**
-     * @param array{name: string, options?: array<string, mixed>} $cfg
+     * @param auth_adapter_config $cfg
      *
      * @throws Exception
      */
@@ -185,5 +179,13 @@ class ManagerFactory
             $this->container,
             $options
         );
+    }
+
+    /**
+     * @return class-string<Throwable>
+     */
+    protected function getExceptionClass(): string
+    {
+        return Exception::class;
     }
 }

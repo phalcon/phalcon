@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,17 +18,19 @@ use Phalcon\Storage\Adapter\RedisCluster;
 use Phalcon\Storage\Adapter\Stream;
 use Phalcon\Storage\Exception as StorageException;
 use Phalcon\Storage\SerializerFactory;
-use Phalcon\Support\Exception as HelperException;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 
 use function array_merge;
+use function file_get_contents;
 use function file_put_contents;
 use function is_dir;
 use function mkdir;
-use function sleep;
+use function serialize;
 use function uniqid;
+use function unserialize;
 
 final class ExceptionsTest extends AbstractUnitTestCase
 {
@@ -54,6 +56,7 @@ final class ExceptionsTest extends AbstractUnitTestCase
 
         $adapter->get('test');
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2020-09-09
@@ -85,12 +88,13 @@ final class ExceptionsTest extends AbstractUnitTestCase
      * @since  2020-09-09
      */
     #[RequiresPhpExtension('redis')]
+    #[WithoutErrorHandler]
     public function testStorageAdapterRedisGetSetFailedSslLocalhost(): void
     {
         $this->expectException(StorageException::class);
-//        $this->expectExceptionMessage(
-//            'Connection refused'
-//        );
+        //        $this->expectExceptionMessage(
+        //            'Connection refused'
+        //        );
 
         $serializer      = new SerializerFactory();
         $options         = Talon::settings()->getServiceOptions('redis');
@@ -170,7 +174,15 @@ final class ExceptionsTest extends AbstractUnitTestCase
         $actual = $adapter->set('test-key', $data, 1);
         $this->assertTrue($actual);
 
-        sleep(2);
+        /**
+         * `isExpired()` weighs `created + ttl` against `time()`, so backdating
+         * `created` expires the payload with nothing to wait for
+         */
+        $payload = unserialize(file_get_contents($target . 'test-key'));
+        $payload['created'] -= 100;
+
+        $actual = file_put_contents($target . 'test-key', serialize($payload));
+        $this->assertNotFalse($actual);
 
         $expected = 'test';
         $actual   = $adapter->get('test-key', 'test');

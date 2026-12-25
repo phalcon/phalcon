@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,34 +13,26 @@ declare(strict_types=1);
 
 namespace Phalcon\Messages\Traits;
 
+use Phalcon\Contracts\Messages\MessagesTypes;
 use Phalcon\Messages\Exceptions\MessageNotObject;
-use Phalcon\Messages\Message;
 use Phalcon\Messages\MessageInterface;
 
 /**
  * Trait MessagesHelperTrait
  *
- * @package Phalcon\Messages\Traits
- *
- * @property array $messages
- * @property int   $position
+ * @phpstan-import-type messages_list from MessagesTypes
  */
 trait MessagesHelperTrait
 {
     /**
-     * @var array
+     * @var messages_list
      */
     protected array $messages = [];
 
-    /**
-     * @var int
-     */
     protected int $position = 0;
 
     /**
      * Returns the number of messages in the list
-     *
-     * @return int
      */
     public function count(): int
     {
@@ -49,8 +41,6 @@ trait MessagesHelperTrait
 
     /**
      * Returns the current message in the iterator
-     *
-     * @return MessageInterface
      */
     public function current(): MessageInterface
     {
@@ -59,8 +49,6 @@ trait MessagesHelperTrait
 
     /**
      * Returns the current position/key in the iterator
-     *
-     * @return int
      */
     public function key(): int
     {
@@ -83,13 +71,10 @@ trait MessagesHelperTrait
      *     isset($message["database"])
      * );
      *```
-     *
-     * @param int $offset
-     *
-     * @return bool
      */
-    public function offsetExists($offset): bool
+    public function offsetExists(mixed $offset): bool
     {
+        /** @var array-key $offset */
         return isset($this->messages[$offset]);
     }
 
@@ -101,13 +86,10 @@ trait MessagesHelperTrait
      *     $messages[0]
      * );
      *```
-     *
-     * @param mixed $offset
-     *
-     * @return mixed
      */
-    public function offsetGet($offset): mixed
+    public function offsetGet(mixed $offset): mixed
     {
+        /** @var array-key $offset */
         return $this->messages[$offset] ?? null;
     }
 
@@ -118,21 +100,19 @@ trait MessagesHelperTrait
      * $messages[0] = new \Phalcon\Messages\Message("This is a message");
      *```
      *
-     * @param mixed   $offset
-     * @param Message $message
-     *
      * @throws MessageNotObject
      */
-    public function offsetSet($offset, $message): void
+    public function offsetSet(mixed $offset, mixed $value): void
     {
-        if (!($message instanceof MessageInterface)) {
+        if (!($value instanceof MessageInterface)) {
             throw new MessageNotObject();
         }
 
         if ($offset === null) {
-            $this->messages[] = $message;
+            $this->messages[] = $value;
         } else {
-            $this->messages[$offset] = $message;
+            /** @var array-key $offset */
+            $this->messages[$offset] = $value;
         }
     }
 
@@ -142,11 +122,10 @@ trait MessagesHelperTrait
      *```php
      * unset($message["database"]);
      *```
-     *
-     * @param mixed $offset
      */
-    public function offsetUnset($offset): void
+    public function offsetUnset(mixed $offset): void
     {
+        /** @var int $offset */
         if (isset($this->messages[$offset])) {
             array_splice($this->messages, $offset, 1);
         }
@@ -162,8 +141,6 @@ trait MessagesHelperTrait
 
     /**
      * Check if the current message in the iterator is valid
-     *
-     * @return bool
      */
     public function valid(): bool
     {

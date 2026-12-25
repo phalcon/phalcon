@@ -13,27 +13,23 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Helper\Arr;
 
-use Phalcon\Traits\Support\Helper\Arr\FilterTrait;
-
 use function array_key_last;
+use function is_callable;
 
 /**
  * Returns the key of the last element of the collection. If a callable is
  * passed, the element returned is the first that validates true
  */
-class LastKey
+class LastKey extends AbstractArr
 {
-    use FilterTrait;
-
     /**
      * @param array<array-key, mixed> $collection
-     * @param callable|null           $method
      *
      * @return int|string|null
      */
-    public function __invoke(array $collection, callable | null $method = null)
+    public function __invoke(array $collection, mixed $method = null)
     {
-        $filtered = $this->toFilter($collection, $method);
+        $filtered = $this->toFilter($collection, is_callable($method) ? $method : null);
 
         return array_key_last($filtered);
     }

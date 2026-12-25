@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -24,19 +24,18 @@ final class ToJsonTest extends AbstractCollectionTestCase
      * @since        2020-09-09
      */
     #[DataProvider('getClasses')]
-    #[DataProvider('getClasses')]
     public function testSupportCollectionToJson(
         string $class,
     ): void {
-        $data = $this->getData();
+        $data       = $this->getData();
         $collection = new $class($data);
 
         $expected = json_encode($data);
-        $actual = $collection->toJson();
+        $actual   = $collection->toJson();
         $this->assertSame($expected, $actual);
 
         $expected = json_encode($data, JSON_PRETTY_PRINT);
-        $actual = $collection->toJson(JSON_PRETTY_PRINT);
+        $actual   = $collection->toJson(JSON_PRETTY_PRINT);
         $this->assertSame($expected, $actual);
     }
 

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by lcobucci/clock
@@ -23,10 +23,10 @@ use Throwable;
 
 class InvalidModifier extends Exception
 {
-    public function __construct(string $message, ?Throwable $ex = null)
+    public function __construct(string $modifier, ?Throwable $ex = null)
     {
         parent::__construct(
-            message: 'Invalid modifier: "' . $message . '"',
+            message: 'Invalid modifier: "' . $modifier . '"',
             previous: $ex
         );
     }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -25,22 +25,32 @@ namespace Phalcon\Contracts\Paginator;
  *   different meaning: `getCurrent()`/`getNext()` carry keyset cursor values
  *   rather than page numbers, and `getTotalItems()`, `getLast()` and
  *   `getPrevious()` are not computed (they return 0).
+ *
+ * @phpstan-import-type paginator_aliases from PaginatorTypes
+ * @phpstan-import-type paginator_properties from PaginatorTypes
  */
 interface Repository
 {
     public const PROPERTY_CURRENT_PAGE  = "current";
+
     public const PROPERTY_FIRST_PAGE    = "first";
+
     public const PROPERTY_ITEMS         = "items";
+
     public const PROPERTY_LAST_PAGE     = "last";
+
     public const PROPERTY_LIMIT         = "limit";
+
     public const PROPERTY_NEXT_PAGE     = "next";
+
     public const PROPERTY_PREVIOUS_PAGE = "previous";
+
     public const PROPERTY_TOTAL_ITEMS   = "total_items";
 
     /**
      * Gets the aliases for properties repository
      *
-     * @return array
+     * @return paginator_aliases
      */
     public function getAliases(): array;
 
@@ -49,22 +59,16 @@ interface Repository
      *
      * Cursor adapters store the cursor value used for the current page here
      * (0 on the first page), not a sequential page number.
-     *
-     * @return int
      */
     public function getCurrent(): int;
 
     /**
      * Gets number of the first page
-     *
-     * @return int
      */
     public function getFirst(): int;
 
     /**
      * Gets the items on the current page
-     *
-     * @return mixed
      */
     public function getItems(): mixed;
 
@@ -72,15 +76,11 @@ interface Repository
      * Gets number of the last page
      *
      * Cursor adapters do not compute this and return 0.
-     *
-     * @return int
      */
     public function getLast(): int;
 
     /**
      * Gets current rows limit
-     *
-     * @return int
      */
     public function getLimit(): int;
 
@@ -89,8 +89,6 @@ interface Repository
      *
      * Cursor adapters store the next cursor value here rather than a page
      * number; 0 means there is no next page.
-     *
-     * @return int
      */
     public function getNext(): int;
 
@@ -98,8 +96,6 @@ interface Repository
      * Gets number of the previous page
      *
      * Cursor adapters do not compute this and return 0.
-     *
-     * @return int
      */
     public function getPrevious(): int;
 
@@ -107,26 +103,20 @@ interface Repository
      * Gets the total number of items
      *
      * Cursor adapters do not compute this and return 0.
-     *
-     * @return int
      */
     public function getTotalItems(): int;
 
     /**
      * Sets the aliases for properties repository
      *
-     * @param array $aliases
-     *
-     * @return Repository
+     * @param paginator_aliases $aliases
      */
     public function setAliases(array $aliases): Repository;
 
     /**
      * Sets values for properties of the repository
      *
-     * @param array $properties
-     *
-     * @return Repository
+     * @param paginator_properties $properties
      */
     public function setProperties(array $properties): Repository;
 }

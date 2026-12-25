@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,15 +18,9 @@ namespace Phalcon\Auth\Adapter\Config\Traits;
  */
 trait ModelConfigTrait
 {
-    /**
-     * @var string|null
-     */
     protected ?string $model = null;
 
-    /**
-     * @return string|null
-     */
-    public function getModel(): ?string
+    public function getModel(): string | null
     {
         return $this->model;
     }

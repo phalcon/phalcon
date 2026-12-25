@@ -5,8 +5,8 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
- * file that was distributed with the source code.
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
  */
 
 declare(strict_types=1);
@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Mvc;
 
 use JsonSerializable;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Db\Adapter\AdapterInterface;
 use Phalcon\Db\Column;
 use Phalcon\Db\Enum;
@@ -25,12 +26,13 @@ use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
 use Phalcon\Events\ManagerInterface as EventsManagerInterface;
 use Phalcon\Filter\Validation\ValidationInterface;
-use Phalcon\Logger\LoggerInterface;
 use Phalcon\Messages\Message;
 use Phalcon\Messages\MessageInterface;
 use Phalcon\Mvc\Model\BehaviorInterface;
 use Phalcon\Mvc\Model\Criteria;
 use Phalcon\Mvc\Model\CriteriaInterface;
+use Phalcon\Mvc\Model\Eager\Loader;
+use Phalcon\Mvc\Model\Eager\PathTree;
 use Phalcon\Mvc\Model\Exception;
 use Phalcon\Mvc\Model\Exceptions\BelongsToRequiresObject;
 use Phalcon\Mvc\Model\Exceptions\BindTypeNotDefined;
@@ -41,7 +43,7 @@ use Phalcon\Mvc\Model\Exceptions\ColumnNotInTableMap;
 use Phalcon\Mvc\Model\Exceptions\DataTypeNotDefined;
 use Phalcon\Mvc\Model\Exceptions\IdentityNotInColumnMap;
 use Phalcon\Mvc\Model\Exceptions\IdentityNotInTableColumns;
-use Phalcon\Mvc\Model\Exceptions\InvalidDumpResultKey;
+use Phalcon\Mvc\Model\Exceptions\InvalidEagerParameter;
 use Phalcon\Mvc\Model\Exceptions\InvalidFindParameters;
 use Phalcon\Mvc\Model\Exceptions\InvalidModelsManagerService;
 use Phalcon\Mvc\Model\Exceptions\InvalidModelsMetadataService;
@@ -56,10 +58,17 @@ use Phalcon\Mvc\Model\Exceptions\RelationNotDefined;
 use Phalcon\Mvc\Model\Exceptions\RelationRequiresObjectOrArray;
 use Phalcon\Mvc\Model\Exceptions\SnapshotsDisabled;
 use Phalcon\Mvc\Model\Exceptions\StaticMethodRequiresOneArgument;
+use Phalcon\Mvc\Model\Exceptions\UnsupportedEagerHydration;
+use Phalcon\Mvc\Model\Exceptions\UnsupportedEagerResultset;
 use Phalcon\Mvc\Model\Exceptions\UpdateSnapshotDisabled;
+use Phalcon\Mvc\Model\Hydration\CaseInsensitiveColumnMap;
+use Phalcon\Mvc\Model\Hydration\CloneResult;
 use Phalcon\Mvc\Model\Hydration\CloneResultMapHydrate;
+use Phalcon\Mvc\Model\Hydration\GetPrivateProperties;
+use Phalcon\Mvc\Model\Manager;
 use Phalcon\Mvc\Model\ManagerInterface;
 use Phalcon\Mvc\Model\MetaDataInterface;
+use Phalcon\Mvc\Model\Query;
 use Phalcon\Mvc\Model\QueryInterface;
 use Phalcon\Mvc\Model\Relation;
 use Phalcon\Mvc\Model\ResultInterface;
@@ -72,14 +81,12 @@ use Phalcon\Mvc\Model\ValidationFailed;
 use Phalcon\Support\Collection;
 use Phalcon\Support\Collection\CollectionInterface;
 use Phalcon\Support\Settings;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 use Phalcon\Traits\Support\Helper\Str\UncamelizeTrait;
-use Psr\EventDispatcher\StoppableEventInterface;
-use Throwable;
 
 use function array_intersect;
 use function array_key_exists;
-use function array_keys;
 use function array_merge;
 use function floatval;
 use function get_called_class;
@@ -104,6 +111,8 @@ use function strtolower;
 use function substr;
 use function trigger_error;
 use function unserialize;
+
+use const E_USER_WARNING;
 
 /**
  * Phalcon\Mvc\Model connects business objects and database tables to create a
@@ -155,7 +164,31 @@ use function unserialize;
  * and a behavior/listener `missingMethod()` hook. An unresolved method throws
  * `Phalcon\Mvc\Model\Exceptions\MethodNotFound`.
  *
- * @template T of static
+ * @phpstan-import-type mvc_model_attributes from MvcTypes
+ * @phpstan-import-type mvc_model_bind_params from MvcTypes
+ * @phpstan-import-type mvc_model_bind_types from MvcTypes
+ * @phpstan-import-type mvc_model_cache_options from MvcTypes
+ * @phpstan-import-type mvc_model_data from MvcTypes
+ * @phpstan-import-type mvc_model_foreign_key from MvcTypes
+ * @phpstan-import-type mvc_model_messages from MvcTypes
+ * @phpstan-import-type mvc_model_parameters from MvcTypes
+ * @phpstan-import-type mvc_model_related from MvcTypes
+ * @phpstan-import-type mvc_model_serialized from MvcTypes
+ * @phpstan-import-type mvc_model_snapshot from MvcTypes
+ * @phpstan-import-type mvc_model_sync_related from MvcTypes
+ * @phpstan-import-type mvc_metadata_column_map from MvcTypes
+ * @phpstan-import-type mvc_hydration_column_map from MvcTypes
+ * @phpstan-import-type mvc_relation_fields from MvcTypes
+ * @phpstan-import-type mvc_relation_options from MvcTypes
+ *
+ * A child may name itself as the type parameter, as in
+ * `@extends Model<Invoices>`, so that the finders report that class. The
+ * parameter has a default, so plain `Model` stays valid without it, and the
+ * static finders use `static`, which already resolves to the child.
+ *
+ * @template T of ModelInterface = ModelInterface
+ *
+ * @implements ModelInterface<T>
  */
 abstract class Model extends AbstractInjectionAware implements
     EntityInterface,
@@ -165,60 +198,61 @@ abstract class Model extends AbstractInjectionAware implements
 {
     use CamelizeTrait;
     use UncamelizeTrait;
+    use WeakTypesTrait;
 
     public const DIRTY_STATE_DETACHED   = 2;
+
     public const DIRTY_STATE_PERSISTENT = 0;
+
     public const DIRTY_STATE_TRANSIENT  = 1;
+
     public const OP_CREATE              = 1;
+
     public const OP_DELETE              = 3;
+
     public const OP_NONE                = 0;
+
     public const OP_UPDATE              = 2;
+
     public const TRANSACTION_INDEX      = "transaction";
+
     /**
-     * @var array
+     * @phpstan-var mvc_model_related
      */
     protected array $dirtyRelated = [];
+
+    protected int $dirtyState     = 1;
+
     /**
-     * @var int
-     */
-    protected int $dirtyState = 1;
-    /**
-     * @var array
+     * @phpstan-var mvc_model_messages
      */
     protected array $errorMessages = [];
 
-    /**
-     * @var ManagerInterface|null
-     */
     protected ManagerInterface | null $modelsManager = null;
 
-    /**
-     * @var MetaDataInterface|null
-     */
     protected MetaDataInterface | null $modelsMetaData = null;
-    /**
-     * @var array
-     */
-    protected array $oldSnapshot = [];
-    /**
-     * @var int
-     */
-    protected int $operationMade = 0;
-    /**
-     * @var array
-     */
-    protected array $rawValues = [];
-    /**
-     * @var array
-     */
-    protected array $related = [];
-    /**
-     * @var bool
-     */
-    protected bool $skipped = false;
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_snapshot
+     */
+    protected array $oldSnapshot = [];
+
+    protected int $operationMade = 0;
+
+    /**
+     * @phpstan-var array<string, mixed>
+     */
+    protected array $rawValues = [];
+
+    /**
+     * @phpstan-var mvc_model_related
+     */
+    protected array $related = [];
+
+    protected bool $skipped  = false;
+
+    /**
+     * @phpstan-var mvc_model_snapshot
      */
     protected array $snapshot = [];
 
@@ -226,41 +260,37 @@ abstract class Model extends AbstractInjectionAware implements
      * Per-save many-to-many sync overrides, keyed by lowercased relation
      * alias (or "*" wildcard) => bool. Cleared after each save().
      *
-     * @var array
+     * @phpstan-var mvc_model_sync_related
      */
     protected array $syncRelated = [];
 
     /**
      * @var TransactionInterface|null
      */
-    protected TransactionInterface | null $transaction = null;
+    protected $transaction = null;
 
     /**
      * @var string|null
      */
-    protected string | null $uniqueKey = null;
+    protected $uniqueKey = null;
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_params
      */
-    protected array $uniqueParams = [];
+    protected $uniqueParams = [];
 
     /**
-     * @var array
+     * @phpstan-var mvc_model_bind_types
      */
     protected array $uniqueTypes = [];
 
     /**
      * Phalcon\Mvc\Model constructor
      *
-     * @param array|null                     $data
-     * @param DiInterface|null $container
-     * @param ManagerInterface|null          $modelsManager
-     *
      * @throws Exception
      */
     final public function __construct(
-        array | null $data = null,
+        mixed $data = null,
         DiInterface | null $container = null,
         ManagerInterface | null $modelsManager = null
     ) {
@@ -281,7 +311,7 @@ abstract class Model extends AbstractInjectionAware implements
          * Inject the manager service from the DI
          */
         if ($modelsManager === null) {
-            $modelsManager = $container->get("modelsManager");
+            $modelsManager = $container->getShared("modelsManager");
             if ($modelsManager === null) {
                 throw new InvalidModelsManagerService(get_class($this));
             }
@@ -290,6 +320,7 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Update the models-manager
          */
+        /** @var ManagerInterface $modelsManager */
         $this->modelsManager = $modelsManager;
 
         /**
@@ -305,7 +336,8 @@ abstract class Model extends AbstractInjectionAware implements
             $this->onConstruct($data);
         }
 
-        if (null !== $data) {
+        if (is_array($data)) {
+            /** @var mvc_model_data $data */
             $this->assign($data);
         }
     }
@@ -313,14 +345,20 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Handles method calls when a method is not implemented
      *
-     * @param string $method
-     * @param array  $arguments
-     *
-     * @return bool|int|mixed|Simple|ModelInterface|ModelInterface[]|null
+     * @return bool|int|mixed|ModelInterface|ModelInterface[]|Simple|null
      * @throws Exception
+     *
+     * @phpstan-param list<mixed> $arguments
      */
     public function __call(string $method, array $arguments)
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         $records = self::invokeFinder($method, $arguments);
 
         if ($records !== false) {
@@ -342,7 +380,7 @@ abstract class Model extends AbstractInjectionAware implements
          * Try to find a replacement for the missing method in a
          * behavior/listener
          */
-        $status = $this->modelsManager->missingMethod($this, $method, $arguments);
+        $status = $modelsManagerLocal->missingMethod($this, $method, $arguments);
 
         if ($status !== null) {
             return $status;
@@ -357,11 +395,11 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Handles method calls when a static method is not implemented
      *
-     * @param string $method
-     * @param array  $arguments
-     *
      * @return bool|ModelInterface|ModelInterface[]|null
      * @throws Exception
+     *
+     * @phpstan-param list<mixed> $arguments
+     * @phpstan-return int|ResultsetInterface|Row|static|null
      */
     public static function __callStatic(string $method, array $arguments)
     {
@@ -382,8 +420,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Magic method to get related records using the relation alias as a
      * property
-     *
-     * @param string $property
      *
      * @return mixed|null
      * @throws Exception
@@ -419,14 +455,11 @@ abstract class Model extends AbstractInjectionAware implements
              */
             if (
                 isset($this->related[$lowerProperty]) &&
-                !$relation->isReusable()
+                !$relation->isReusable() &&
+                is_object($this->related[$lowerProperty]) &&
+                $this->related[$lowerProperty] instanceof ModelInterface
             ) {
-                if (
-                    is_object($this->related[$lowerProperty]) &&
-                    $this->related[$lowerProperty] instanceof ModelInterface
-                ) {
-                    return $this->related[$lowerProperty];
-                }
+                return $this->related[$lowerProperty];
             }
 
             /**
@@ -459,10 +492,6 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Magic method to check if a property is a valid relation
-     *
-     * @param string $property
-     *
-     * @return bool
      */
     public function __isset(string $property): bool
     {
@@ -492,8 +521,9 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Serializes a model
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return mvc_model_serialized
      */
     public function __serialize(): array
     {
@@ -522,9 +552,6 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Magic method to assign values to the the model
-     *
-     * @param string $property
-     * @param mixed  $value
      *
      * @return array|mixed|ModelInterface
      * @throws Exception
@@ -608,6 +635,12 @@ abstract class Model extends AbstractInjectionAware implements
 
                         unset($this->related[$lowerProperty]);
 
+                        /**
+                         * For many-to-many keep an (even empty) entry so that
+                         * save() can synchronize the relationship - assigning an
+                         * empty array must be able to clear all intermediate rows
+                         * when syncing is enabled.
+                         */
                         if (
                             !empty($related) ||
                             $relation->getType() === Relation::HAS_MANY_THROUGH
@@ -666,7 +699,7 @@ abstract class Model extends AbstractInjectionAware implements
             }
         }
 
-        $this->$property = $value;
+        self::weakWrite($this, $property, $value);
 
         return $value;
     }
@@ -674,10 +707,9 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Unserializes an array to the model
      *
-     * @param array $data
-     *
-     * @return void
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $data
      */
     public function __unserialize(array $data): void
     {
@@ -703,7 +735,7 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Gets the default modelsManager service
          */
-        $manager = $container->get("modelsManager");
+        $manager = $container->getShared("modelsManager");
         if ($manager === null) {
             throw new InvalidModelsManagerService(get_class($this));
         }
@@ -711,6 +743,7 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Update the models manager
          */
+        /** @var ManagerInterface $manager */
         $this->modelsManager = $manager;
 
         /**
@@ -731,12 +764,18 @@ abstract class Model extends AbstractInjectionAware implements
          */
         $properties = [];
         if (isset($data["attributes"])) {
+            /** @var array<string, mixed> $properties */
             $properties = $data["attributes"];
             /**
              * Update the objects properties
              */
             foreach ($properties as $key => $value) {
-                $this->$key = $value;
+                if (!is_string($key)) {
+                    trigger_error('Property should be string', E_USER_WARNING);
+                    continue;
+                }
+
+                self::weakWrite($this, $key, $value);
             }
         }
 
@@ -744,14 +783,18 @@ abstract class Model extends AbstractInjectionAware implements
          * Fetch serialized dirtyState
          */
         if (isset($data["dirtyState"])) {
-            $this->dirtyState = $data["dirtyState"];
+            /** @var int $dirtyState */
+            $dirtyState       = $data["dirtyState"];
+            $this->dirtyState = $dirtyState;
         }
 
         /**
          * Fetch serialized snapshot when option is active
          */
         if ($manager->isKeepingSnapshots($this)) {
-            $this->snapshot = $data["snapshot"] ?? $properties;
+            /** @var array<string, mixed> $snapshot */
+            $snapshot       = $data["snapshot"] ?? $properties;
+            $this->snapshot = $snapshot;
         }
     }
 
@@ -764,9 +807,7 @@ abstract class Model extends AbstractInjectionAware implements
      * configuration, and one application's `setup()` reconfigures the ORM for
      * every other user in the same process.
      *
-     * @param array $options
-     *
-     * @return void
+     * @phpstan-param array<string, mixed> $options
      */
     public static function setup(array $options): void
     {
@@ -791,13 +832,16 @@ abstract class Model extends AbstractInjectionAware implements
         ];
 
         foreach ($map as $setting => $value) {
-            if (isset($options[$value])) {
+            if (array_key_exists($value, $options)) {
                 Settings::set($setting, (bool)$options[$value]);
             }
         }
 
-        if (isset($options["prefetchRecords"])) {
-            Settings::set("orm.resultset_prefetch_records", (int)$options["prefetchRecords"]);
+        if (array_key_exists("prefetchRecords", $options)) {
+            /** @var float|int|string|null $prefetchRecords */
+            $prefetchRecords = $options["prefetchRecords"];
+
+            Settings::set("orm.resultset_prefetch_records", (int)$prefetchRecords);
         }
     }
 
@@ -830,13 +874,12 @@ abstract class Model extends AbstractInjectionAware implements
      * echo "The average price of paid invoices is ", $average, "\n";
      * ```
      *
-     * @param array $parameters
-     *
-     * @return float|ResultsetInterface
+     * @phpstan-param mvc_model_parameters $parameters
      */
     public static function average(
         array $parameters = []
     ): float | ResultsetInterface {
+        /** @var float|ResultsetInterface|string|null $result */
         $result = self::groupResult("AVG", "average", $parameters);
 
         if (is_string($result)) {
@@ -864,43 +907,16 @@ abstract class Model extends AbstractInjectionAware implements
      * );
      *```
      *
-     * @param ModelInterface $base
-     * @param array          $data
-     * @param int            $dirtyState
-     *
-     * @return ModelInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_data $data
      */
     public static function cloneResult(
         ModelInterface $base,
         array $data,
         int $dirtyState = 0
     ): ModelInterface {
-        /**
-         * Clone the base record
-         */
-        $instance = clone $base;
-
-        /**
-         * Mark the object as persistent
-         */
-        $instance->setDirtyState($dirtyState);
-
-        foreach ($data as $key => $value) {
-            if (!is_string($key)) {
-                throw new InvalidDumpResultKey(get_class($base));
-            }
-
-            $instance->$key = $value;
-        }
-
-        /**
-         * Call afterFetch, this allows the developer to execute actions after a
-         * record is fetched from the database
-         */
-        $instance->fireEvent("afterFetch");
-
-        return $instance;
+        return CloneResult::cloneResult($base, $data, $dirtyState);
     }
 
     /**
@@ -917,14 +933,9 @@ abstract class Model extends AbstractInjectionAware implements
      * );
      *```
      *
-     * @param mixed     $base
-     * @param array     $data
-     * @param mixed     $columnMap
-     * @param int       $dirtyState
-     * @param bool|null $keepSnapshots
-     *
-     * @return ModelInterface|ResultInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_data $data
      */
     public static function cloneResultMap(
         mixed $base,
@@ -932,34 +943,50 @@ abstract class Model extends AbstractInjectionAware implements
         mixed $columnMap,
         int $dirtyState = 0,
         bool | null $keepSnapshots = null
-    ): ModelInterface | ResultInterface {
+    ): \Phalcon\Mvc\Model\ResultInterface | \Phalcon\Mvc\ModelInterface {
+        /**
+         * The resultsets pass the model instance they hydrate.
+         */
+        /** @var ModelInterface $base */
         $instance = clone $base;
 
-        if ($instance instanceof Model) {
-            $metaData          = $instance->getModelsMetaData();
-            $notNullAttributes = $metaData->getNotNullAttributes($instance);
-        } else {
-            $metaData          = null;
-            $notNullAttributes = [];
-        }
+        /**
+         * Declared private properties must be written via reflection during
+         * hydration - see Hydration\GetPrivateProperties
+         */
+        $privateProperties = GetPrivateProperties::getPrivateProperties(get_class($instance));
+
+        /**
+         * Read the not null attributes at the first null value only. Most
+         * rows have no null value.
+         */
+        $metaData          = null;
+        $notNullAttributes = null;
 
         // Change the dirty state to persistent
         $instance->setDirtyState($dirtyState);
 
         $callSetters = (bool) Settings::get("orm.call_setters_on_hydration");
 
-        $localMethods = [
-            "setConnectionService"      => 1,
-            "setDirtyState"             => 1,
-            "setEventsManager"          => 1,
-            "setReadConnectionService"  => 1,
-            "setOldSnapshotData"        => 1,
-            "setSchema"                 => 1,
-            "setSnapshotData"           => 1,
-            "setSource"                 => 1,
-            "setTransaction"            => 1,
-            "setWriteConnectionService" => 1,
-        ];
+        /**
+         * The list of the local methods is used only when the setters are
+         * called. The setting is off by default.
+         */
+        $localMethods = [];
+        if ($callSetters) {
+            $localMethods = [
+                "setConnectionService"      => 1,
+                "setDirtyState"             => 1,
+                "setEventsManager"          => 1,
+                "setReadConnectionService"  => 1,
+                "setOldSnapshotData"        => 1,
+                "setSchema"                 => 1,
+                "setSnapshotData"           => 1,
+                "setSource"                 => 1,
+                "setTransaction"            => 1,
+                "setWriteConnectionService" => 1,
+            ];
+        }
 
         /**
          * Assign the data in the model
@@ -970,8 +997,22 @@ abstract class Model extends AbstractInjectionAware implements
                 continue;
             }
 
-            if ($value === null && in_array($key, $notNullAttributes)) {
-                continue;
+            if ($value === null) {
+                if ($notNullAttributes === null) {
+                    if ($instance instanceof Model) {
+                        if ($metaData === null) {
+                            $metaData = $instance->getModelsMetaData();
+                        }
+
+                        $notNullAttributes = $metaData->getNotNullAttributes($instance);
+                    } else {
+                        $notNullAttributes = [];
+                    }
+                }
+
+                if (in_array($key, $notNullAttributes)) {
+                    continue;
+                }
             }
 
             if (!is_array($columnMap)) {
@@ -982,19 +1023,31 @@ abstract class Model extends AbstractInjectionAware implements
                         !isset($localMethods[$setter])
                     ) {
                         try {
-                            $instance->$setter($value);
+                            self::weakCall($instance, $setter, $value);
                         } catch (\TypeError) {
-                            self::assignCoercedValue($instance, $key, $value);
+                            if (isset($privateProperties[$key])) {
+                                $privateProperties[$key]->setValue($instance, $value);
+                            } else {
+                                self::weakWrite($instance, $key, $value);
+                            }
                         }
 
                         continue;
                     }
                 }
 
-                self::assignCoercedValue($instance, $key, $value);
+                if (isset($privateProperties[$key])) {
+                    $privateProperties[$key]->setValue($instance, $value);
+                } else {
+                    self::weakWrite($instance, $key, $value);
+                }
 
                 continue;
             }
+
+            // A column map value is an attribute name, or an array that
+            // holds the attribute name and the column type.
+            /** @var array<string, array{0: string, 1: int}|string> $columnMap */
 
             // Every field must be part of the column map
             if (!isset($columnMap[$key])) {
@@ -1025,6 +1078,15 @@ abstract class Model extends AbstractInjectionAware implements
             }
 
             if (!is_array($attribute)) {
+                /**
+                 * cphalcon gives a warning and does not set a property with a
+                 * numeric name
+                 */
+                if (!is_string($attribute)) {
+                    trigger_error('Property should be string', E_USER_WARNING);
+                    continue;
+                }
+
                 if ($callSetters) {
                     $setter = "set" . self::toCamelize($attribute);
                     if (
@@ -1032,25 +1094,36 @@ abstract class Model extends AbstractInjectionAware implements
                         !isset($localMethods[$setter])
                     ) {
                         try {
-                            $instance->$setter($value);
+                            self::weakCall($instance, $setter, $value);
                         } catch (\TypeError) {
-                            self::assignCoercedValue(
-                                $instance,
-                                $attribute,
-                                $value
-                            );
+                            if (isset($privateProperties[$attribute])) {
+                                $privateProperties[$attribute]->setValue(
+                                    $instance,
+                                    $value
+                                );
+                            } else {
+                                self::weakWrite($instance, $attribute, $value);
+                            }
                         }
 
                         continue;
                     }
                 }
 
-                self::assignCoercedValue($instance, $attribute, $value);
+                if (isset($privateProperties[$attribute])) {
+                    $privateProperties[$attribute]->setValue($instance, $value);
+                } else {
+                    self::weakWrite($instance, $attribute, $value);
+                }
 
                 continue;
             }
 
             if ($value != "" && $value !== null) {
+                /**
+                 * The row values come from the database, so they are scalar.
+                 */
+                /** @var scalar $value */
                 $castValue = match ($attribute[1]) {
                     Column::TYPE_INTEGER,
                     Column::TYPE_MEDIUMINTEGER,
@@ -1068,7 +1141,7 @@ abstract class Model extends AbstractInjectionAware implements
                     Column::TYPE_MULTILINESTRING,
                     Column::TYPE_MULTIPOLYGON,
                     Column::TYPE_GEOMETRYCOLLECTION => self::castSpatial($value),
-                    default                  => $value,
+                    default                         => $value,
                 };
             } else {
                 $castValue = match ($attribute[1]) {
@@ -1095,16 +1168,27 @@ abstract class Model extends AbstractInjectionAware implements
                     !isset($localMethods[$setter])
                 ) {
                     try {
-                        $instance->$setter($castValue);
+                        self::weakCall($instance, $setter, $castValue);
                     } catch (\TypeError) {
-                        $instance->$attributeName = $castValue;
+                        if (isset($privateProperties[$attributeName])) {
+                            $privateProperties[$attributeName]->setValue(
+                                $instance,
+                                $castValue
+                            );
+                        } else {
+                            self::weakWrite($instance, $attributeName, $castValue);
+                        }
                     }
 
                     continue;
                 }
             }
 
-            $instance->$attributeName = $castValue;
+            if (isset($privateProperties[$attributeName])) {
+                $privateProperties[$attributeName]->setValue($instance, $castValue);
+            } else {
+                self::weakWrite($instance, $attributeName, $castValue);
+            }
         }
 
         /**
@@ -1117,7 +1201,14 @@ abstract class Model extends AbstractInjectionAware implements
          */
         if ($keepSnapshots) {
             $instance->setSnapshotData($data, $columnMap);
-            $instance->setOldSnapshotData($instance->getSnapshotData());
+
+            /**
+             * Snapshots are a Model feature, so the instance is a Model here.
+             */
+            /** @var Model $instanceLocal */
+            $instanceLocal = $instance;
+
+            $instanceLocal->setOldSnapshotData($instanceLocal->getSnapshotData());
         }
 
         /**
@@ -1134,12 +1225,10 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Returns an hydrated result based on the data and the column map
      *
-     * @param array $data
-     * @param mixed $columnMap
-     * @param int   $hydrationMode
-     *
      * @return array|mixed|object
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_data $data
      */
     public static function cloneResultMapHydrate(
         array $data,
@@ -1175,7 +1264,7 @@ abstract class Model extends AbstractInjectionAware implements
      *
      * @param array|string|null $parameters
      *
-     * @return int|ResultsetInterface
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
     public static function count(
         mixed $parameters = null
@@ -1187,6 +1276,7 @@ abstract class Model extends AbstractInjectionAware implements
             unset($parameters["order"]);
         }
 
+        /** @var int|ResultsetInterface|string $result */
         $result = self::groupResult("COUNT", "rowcount", $parameters);
 
         if (is_string($result)) {
@@ -1355,7 +1445,7 @@ abstract class Model extends AbstractInjectionAware implements
      * $transaction2->rollback();
      * ```
      *
-     * @param array|string|int|null $parameters = {
+     * @param array|int|string|null $parameters = {
      *
      * @option string "conditions"
      * @option string "columns"
@@ -1374,7 +1464,9 @@ abstract class Model extends AbstractInjectionAware implements
      * @option ?bool  "hydration"
      * }
      *
-     * @return \Phalcon\Mvc\Model\Resultset<int, T>
+     * @return \Phalcon\Mvc\Model\Resultset<int, static>
+     *
+     * @phpstan-param mvc_model_parameters|int|string|null $parameters
      */
     public static function find(
         mixed $parameters = null
@@ -1389,7 +1481,7 @@ abstract class Model extends AbstractInjectionAware implements
             $params = $parameters;
         }
 
-        $query = static::getPreparedQuery($params);
+        $query = self::getPreparedQuery($params);
 
         /**
          * Execute the query passing the bind-params and casting-types
@@ -1399,10 +1491,26 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Define an hydration mode
          */
-        if (is_object($resultset) && isset($params["hydration"])) {
-            $resultset->setHydrateMode($params["hydration"]);
+        if (is_object($resultset)) {
+            /**
+             * A find always produces a resultset.
+             */
+            /** @var Resultset<int, static> $resultset */
+            if (isset($params["hydration"])) {
+                self::weakCall($resultset, 'setHydrateMode', $params["hydration"]);
+            }
+
+            /**
+             * Pre-load the requested relations. This has to happen before the
+             * resultset is iterated but after it is built: at this point the
+             * cursor has not been advanced, so materializing it is free.
+             */
+            if (isset($params["eager"])) {
+                self::loadEager($resultset, $params["eager"], $params);
+            }
         }
 
+        /** @var Resultset<int, static> $resultset */
         return $resultset;
     }
 
@@ -1432,7 +1540,7 @@ abstract class Model extends AbstractInjectionAware implements
      *
      * echo "The first virtual invoice name is ", $invoice->inv_title;
      *
-     * // behaviour with transaction
+     * // behavior with transaction
      * $myTransaction = new Transaction(\Phalcon\Di\Di::getDefault());
      * $myTransaction->begin();
      *
@@ -1472,7 +1580,7 @@ abstract class Model extends AbstractInjectionAware implements
      * );
      * ```
      *
-     * @param array|string|int|null $parameters = {
+     * @param array|int|string|null $parameters = {
      *
      * @option string "conditions"
      * @option string "columns"
@@ -1491,8 +1599,10 @@ abstract class Model extends AbstractInjectionAware implements
      * @option ?bool  "hydration"
      * }
      *
-     * @return T|Row|null
+     * @return Row|static|null
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_parameters|scalar|null $parameters
      */
     public static function findFirst(
         mixed $parameters = null
@@ -1507,7 +1617,32 @@ abstract class Model extends AbstractInjectionAware implements
             throw new InvalidFindParameters(get_called_class());
         }
 
-        $query = static::getPreparedQuery($params, 1);
+        $query = self::getPreparedQuery($params, 1);
+
+        /**
+         * A unique row is hydrated by the query itself, which leaves no point
+         * at which the relation map can be attached. The resultset is kept
+         * instead, pre-loaded, and reduced to its first row afterwards.
+         */
+        if (isset($params["eager"])) {
+            /**
+             * An eager find produces a simple resultset, which loadEager()
+             * requires.
+             */
+            /** @var Simple|null $resultset */
+            $resultset = $query->execute();
+
+            if (is_object($resultset)) {
+                self::loadEager($resultset, $params["eager"], $params);
+
+                /** @var Row|static|null $firstRow */
+                $firstRow = $resultset->getFirst();
+
+                return $firstRow;
+            }
+
+            return $resultset;
+        }
 
         /**
          * Return only the first row
@@ -1517,7 +1652,10 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Execute the query passing the bind-params and casting-types
          */
-        return $query->execute();
+        /** @var Row|static|null $result */
+        $result = $query->execute();
+
+        return $result;
     }
 
     /**
@@ -1545,11 +1683,11 @@ abstract class Model extends AbstractInjectionAware implements
      * echo "The maximum invoice id of paid invoices is ", $id, "\n";
      * ```
      *
-     * @param mixed|null $parameters
-     *
      * @return mixed
+     *
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
-    public static function maximum(mixed $parameters = null): mixed
+    public static function maximum(mixed $parameters = null)
     {
         return self::groupResult("MAX", "maximum", $parameters);
     }
@@ -1579,21 +1717,17 @@ abstract class Model extends AbstractInjectionAware implements
      * echo "The minimum invoice id of paid invoices is ", $id;
      * ```
      *
-     * @param mixed|null $parameters
-     *
      * @return mixed
+     *
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
-    public static function minimum(mixed $parameters = null): mixed
+    public static function minimum(mixed $parameters = null)
     {
         return self::groupResult("MIN", "minimum", $parameters);
     }
 
     /**
      * Create a criteria for a specific model
-     *
-     * @param DiInterface|null $container
-     *
-     * @return CriteriaInterface
      */
     public static function query(DiInterface | null $container = null): CriteriaInterface
     {
@@ -1608,6 +1742,7 @@ abstract class Model extends AbstractInjectionAware implements
          * Gets Criteria instance from DI container
          */
         if ($container instanceof DiInterface) {
+            /** @var CriteriaInterface $criteria */
             $criteria = $container->get(
                 "Phalcon\\Mvc\\Model\\Criteria"
             );
@@ -1648,12 +1783,11 @@ abstract class Model extends AbstractInjectionAware implements
      * echo "The total price of paid invoices is  ", $sum, "\n";
      * ```
      *
-     * @param mixed|null $parameters
-     *
-     * @return float|ResultsetInterface
+     * @phpstan-param mvc_model_parameters|string|null $parameters
      */
     public static function sum(mixed $parameters = null): float | ResultsetInterface
     {
+        /** @var float|ResultsetInterface|string|null $result */
         $result = self::groupResult("SUM", "sumatory", $parameters);
 
         if (is_string($result)) {
@@ -1670,22 +1804,24 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Generate a PHQL SELECT statement for an aggregate
      *
-     * @param string            $functionName
-     * @param string            $alias
-     * @param array|string|null $parameters
-     *
      * @return mixed
      */
     protected static function groupResult(
         string $functionName,
         string $alias,
-        array | string | null $parameters = null
-    ): mixed {
+        mixed $parameters = null
+    ) {
         $bindParams = [];
         $bindTypes  = [];
 
+        /**
+         * The ORM requires the default container and the manager it holds.
+         */
+        /** @var DiInterface $container */
         $container = Di::getDefault();
-        $manager   = $container->get("modelsManager");
+
+        /** @var ManagerInterface $manager */
+        $manager = $container->getShared("modelsManager");
 
         if (!is_array($parameters)) {
             $params = [];
@@ -1697,16 +1833,22 @@ abstract class Model extends AbstractInjectionAware implements
             $params = $parameters;
         }
 
+        /**
+         * The group, column and distinct parameters name PHQL columns.
+         */
+        /** @var string $groupColumn */
         $groupColumn = $params["column"] ?? "*";
 
         /**
          * Builds the columns to query according to the received parameters
          */
         if (isset($params["distinct"])) {
+            /** @var string $distinctColumn */
             $distinctColumn = $params["distinct"];
             $columns        = $functionName . "(DISTINCT " . $distinctColumn . ") AS " . $alias;
         } else {
             if (isset($params["group"])) {
+                /** @var string $groupColumns */
                 $groupColumns = $params["group"];
                 $columns      = $groupColumns . ", " . $functionName . "(" . $groupColumn . ") AS " . $alias;
             } else {
@@ -1727,6 +1869,7 @@ abstract class Model extends AbstractInjectionAware implements
         if (isset($params[self::TRANSACTION_INDEX])) {
             $transaction = $params[self::TRANSACTION_INDEX];
             if ($transaction instanceof TransactionInterface) {
+                /** @var Query $query */
                 $query->setTransaction($transaction);
             }
         }
@@ -1735,9 +1878,11 @@ abstract class Model extends AbstractInjectionAware implements
          * Check for bind parameters
          */
         if (isset($params["bind"])) {
+            /** @var mvc_model_bind_params $bindParams */
             $bindParams = $params["bind"];
 
             if (isset($params["bindTypes"])) {
+                /** @var mvc_model_bind_types $bindTypes */
                 $bindTypes = $params["bindTypes"];
             }
         }
@@ -1746,13 +1891,16 @@ abstract class Model extends AbstractInjectionAware implements
          * Pass the cache options to the query
          */
         if (isset($params["cache"])) {
+            /** @var mvc_model_cache_options $cache */
             $cache = $params["cache"];
+
             $query->cache($cache);
         }
 
         /**
          * Execute the query
          */
+        /** @var ResultsetInterface $resultset */
         $resultset = $query->execute($bindParams, $bindTypes);
 
         /**
@@ -1765,6 +1913,10 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Return only the value in the first result
          */
+        /**
+         * The aggregate is selected as a column, so the row is a Row object.
+         */
+        /** @var Row $firstRow */
         $firstRow = $resultset->getFirst();
 
         return $firstRow->$alias;
@@ -1773,11 +1925,11 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Try to check if the query must invoke a finder
      *
-     * @param string $method
-     * @param array  $arguments
-     *
-     * @return ModelInterface[]|ModelInterface|bool|void
+     * @return bool|ModelInterface|ModelInterface[]|void
      * @throws Exception
+     *
+     * @phpstan-param array<array-key, mixed> $arguments
+     * @phpstan-return false|int|ResultsetInterface|Row|static|null
      */
     final protected static function invokeFinder(
         string $method,
@@ -1887,75 +2039,10 @@ abstract class Model extends AbstractInjectionAware implements
         return $modelName::$type($params);
     }
 
-    /**
-     * Assigns a value to a model property replicating the coercive property
-     * write performed by the C extension. PDO adapters (notably PostgreSQL)
-     * return numeric columns as strings; cphalcon relies on the extension to
-     * coerce them to the property's declared scalar type on assignment. Under
-     * strict_types a direct write throws a TypeError, so when that happens we
-     * coerce the scalar value to the declared type and retry. Non-coercible
-     * cases are re-thrown unchanged.
-     *
-     * @param object $instance
-     * @param string $property
-     * @param mixed  $value
-     *
-     * @return void
-     */
-    private static function assignCoercedValue(
-        object $instance,
-        string $property,
-        mixed $value
-    ): void {
-        try {
-            $instance->$property = $value;
-        } catch (\TypeError $ex) {
-            if (!is_scalar($value) || !property_exists($instance, $property)) {
-                throw $ex;
-            }
-
-            $propertyType = (new \ReflectionProperty($instance, $property))
-                ->getType();
-
-            if (!$propertyType instanceof \ReflectionNamedType) {
-                throw $ex;
-            }
-
-            $instance->$property = match ($propertyType->getName()) {
-                "bool"   => (bool) $value,
-                "float"  => (float) $value,
-                "int"    => (int) $value,
-                "string" => (string) $value,
-                default  => throw $ex,
-            };
-        }
-    }
-
-    /**
-     * Attempts to find key case-insensitively
-     *
-     * @param array  $columnMap
-     * @param string $key
-     *
-     * @return string
-     */
-    private static function caseInsensitiveColumnMap(
-        array $columnMap,
-        string $key
-    ): string {
-        $keys = array_keys($columnMap);
-        foreach ($keys as $cmKey) {
-            if (strtolower($cmKey) == strtolower($key)) {
-                return $cmKey;
-            }
-        }
-
-        return $key;
-    }
-
     private static function castSpatial(mixed $value): mixed
     {
         try {
+            /** @var scalar $value */
             return (new WkbParser())->parse((string) $value);
         } catch (InvalidWkb) {
             return $value;
@@ -1965,26 +2052,32 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * shared prepare query logic for find and findFirst method
      *
-     * @param array|string|null $params
-     * @param mixed|null        $limit
-     *
-     * @return QueryInterface
+     * @phpstan-param int|null $limit
      */
     private static function getPreparedQuery(
-        array | string | null $params,
+        mixed $params,
         mixed $limit = null
     ): QueryInterface {
+        /**
+         * The ORM requires the default container and the manager it holds.
+         */
+        /** @var DiInterface $container */
         $container = Di::getDefault();
-        $manager   = $container->get("modelsManager");
+
+        /** @var ManagerInterface $manager */
+        $manager = $container->getShared("modelsManager");
 
         /**
-         * Builds a query with the passed parameters
+         * Builds a query with the passed parameters. The callers normalize the
+         * parameters into an array before they get here.
+         *
+         * @var mvc_model_parameters $params
          */
         $builder = $manager->createBuilder($params);
 
         $builder->from(get_called_class());
 
-        if ($limit != null) {
+        if ($limit !== null) {
             $builder->limit($limit);
         }
 
@@ -2002,6 +2095,7 @@ abstract class Model extends AbstractInjectionAware implements
             if (isset($params["bindTypes"])) {
                 $bindTypes = $params["bindTypes"];
                 if (is_array($bindTypes)) {
+                    /** @var mvc_model_bind_types $bindTypes */
                     $query->setBindTypes($bindTypes, true);
                 }
             }
@@ -2010,6 +2104,7 @@ abstract class Model extends AbstractInjectionAware implements
         if (isset($params[self::TRANSACTION_INDEX])) {
             $transaction = $params[self::TRANSACTION_INDEX];
             if ($transaction instanceof TransactionInterface) {
+                /** @var Query $query */
                 $query->setTransaction($transaction);
             }
         }
@@ -2018,11 +2113,60 @@ abstract class Model extends AbstractInjectionAware implements
          * Pass the cache options to the query
          */
         if (isset($params["cache"])) {
+            /** @var mvc_model_cache_options $cache */
             $cache = $params["cache"];
+
             $query->cache($cache);
         }
 
         return $query;
+    }
+
+    /**
+     * Pre-loads the relations named by the `eager` find parameter.
+     *
+     * @param mixed $eager array of relation paths, optionally
+     *                     `path => options`
+     *
+     * @phpstan-param object $resultset
+     * @phpstan-param mvc_model_parameters $params
+     */
+    private static function loadEager(
+        mixed $resultset,
+        mixed $eager,
+        array $params
+    ): void {
+        if (!is_array($eager)) {
+            throw new InvalidEagerParameter();
+        }
+
+        if (!($resultset instanceof Simple)) {
+            throw new UnsupportedEagerResultset(get_class($resultset));
+        }
+
+        if (
+            isset($params["hydration"]) &&
+            $params["hydration"] !== Resultset::HYDRATE_RECORDS
+        ) {
+            throw new UnsupportedEagerHydration();
+        }
+
+        /**
+         * The ORM requires the default container and the manager it holds.
+         */
+        /** @var DiInterface $container */
+        $container = Di::getDefault();
+
+        /** @var ManagerInterface $manager */
+        $manager = $container->getShared("modelsManager");
+
+        $loader = new Loader($manager);
+
+        $loader->loadResultset(
+            $resultset,
+            get_called_class(),
+            PathTree::parse($eager)
+        );
     }
 
     /**
@@ -2060,14 +2204,17 @@ abstract class Model extends AbstractInjectionAware implements
      *     }
      * }
      *```
-     *
-     * @param BehaviorInterface $behavior
-     *
-     * @return void
      */
     public function addBehavior(BehaviorInterface $behavior): void
     {
-        $this->modelsManager->addBehavior($this, $behavior);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->addBehavior($this, $behavior);
     }
 
     /**
@@ -2091,10 +2238,6 @@ abstract class Model extends AbstractInjectionAware implements
      *     }
      * }
      * ```
-     *
-     * @param MessageInterface $message
-     *
-     * @return ModelInterface
      */
     public function appendMessage(MessageInterface $message): ModelInterface
     {
@@ -2103,17 +2246,18 @@ abstract class Model extends AbstractInjectionAware implements
         return $this;
     }
 
-    /***
+    /**
      * Append messages to this model from another Model.
-     *
-     * @param ModelInterface $model
-     *
-     * @return void
      */
-    public function appendMessagesFrom(ModelInterface $model): void
+    public function appendMessagesFrom(mixed $model): void
     {
+        /**
+         * Only a model carries messages, and every caller passes one.
+         */
+        /** @var ModelInterface $model */
         $messages = $model->getMessages();
         if (!empty($messages)) {
+            /** @var iterable<MessageInterface> $messages */
             foreach ($messages as $message) {
                 if (is_object($message)) {
                     $message->setMetaData(
@@ -2175,12 +2319,9 @@ abstract class Model extends AbstractInjectionAware implements
      * );
      * ```
      *
-     * @param array      $data
-     * @param mixed|null $whiteList
-     * @param mixed|null $dataColumnMap
-     *
-     * @return ModelInterface
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_data $data
      */
     public function assign(
         array $data,
@@ -2194,6 +2335,7 @@ abstract class Model extends AbstractInjectionAware implements
 
         // apply column map for data, if exist
         if (is_array($dataColumnMap)) {
+            /** @var mvc_metadata_column_map $dataColumnMap */
             $dataMapped = [];
 
             foreach ($data as $key => $value) {
@@ -2216,12 +2358,14 @@ abstract class Model extends AbstractInjectionAware implements
         }
 
         foreach ($metaData->getAttributes($this) as $attribute) {
+            /** @var string $attribute */
             // Try to find case-insensitive key variant
             if (
+                is_array($columnMap) &&
                 !isset($columnMap[$attribute]) &&
                 Settings::get("orm.case_insensitive_column_map")
             ) {
-                $attribute = self::caseInsensitiveColumnMap(
+                $attribute = CaseInsensitiveColumnMap::caseInsensitiveColumnMap(
                     $columnMap,
                     $attribute
                 );
@@ -2236,6 +2380,7 @@ abstract class Model extends AbstractInjectionAware implements
 
                     continue;
                 } else {
+                    /** @var string $attributeField */
                     $attributeField = $columnMap[$attribute];
                 }
             } else {
@@ -2244,13 +2389,20 @@ abstract class Model extends AbstractInjectionAware implements
 
             // The value in the array passed
             // Check if we there is data for the field
-            if (isset($dataMapped[$attributeField])) {
+            //
+            // array_key_exists rather than isset: a null is a value the caller
+            // asked to assign, and isset() would skip it - leaving the previous
+            // value in place and making refresh() unable to restore a column to
+            // NULL. Matches Zephir's `fetch`, which succeeds on a present key
+            // whatever its value.
+            if (array_key_exists($attributeField, $dataMapped)) {
                 $value = $dataMapped[$attributeField];
                 // If white-list exists check if the attribute is on that list
-                if (is_array($whiteList)) {
-                    if (!in_array($attributeField, $whiteList)) {
-                        continue;
-                    }
+                if (
+                    is_array($whiteList) &&
+                    !in_array($attributeField, $whiteList)
+                ) {
+                    continue;
                 }
 
                 // Try to find a possible getter
@@ -2258,9 +2410,18 @@ abstract class Model extends AbstractInjectionAware implements
                     $rawValues[$attributeField] = $value;
                 } elseif (
                     $disableAssignSetters ||
-                    !$this->possibleSetter($attributeField, $value)
+                    !self::weakCallMethod($this, 'possibleSetter', [$attributeField, $value])
                 ) {
-                    $this->$attributeField = $value;
+                    /**
+                     * cphalcon gives a warning and does not set a property
+                     * with a numeric name
+                     */
+                    if (!is_string($attributeField)) {
+                        trigger_error('Property should be string', E_USER_WARNING);
+                        continue;
+                    }
+
+                    self::weakWrite($this, $attributeField, $value);
                 }
             }
         }
@@ -2299,7 +2460,6 @@ abstract class Model extends AbstractInjectionAware implements
      * $invoice->create();
      *```
      *
-     * @return bool
      * @throws Exception
      */
     public function create(): bool
@@ -2347,11 +2507,17 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      * ```
      *
-     * @return bool
      * @throws Exception
      */
     public function delete(): bool
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         $metaData        = $this->getModelsMetaData();
         $writeConnection = $this->getWriteConnection();
 
@@ -2386,7 +2552,7 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * We can't create dynamic SQL without a primary key
          */
-        if (!count($primaryKeys)) {
+        if (empty($primaryKeys)) {
             throw new PrimaryKeyRequired(get_class($this));
         }
 
@@ -2420,7 +2586,7 @@ abstract class Model extends AbstractInjectionAware implements
              * If the attribute is currently set in the object add it to the
              * conditions
              */
-            if (!property_exists($this, $attributeField)) {
+            if (!array_key_exists($attributeField, get_object_vars($this))) {
                 throw new PrimaryKeyAttributeNotSet($attributeField, get_class($this));
             }
 
@@ -2463,6 +2629,10 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Join the conditions in the array using an AND operator
          * Do the deletion
+         *
+         * The bind types come from the metadata as Column::BIND_* integers.
+         *
+         * @var array<int> $bindTypes
          */
         $success = $writeConnection->delete(
             $table,
@@ -2494,11 +2664,11 @@ abstract class Model extends AbstractInjectionAware implements
              * Mark the write connection service as written-to for the sticky
              * connection mechanism.
              */
-            $this->modelsManager->registerWrite($this);
+            $modelsManagerLocal->registerWrite($this);
 
             $this->related      = [];
             $this->dirtyRelated = [];
-            $this->modelsManager->clearReusableObjects();
+            $modelsManagerLocal->clearReusableObjects();
         }
 
         /**
@@ -2512,14 +2682,20 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Inserted or updates model instance, expects a visited list of objects.
      *
-     * @param CollectionInterface $visited
+     * @phpstan-param CollectionInterface<mixed> $visited
      *
-     * @return bool
      * @throws Exception
      * @throws ValidationFailed
      */
     public function doSave(CollectionInterface $visited): bool
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         $objId = (string)spl_object_id($this);
 
         if (true === $visited->has($objId)) {
@@ -2550,123 +2726,142 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Does it have unsaved related records
          */
-        $hasRelatedToSave = count($relatedToSave) > 0;
-
-        if (
-            $hasRelatedToSave &&
-            $this->preSaveRelatedRecords($writeConnection, $relatedToSave, $visited) === false
-        ) {
-            $this->syncRelated = [];
-
-            return false;
-        }
-
-        $schema = $this->getSchema();
-        $source = $this->getSource();
-
-        if ($schema) {
-            $table = [$schema, $source];
-        } else {
-            $table = $source;
-        }
+        $hasRelatedToSave = !empty($relatedToSave);
 
         /**
-         * We need to check if the record exists. Use the write connection
-         * to prevent replica lag
+         * preSaveRelatedRecords() begins the implicit transaction and
+         * postSaveRelatedRecords() commits it. An exception between the two
+         * must not leave the transaction open.
          */
-        $exists = $this->has($metaData, $writeConnection);
+        try {
+            if (
+                $hasRelatedToSave &&
+                $this->preSaveRelatedRecords($writeConnection, $relatedToSave, $visited) === false
+            ) {
+                $this->syncRelated = [];
 
-        if ($exists) {
-            $this->operationMade = self::OP_UPDATE;
-        } else {
-            $this->operationMade = self::OP_CREATE;
-        }
-
-        /**
-         * Clean the messages
-         */
-        $this->errorMessages = [];
-
-        /**
-         * Query the identity field
-         */
-        $identityField = $metaData->getIdentityField($this);
-
-        /**
-         * preSave() makes all the validations
-         */
-        if ($this->preSave($metaData, $exists, $identityField) === false) {
-            /**
-             * Rollback the current transaction if there was validation errors
-             */
-            if ($hasRelatedToSave) {
-                $writeConnection->rollback(false);
+                return false;
             }
 
-            $this->syncRelated = [];
+            $schema = $this->getSchema();
+            $source = $this->getSource();
 
-            /**
-             * Throw exceptions on failed saves?
-             */
-            if (Settings::get("orm.exception_on_failed_save")) {
-                /**
-                 * Launch a Phalcon\Mvc\Model\ValidationFailed to notify that
-                 * the save failed
-                 */
-                throw new ValidationFailed(
-                    $this,
-                    $this->getMessages()
-                );
-            }
-
-            return false;
-        }
-
-        /**
-         * Capture the current snapshot before the write so it can be restored
-         * if postSaveRelatedRecords later rolls back the transaction
-         */
-        $manager          = $this->getModelsManager();
-        $savedSnapshot    = $this->snapshot;
-        $savedOldSnapshot = $this->oldSnapshot;
-
-        /**
-         * Depending if the record exists we do an update or an insert operation
-         */
-        if ($exists) {
-            $success = $this->doLowUpdate($metaData, $writeConnection, $table);
-        } else {
-            $success = $this->doLowInsert(
-                $metaData,
-                $writeConnection,
-                $table,
-                $identityField
-            );
-        }
-
-        /**
-         * Change the dirty state to persistent
-         */
-        if (true === $success) {
-            $this->dirtyState = self::DIRTY_STATE_PERSISTENT;
-        }
-
-        if ($hasRelatedToSave) {
-            /**
-             * Rollbacks the implicit transaction if the master save has failed
-             */
-            if ($success === false) {
-                $writeConnection->rollback(false);
+            if ($schema) {
+                $table = [$schema, $source];
             } else {
+                $table = $source;
+            }
+
+            /**
+             * We need to check if the record exists. Use the write connection
+             * to prevent replica lag
+             */
+            $exists = $this->has($metaData, $writeConnection);
+
+            if ($exists) {
+                $this->operationMade = self::OP_UPDATE;
+            } else {
+                $this->operationMade = self::OP_CREATE;
+            }
+
+            /**
+             * Clean the messages
+             */
+            $this->errorMessages = [];
+
+            /**
+             * Query the identity field
+             */
+            /** @var bool|string $identityField */
+            $identityField = $metaData->getIdentityField($this);
+
+            /**
+             * preSave() makes all the validations
+             */
+            if ($this->preSave($metaData, $exists, $identityField) === false) {
+                $this->syncRelated = [];
+
                 /**
-                 * Save the post-related records
+                 * Throw exceptions on failed saves? The catch below rolls back
+                 * the current transaction
                  */
-                $success = $this->postSaveRelatedRecords(
+                if (Settings::get("orm.exception_on_failed_save")) {
+                    /**
+                     * Launch a Phalcon\Mvc\Model\ValidationFailed to notify that
+                     * the save failed
+                     */
+                    throw new ValidationFailed(
+                        $this,
+                        $this->getMessages()
+                    );
+                }
+
+                /**
+                 * Rollback the current transaction if there was validation errors
+                 */
+                if ($hasRelatedToSave) {
+                    $writeConnection->rollback(false);
+                }
+
+                return false;
+            }
+
+            /**
+             * Capture the current snapshot before the write so it can be restored
+             * if postSaveRelatedRecords later rolls back the transaction
+             */
+            $manager          = $this->getModelsManager();
+            $savedSnapshot    = $this->snapshot;
+            $savedOldSnapshot = $this->oldSnapshot;
+
+            /**
+             * Depending if the record exists we do an update or an insert operation
+             */
+            if ($exists) {
+                $success = $this->doLowUpdate($metaData, $writeConnection, $table);
+            } else {
+                $success = $this->doLowInsert(
+                    $metaData,
                     $writeConnection,
-                    $relatedToSave,
-                    $visited
+                    $table,
+                    $identityField
                 );
             }
+
+            /**
+             * Change the dirty state to persistent
+             */
+            if (true === $success) {
+                $this->dirtyState = self::DIRTY_STATE_PERSISTENT;
+            }
+
+            if ($hasRelatedToSave) {
+                /**
+                 * Rollbacks the implicit transaction if the master save has failed
+                 */
+                if ($success === false) {
+                    $writeConnection->rollback(false);
+                } else {
+                    /**
+                     * Save the post-related records
+                     */
+                    $success = $this->postSaveRelatedRecords(
+                        $writeConnection,
+                        $relatedToSave,
+                        $visited
+                    );
+                }
+            }
+        } catch (\Throwable $exception) {
+            /**
+             * Rollback the implicit transaction if it is still open. The
+             * paths that throw do not roll back before the throw.
+             */
+            if ($hasRelatedToSave && $writeConnection->isUnderTransaction()) {
+                $writeConnection->rollback(false);
+            }
+
+            throw $exception;
         }
 
         /**
@@ -2700,7 +2895,7 @@ abstract class Model extends AbstractInjectionAware implements
             }
 
             $this->related = [];
-            $this->modelsManager->clearReusableObjects();
+            $modelsManagerLocal->clearReusableObjects();
             $this->fireEvent("afterSave");
         }
 
@@ -2719,23 +2914,27 @@ abstract class Model extends AbstractInjectionAware implements
      * );
      *```
      *
-     * @return array
+     * @phpstan-return array<string, mixed>
      */
     public function dump(): array
     {
+        /** @var array<string, mixed> */
         return get_object_vars($this);
     }
 
     /**
      * Fires an event, implicitly calls behaviors and listeners in the events
      * manager are notified
-     *
-     * @param string $eventName
-     *
-     * @return bool|null
      */
     public function fireEvent(string $eventName): bool | null
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         /**
          * Check if there is a method with the same name of the event
          */
@@ -2743,47 +2942,11 @@ abstract class Model extends AbstractInjectionAware implements
             $this->$eventName();
         }
 
-        $container = $this->getDI();
-        if (
-            ($em = $this->getEventsManager()) &&
-            $eventObject = $container?->get('modelsEventFactory')->create($eventName, $this)
-        ) {
-            $logger = $this->getEventLogger($container);
-            foreach ([static::class, ...class_parents($this), ...class_implements($this)] as $className) {
-                // make sure that every event has a chance to be fired
-                try {
-                    // wildcard event
-                    $em->dispatch($eventObject, name: $className, source: $this);
-                } catch (Throwable $t) {
-                    $logger?->error(
-                        'Error processing model event',
-                        [
-                            'exception' => $t,
-                            'class' => $className,
-                            'event' => $eventName,
-                        ]
-                    );
-                }
-                try {
-                    // specific event
-                    $em->dispatch($eventObject, name: [$className, $eventName], source: $this);
-                } catch (Throwable $t) {
-                    $logger?->error(
-                        'Error processing model event',
-                        [
-                            'exception' => $t,
-                            'class' => $className,
-                            'event' => $eventName,
-                        ]
-                    );
-                }
-            }
-        }
-
         /**
          * Send a notification to the events manager
          */
-        return $this->modelsManager->notifyEvent(
+        /** @var bool|null */
+        return $modelsManagerLocal->notifyEvent(
             $eventName,
             $this
         );
@@ -2793,13 +2956,16 @@ abstract class Model extends AbstractInjectionAware implements
      * Fires an event, implicitly calls behaviors and listeners in the events
      * manager are notified
      * This method stops if one of the callbacks/listeners returns bool false
-     *
-     * @param string $eventName
-     *
-     * @return bool|null
      */
     public function fireEventCancel(string $eventName): bool | null
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         /**
          * Check if there is a method with the same name of the event
          */
@@ -2807,60 +2973,11 @@ abstract class Model extends AbstractInjectionAware implements
             return false;
         }
 
-        $container = $this->getDI();
-        if (
-            ($em = $this->getEventsManager()) &&
-            $eventObject = $container?->get('modelsEventFactory')->create($eventName, $this)
-        ) {
-            $logger = $this->getEventLogger($container);
-
-            foreach ([static::class, ...class_parents($this), ...class_implements($this)] as $className) {
-                // make sure that every event has a chance to be fired
-                try {
-                    // wildcard event
-                    $em->dispatch($eventObject, name: $className, source: $this);
-                } catch (Throwable $t) {
-                    $logger?->error(
-                        'Error processing model event',
-                        [
-                            'exception' => $t,
-                            'class' => $className,
-                            'event' => $eventName,
-                        ]
-                    );
-                }
-                try {
-                    // specific event
-                    $em->dispatch($eventObject, name: [$className, $eventName], source: $this);
-                } catch (Throwable $t) {
-                    $logger?->error(
-                        'Error processing model event',
-                        [
-                            'exception' => $t,
-                            'class' => $className,
-                            'event' => $eventName,
-                        ]
-                    );
-                }
-
-                if ($eventObject instanceof StoppableEventInterface && $eventObject->isPropagationStopped()) {
-                    break;
-                }
-            }
-        }
-
-        if (
-            isset($eventObject) &&
-            $eventObject instanceof StoppableEventInterface &&
-            $eventObject->isPropagationStopped()
-        ) {
-            return false;
-        }
-
         /**
          * Send a notification to the events manager
          */
-        return $this->modelsManager->notifyEvent(
+        /** @var bool|null */
+        return $modelsManagerLocal->notifyEvent(
             $eventName,
             $this
         );
@@ -2879,8 +2996,9 @@ abstract class Model extends AbstractInjectionAware implements
      * print_r($invoices->getChangedFields()); // ["deleted"]
      * ```
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return list<string>
      */
     public function getChangedFields(): array
     {
@@ -2913,13 +3031,21 @@ abstract class Model extends AbstractInjectionAware implements
          * Check every attribute in the model
          */
         $changed = [];
+
+        /**
+         * As the Zephir `fetch value, this->{name}`: a property is set when it
+         * has a value, null included. A typed property that was never set is
+         * not in this list.
+         */
+        $properties = get_object_vars($this);
+
         foreach ($allAttributes as $name => $item) {
             /**
              * If some attribute is not present in the snapshot, we assume the
-             * record as changed. array_key_exists() / property_exists() are
-             * used so a snapshot or model property that legitimately holds
-             * `null` (e.g. a nullable DB column loaded from a fresh row) is
-             * not mistaken for absent. [#17042]
+             * record as changed. array_key_exists() is used so a snapshot or
+             * model property that legitimately holds `null` (e.g. a nullable
+             * DB column loaded from a fresh row) is not mistaken for absent.
+             * [#17042]
              */
             if (!array_key_exists($name, $snapshot)) {
                 $changed[] = $name;
@@ -2929,9 +3055,10 @@ abstract class Model extends AbstractInjectionAware implements
 
             /**
              * If some attribute is not present in the model, we assume the
-             * record as changed
+             * record as changed. cphalcon cannot read a property with a
+             * numeric name, thus that attribute is also changed.
              */
-            if (!property_exists($this, $name)) {
+            if (!is_string($name) || !array_key_exists($name, $properties)) {
                 $changed[] = $name;
 
                 continue;
@@ -2953,8 +3080,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Returns one of the DIRTY_STATE_* constants telling if the record exists
      * in the database or not
-     *
-     * @return int
      */
     public function getDirtyState(): int
     {
@@ -2963,12 +3088,17 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Returns the custom events manager or null if there is no custom events manager
-     *
-     * @return EventsManagerInterface|null
      */
     public function getEventsManager(): EventsManagerInterface | null
     {
-        return $this->modelsManager->getCustomEventsManager($this);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var Manager $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        return $modelsManagerLocal->getCustomEventsManager($this);
     }
 
     /**
@@ -2994,11 +3124,11 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      * ```
      *
-     * @param array|string|null $filter
-     *
      * @return array|MessageInterface[]
+     *
+     * @phpstan-return mvc_model_messages
      */
-    public function getMessages(array | string | null $filter = null): array
+    public function getMessages(mixed $filter = null): array
     {
         if ((is_string($filter) || is_array($filter)) && !empty($filter)) {
             $filtered = [];
@@ -3021,16 +3151,20 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Returns the models manager related to the entity instance
-     *
-     * @return ManagerInterface
      */
     public function getModelsManager(): ManagerInterface
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface */
         return $this->modelsManager;
     }
 
     /**
-     * @return MetaDataInterface
+     * {@inheritdoc}
+     *
      * @throws Exception
      */
     public function getModelsMetaData(): MetaDataInterface
@@ -3039,7 +3173,10 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * Obtain the models-metadata service from the DI
              */
-            $metaData = $this->container->get("modelsMetadata");
+            /** @var DiInterface $containerLocal */
+            $containerLocal = $this->container;
+
+            $metaData = $containerLocal->getShared("modelsMetadata");
 
             if (!is_object($metaData)) {
                 throw new InvalidModelsMetadataService(get_class($this));
@@ -3048,6 +3185,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * Update the models-metadata property
              */
+            /** @var MetaDataInterface $metaData */
             $this->modelsMetaData = $metaData;
         }
 
@@ -3057,7 +3195,7 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Returns the internal old snapshot data
      *
-     * @return array
+     * @phpstan-return mvc_model_snapshot
      */
     public function getOldSnapshotData(): array
     {
@@ -3067,8 +3205,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Returns the type of the latest operation performed by the ORM
      * Returns one of the OP_* class constants
-     *
-     * @return int
      */
     public function getOperationMade(): int
     {
@@ -3077,46 +3213,60 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Gets the connection used to read data for the model
-     *
-     * @return AdapterInterface
      */
     final public function getReadConnection(): AdapterInterface
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         if ($this->transaction !== null) {
             return $this->transaction->getConnection();
         }
 
-        return $this->modelsManager->getReadConnection($this);
+        return $modelsManagerLocal->getReadConnection($this);
     }
 
     /**
      * Returns the DependencyInjection connection service name used to read data
      * related the model
-     *
-     * @return string
      */
     final public function getReadConnectionService(): string
     {
-        return $this->modelsManager->getReadConnectionService($this);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        return $modelsManagerLocal->getReadConnectionService($this);
     }
 
     /**
      * Returns related records based on defined relations
      *
-     * @param string     $alias
-     * @param mixed|null $arguments
-     *
      * @return mixed
      * @throws Exception
      */
-    public function getRelated(string $alias, mixed $arguments = null): mixed
+    public function getRelated(string $alias, mixed $arguments = null)
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         /**
          * Query the relation by alias
          */
         $className  = get_class($this);
         $lowerAlias = strtolower($alias);
-        $relation   = $this->modelsManager->getRelationByAlias(
+        $relation   = $modelsManagerLocal->getRelationByAlias(
             $className,
             $lowerAlias
         );
@@ -3129,27 +3279,35 @@ abstract class Model extends AbstractInjectionAware implements
          * If there are any arguments, Manager with handle the caching of the records
          */
         if ($arguments === null) {
-//            /**
-//             * If the related records are already in cache and the relation is reusable,
-//             * we return the cached records.
-//             */
-//            if relation->isReusable() && this->isRelationshipLoaded(lowerAlias) {
-//                $result = $this->related[lowerAlias];
-//            } else {
-//                /**
-//                 * Call the 'getRelationRecords' in the models manager.
-//                 */
-//                $result = manager->getRelationRecords(relation, this, arguments);
-//
-//                /**
-//                 * We store relationship objects in the related cache if there were no arguments.
-//                 */
-//                $this->related[lowerAlias] = result;
-//            }
+            //            /**
+            //             * If the related records are already in cache and the relation is reusable,
+            //             * we return the cached records.
+            //             */
+            //            if relation->isReusable() && this->isRelationshipLoaded(lowerAlias) {
+            //                $result = $this->related[lowerAlias];
+            //            } else {
+            //                /**
+            //                 * Call the 'getRelationRecords' in the models manager.
+            //                 */
+            //                $result = manager->getRelationRecords(relation, this, arguments);
+            //
+            //                /**
+            //                 * We store relationship objects in the related cache if there were no arguments.
+            //                 */
+            //                $this->related[lowerAlias] = result;
+            //            }
             if (isset($this->dirtyRelated[$lowerAlias])) {
                 return $this->dirtyRelated[$lowerAlias];
             }
-            if (isset($this->related[$lowerAlias])) {
+
+            /**
+             * array_key_exists rather than isset: a to-one relation that
+             * resolves to no record caches a null, and isset() would treat
+             * that as "never loaded" and re-query on every access. The
+             * dirtyRelated check above deliberately keeps isset() - clearing a
+             * relation by assigning null must fall through, see #16611.
+             */
+            if (array_key_exists($lowerAlias, $this->related)) {
                 return $this->related[$lowerAlias];
             }
 
@@ -3160,7 +3318,7 @@ abstract class Model extends AbstractInjectionAware implements
              * the models manager needs to calculate the unique key from
              * the passed arguments and then check its internal cache
              */
-            $result = $this->modelsManager->getRelationRecords($relation, $this, $arguments);
+            $result = $modelsManagerLocal->getRelationRecords($relation, $this, $arguments);
 
             /**
              * We store relationship objects in the related cache if there were no arguments.
@@ -3171,7 +3329,8 @@ abstract class Model extends AbstractInjectionAware implements
              * Individually queried related records are handled by Manager.
              * The Manager also checks and stores reusable records.
              */
-            $result = $this->modelsManager->getRelationRecords($relation, $this, $arguments);
+            /** @var mvc_model_parameters|string $arguments */
+            $result = $modelsManagerLocal->getRelationRecords($relation, $this, $arguments);
         }
 
         return $result;
@@ -3179,18 +3338,23 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Returns schema name where the mapped table is located
-     *
-     * @return string|null
      */
     final public function getSchema(): string | null
     {
-        return $this->modelsManager->getModelSchema($this);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        return $modelsManagerLocal->getModelSchema($this);
     }
 
     /**
      * Returns the internal snapshot data
      *
-     * @return array
+     * @phpstan-return mvc_model_snapshot
      */
     public function getSnapshotData(): array
     {
@@ -3199,17 +3363,19 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Returns the table name mapped in the model
-     *
-     * @return string
      */
     final public function getSource(): string
     {
-        return $this->modelsManager->getModelSource($this);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        return $modelsManagerLocal->getModelSource($this);
     }
 
-    /**
-     * @return TransactionInterface|null
-     */
     public function getTransaction(): TransactionInterface | null
     {
         return $this->transaction;
@@ -3231,8 +3397,9 @@ abstract class Model extends AbstractInjectionAware implements
      * print_r($invoices->getUpdatedFields()); // ["deleted"]
      * ```
      *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return list<string>
      */
     public function getUpdatedFields(): array
     {
@@ -3272,27 +3439,37 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Gets the connection used to write data to the model
-     *
-     * @return AdapterInterface
      */
     final public function getWriteConnection(): AdapterInterface
     {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         if ($this->transaction !== null) {
             return $this->transaction->getConnection();
         }
 
-        return $this->modelsManager->getWriteConnection($this);
+        return $modelsManagerLocal->getWriteConnection($this);
     }
 
     /**
      * Returns the DependencyInjection connection service name used to write
      * data related to the model
-     *
-     * @return string
      */
     final public function getWriteConnectionService(): string
     {
-        return $this->modelsManager->getWriteConnectionService($this);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        return $modelsManagerLocal->getWriteConnectionService($this);
     }
 
     /**
@@ -3316,10 +3493,10 @@ abstract class Model extends AbstractInjectionAware implements
      *```
      *
      * @param array|string $fieldName
-     * @param bool         $allFields
      *
-     * @return bool
      * @throws Exception
+     *
+     * @phpstan-param list<string>|string|null $fieldName
      */
     public function hasChanged(
         mixed $fieldName = null,
@@ -3341,16 +3518,14 @@ abstract class Model extends AbstractInjectionAware implements
                 return $intersect == $fieldName;
             }
 
-            return count($intersect) > 0;
+            return !empty($intersect);
         }
 
-        return count($changedFields) > 0;
+        return !empty($changedFields);
     }
 
     /**
      * Checks if the object has internal snapshot data
-     *
-     * @return bool
      */
     public function hasSnapshotData(): bool
     {
@@ -3361,10 +3536,6 @@ abstract class Model extends AbstractInjectionAware implements
      * Check if a specific attribute was updated
      * This only works if the model is keeping data snapshots
      *
-     * @param mixed|null $fieldName
-     * @param bool       $allFields
-     *
-     * @return bool
      * @throws Exception
      */
     public function hasUpdated(
@@ -3381,15 +3552,16 @@ abstract class Model extends AbstractInjectionAware implements
         }
 
         if (is_array($fieldName)) {
+            /** @var list<string> $fieldName */
             $intersect = array_intersect($fieldName, $updatedFields);
             if ($allFields) {
                 return $intersect == $fieldName;
             }
 
-            return count($intersect) > 0;
+            return !empty($intersect);
         }
 
-        return count($updatedFields) > 0;
+        return !empty($updatedFields);
     }
 
     /**
@@ -3411,14 +3583,13 @@ abstract class Model extends AbstractInjectionAware implements
      * $invoice->ordersProducts = [new OrdersProducts()];
      * var_dump($invoice->isRelationshipLoaded('ordersProducts')); // false
      * ```
-     *
-     * @param string $relationshipAlias
-     *
-     * @return bool
      */
     public function isRelationshipLoaded(string $relationshipAlias): bool
     {
-        return isset($this->related[strtolower($relationshipAlias)]);
+        return array_key_exists(
+            strtolower($relationshipAlias),
+            $this->related
+        );
     }
 
     /**
@@ -3428,7 +3599,7 @@ abstract class Model extends AbstractInjectionAware implements
      * echo json_encode($invoice);
      *```
      *
-     * @return array
+     * @phpstan-return array<string, mixed>
      */
     public function jsonSerialize(): array
     {
@@ -3442,11 +3613,9 @@ abstract class Model extends AbstractInjectionAware implements
      * echo $invoice->readAttribute("name");
      * ```
      *
-     * @param string $attribute
-     *
      * @return mixed
      */
-    public function readAttribute(string $attribute): mixed
+    public function readAttribute(string $attribute)
     {
         if (!isset($this->$attribute)) {
             return null;
@@ -3458,7 +3627,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Refreshes the model attributes re-querying the record from the database
      *
-     * @return ModelInterface
      * @throws Exception
      */
     public function refresh(): ModelInterface
@@ -3469,7 +3637,13 @@ abstract class Model extends AbstractInjectionAware implements
 
         $metaData       = $this->getModelsMetaData();
         $readConnection = $this->getReadConnection();
-        $manager        = $this->modelsManager;
+
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $manager */
+        $manager = $this->modelsManager;
 
         $schema = $this->getSchema();
         $source = $this->getSource();
@@ -3532,6 +3706,7 @@ abstract class Model extends AbstractInjectionAware implements
          * Assign the resulting array to the this object
          */
         if (is_array($row)) {
+            /** @var array<string, mixed> $row */
             $columnMap = $metaData->getColumnMap($this);
 
             $this->assign($row, null, $columnMap);
@@ -3569,7 +3744,6 @@ abstract class Model extends AbstractInjectionAware implements
      * $invoice->save();
      *```
      *
-     * @return bool
      * @throws Exception
      * @throws ValidationFailed
      */
@@ -3584,7 +3758,6 @@ abstract class Model extends AbstractInjectionAware implements
      * Serializes the object ignoring connections, services, related objects or
      * static properties
      *
-     * @return string|null
      * @throws Exception
      */
     public function serialize(): string | null
@@ -3599,7 +3772,7 @@ abstract class Model extends AbstractInjectionAware implements
 
         if (
             $manager->isKeepingSnapshots($this) &&
-            $this->snapshot != null &&
+            $this->snapshot !== null &&
             $attributes != $this->snapshot
         ) {
             $snapshot = $this->snapshot;
@@ -3616,14 +3789,17 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Sets the DependencyInjection connection service name
-     *
-     * @param string $connectionService
-     *
-     * @return void
      */
     final public function setConnectionService(string $connectionService): void
     {
-        $this->modelsManager->setConnectionService(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->setConnectionService(
             $this,
             $connectionService
         );
@@ -3631,12 +3807,8 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Sets the dirty state of the object using one of the DIRTY_STATE_* constants
-     *
-     * @param int $dirtyState
-     *
-     * @return ModelInterface|bool
      */
-    public function setDirtyState(int $dirtyState): ModelInterface | bool
+    public function setDirtyState(int $dirtyState): bool | ModelInterface
     {
         $this->dirtyState = $dirtyState;
 
@@ -3646,13 +3818,18 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Sets a custom events manager
      *
-     * @param EventsManagerInterface $eventsManager
-     *
      * @return void
      */
     public function setEventsManager(EventsManagerInterface $eventsManager)
     {
-        $this->modelsManager->setCustomEventsManager($this, $eventsManager);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var Manager $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->setCustomEventsManager($this, $eventsManager);
     }
 
     /**
@@ -3660,11 +3837,13 @@ abstract class Model extends AbstractInjectionAware implements
      * This method is used internally to set old snapshot data when the model
      * was set up to keep snapshot data
      *
-     * @param array      $data
      * @param array|null $columnMap
      *
      * @return void
      * @throws Exception
+     *
+     * @phpstan-param array<string, mixed> $data
+     * @phpstan-param mvc_hydration_column_map|null $columnMap
      */
     public function setOldSnapshotData(array $data, mixed $columnMap = null)
     {
@@ -3712,22 +3891,49 @@ abstract class Model extends AbstractInjectionAware implements
             $snapshot = $data;
         }
 
+        /** @var mvc_model_snapshot $snapshot */
         $this->oldSnapshot = $snapshot;
     }
 
     /**
      * Sets the DependencyInjection connection service name used to read data
-     *
-     * @param string $connectionService
-     *
-     * @return void
      */
     final public function setReadConnectionService(string $connectionService): void
     {
-        $this->modelsManager->setReadConnectionService(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->setReadConnectionService(
             $this,
             $connectionService
         );
+    }
+
+    /**
+     * Stores related records in the relation cache, so that a subsequent
+     * getRelated() or property access returns them without querying.
+     *
+     * This is the write side of the cache getRelated() already reads. The value
+     * lands in `related`, never in `dirtyRelated`.
+     *
+     * That is not the same as leaving save() untouched. collectRelatedToSave()
+     * promotes a `related` entry into `dirtyRelated` when the entry is a single
+     * ModelInterface that is new or has changed, so passing such a record here
+     * does cascade on the next save(). Arrays, resultsets, and unchanged
+     * records carrying snapshot data are skipped - which is why eager loading,
+     * the caller this exists for, never triggers a cascade.
+     *
+     * @param mixed $records ModelInterface, Row, ResultsetInterface or null
+     */
+    public function setRelated(string $alias, mixed $records): ModelInterface
+    {
+        $this->related[strtolower($alias)] = $records;
+
+        return $this;
     }
 
     /**
@@ -3735,11 +3941,9 @@ abstract class Model extends AbstractInjectionAware implements
      * This method is used internally to set snapshot data when the model was
      * set up to keep snapshot data
      *
-     * @param array      $data
-     * @param array|null $columnMap
-     *
-     * @return void
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_data $data
      */
     public function setSnapshotData(array $data, mixed $columnMap = null): void
     {
@@ -3747,6 +3951,11 @@ abstract class Model extends AbstractInjectionAware implements
          * Build the snapshot based on a column map
          */
         if (is_array($columnMap)) {
+            /**
+             * The guard above proves the map, so it can be read as one here
+             * without narrowing the parameter, which is `var` in Zephir.
+             */
+            /** @var mvc_hydration_column_map $columnMap */
             $snapshot = [];
 
             foreach ($data as $key => $value) {
@@ -3758,8 +3967,12 @@ abstract class Model extends AbstractInjectionAware implements
                 }
 
                 // Try to find case-insensitive key variant
-                if (!isset($columnMap[$key]) && Settings::get("orm.case_insensitive_column_map")) {
-                    $key = self::caseInsensitiveColumnMap($columnMap, $key);
+                if (
+                    is_array($columnMap) &&
+                    !isset($columnMap[$key]) &&
+                    Settings::get("orm.case_insensitive_column_map")
+                ) {
+                    $key = CaseInsensitiveColumnMap::caseInsensitiveColumnMap($columnMap, $key);
                 }
 
                 /**
@@ -3794,6 +4007,7 @@ abstract class Model extends AbstractInjectionAware implements
         }
 
 
+        /** @var mvc_model_snapshot $snapshot */
         $this->snapshot = $snapshot;
     }
 
@@ -3819,15 +4033,18 @@ abstract class Model extends AbstractInjectionAware implements
      * $post->setSync(["tags", "categories"], false)->save();
      *```
      *
-     * @param string|array|null $elements
-     * @param bool              $enabled
+     * @param array|string|null $elements
      *
-     * @return ModelInterface
+     * @phpstan-param array<array-key, mixed> $elements
      */
     public function setSync(
         mixed $elements = null,
         bool $enabled = true
     ): ModelInterface {
+        /**
+         * An element is a relation alias, or the "*" wildcard.
+         */
+        /** @var array<array-key, string>|string|null $elements */
         if ($elements === null || $elements === "*") {
             $this->syncRelated["*"] = $enabled;
 
@@ -3836,13 +4053,17 @@ abstract class Model extends AbstractInjectionAware implements
 
         if (is_array($elements)) {
             foreach ($elements as $alias) {
-                $this->syncRelated[strtolower($alias)] = $enabled;
+                /** @var string $lowerAlias */
+                $lowerAlias                     = self::weakCallArray('strtolower', [$alias]);
+                $this->syncRelated[$lowerAlias] = $enabled;
             }
 
             return $this;
         }
 
-        $this->syncRelated[strtolower($elements)] = $enabled;
+        /** @var string $lowerElements */
+        $lowerElements                     = self::weakCallArray('strtolower', [$elements]);
+        $this->syncRelated[$lowerElements] = $enabled;
 
         return $this;
     }
@@ -3885,10 +4106,6 @@ abstract class Model extends AbstractInjectionAware implements
      *     echo "Failed, reason: ", $e->getMessage();
      * }
      *```
-     *
-     * @param TransactionInterface $transaction
-     *
-     * @return ModelInterface
      */
     public function setTransaction(TransactionInterface $transaction): ModelInterface
     {
@@ -3899,14 +4116,17 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Sets the DependencyInjection connection service name used to write data
-     *
-     * @param string $connectionService
-     *
-     * @return void
      */
     final public function setWriteConnectionService(string $connectionService): void
     {
-        $this->modelsManager->setWriteConnectionService(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->setWriteConnectionService(
             $this,
             $connectionService
         );
@@ -3914,10 +4134,6 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Skips the current operation forcing a success state
-     *
-     * @param bool $skip
-     *
-     * @return void
      */
     public function skipOperation(bool $skip): void
     {
@@ -3933,15 +4149,13 @@ abstract class Model extends AbstractInjectionAware implements
      * );
      *```
      *
-     * @param mixed $columns
-     * @param bool  $useGetter
-     *
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return array<string, mixed>
      */
     public function toArray(
         mixed $columns = null,
-        bool $useGetter = true
+        mixed $useGetter = true
     ): array {
         $data      = [];
         $metaData  = $this->getModelsMetaData();
@@ -3957,7 +4171,7 @@ abstract class Model extends AbstractInjectionAware implements
                     !isset($columnMap[$attribute]) &&
                     Settings::get("orm.case_insensitive_column_map")
                 ) {
-                    $attribute = self::caseInsensitiveColumnMap(
+                    $attribute = CaseInsensitiveColumnMap::caseInsensitiveColumnMap(
                         $columnMap,
                         $attribute
                     );
@@ -3980,6 +4194,15 @@ abstract class Model extends AbstractInjectionAware implements
                 is_array($columns) &&
                 !in_array($attributeField, $columns)
             ) {
+                continue;
+            }
+
+            /**
+             * cphalcon cannot read a property with a numeric name
+             */
+            if (!is_string($attributeField)) {
+                $data[$attributeField] = null;
+
                 continue;
             }
 
@@ -4014,8 +4237,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Unserializes the object from a serialized string
      *
-     * @param string $data
-     *
      * @return void
      * @throws Exception
      */
@@ -4046,7 +4267,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * Gets the default modelsManager service
              */
-            $manager = $container->get("modelsManager");
+            $manager = $container->getShared("modelsManager");
 
             if (!is_object($manager)) {
                 throw new InvalidModelsManagerService(get_class($this));
@@ -4055,6 +4276,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * Update the models manager
              */
+            /** @var ManagerInterface $manager */
             $this->modelsManager = $manager;
 
             /**
@@ -4074,13 +4296,19 @@ abstract class Model extends AbstractInjectionAware implements
              * Fetch serialized props
              */
             if (isset($attributes["attributes"])) {
+                /** @var array<string, mixed> $properties */
                 $properties = $attributes["attributes"];
                 /**
                  * Update the objects properties
                  */
                 foreach ($properties as $key => $value) {
+                    if (!is_string($key)) {
+                        trigger_error('Property should be string', E_USER_WARNING);
+                        continue;
+                    }
+
                     try {
-                        $this->$key = $value;
+                        self::weakWrite($this, $key, $value);
                     } catch (\TypeError) {
                     }
                 }
@@ -4092,7 +4320,9 @@ abstract class Model extends AbstractInjectionAware implements
              * Fetch serialized dirtyState
              */
             if (isset($attributes["dirtyState"])) {
-                $this->dirtyState = $attributes["dirtyState"];
+                /** @var int $dirtyState */
+                $dirtyState       = $attributes["dirtyState"];
+                $this->dirtyState = $dirtyState;
             }
 
             /**
@@ -4100,7 +4330,9 @@ abstract class Model extends AbstractInjectionAware implements
              */
             if ($manager->isKeepingSnapshots($this)) {
                 if (isset($attributes["snapshot"])) {
-                    $this->snapshot = $attributes["snapshot"];
+                    /** @var array<string, mixed> $snapshot */
+                    $snapshot       = $attributes["snapshot"];
+                    $this->snapshot = $snapshot;
                 } else {
                     $this->snapshot = $properties;
                 }
@@ -4130,8 +4362,6 @@ abstract class Model extends AbstractInjectionAware implements
      *     When retrieving the record with `findFirst()`, you need to get the full
      *     object back (no `columns` definition) but also retrieve it using the
      *     primary key. If not, the ORM will issue an `INSERT` instead of `UPDATE`.
-     *
-     * @return bool
      */
     public function update(): bool
     {
@@ -4194,12 +4424,10 @@ abstract class Model extends AbstractInjectionAware implements
      *     }
      * }
      *```
-     *
-     * @return bool
      */
     public function validationHasFailed(): bool
     {
-        return count($this->errorMessages) > 0;
+        return !empty($this->errorMessages);
     }
 
     /**
@@ -4208,15 +4436,10 @@ abstract class Model extends AbstractInjectionAware implements
      *```php
      * $invoice->writeAttribute("name", "Rosey");
      *```
-     *
-     * @param string $attribute
-     * @param mixed  $value
-     *
-     * @return void
      */
     public function writeAttribute(string $attribute, mixed $value): void
     {
-        $this->$attribute = $value;
+        self::weakWrite($this, $attribute, $value);
     }
 
     /**
@@ -4237,10 +4460,9 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param array $attributes
-     *
-     * @return void
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_attributes $attributes
      */
     protected function allowEmptyStringValues(array $attributes): void
     {
@@ -4273,10 +4495,8 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param mixed  $fields
-     * @param string $referenceModel
      * @param string $referencedFields
-     * @param array  $options {
+     * @param array  $options          {
      *
      * @option bool   "reusable"
      * @option string "alias"
@@ -4303,7 +4523,7 @@ abstract class Model extends AbstractInjectionAware implements
      * @option string "hydration"
      * }
      *
-     * @return Relation
+     * @phpstan-param mvc_relation_options $options
      */
     protected function belongsTo(
         mixed $fields,
@@ -4311,7 +4531,15 @@ abstract class Model extends AbstractInjectionAware implements
         mixed $referencedFields,
         array $options = []
     ): Relation {
-        return $this->modelsManager->addBelongsTo(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        /** @var Relation */
+        return $modelsManagerLocal->addBelongsTo(
             $this,
             $fields,
             $referenceModel,
@@ -4325,7 +4553,7 @@ abstract class Model extends AbstractInjectionAware implements
      *
      * @return void
      */
-    protected function cancelOperation(): void
+    protected function cancelOperation()
     {
         if ($this->operationMade == self::OP_DELETE) {
             $this->fireEvent("notDeleted");
@@ -4338,14 +4566,17 @@ abstract class Model extends AbstractInjectionAware implements
      * Reads "belongs to" relations and check the virtual foreign keys when
      * inserting or updating records to verify that inserted/updated values are
      * present in the related entity
-     *
-     * @return bool
      */
     final protected function checkForeignKeysRestrict(): bool
     {
         /**
          * Get the models manager
          */
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $manager */
         $manager = $this->modelsManager;
 
         /**
@@ -4367,6 +4598,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * By default action is restrict
              */
+            /** @var mvc_model_foreign_key $foreignKey */
             $action = Relation::ACTION_RESTRICT;
 
             /**
@@ -4416,6 +4648,10 @@ abstract class Model extends AbstractInjectionAware implements
 
                 $validateWithNulls = $numberNull == count($fields);
             } else {
+                /**
+                 * A single field pairs with a single referenced field.
+                 */
+                /** @var string $referencedFields */
                 $value = $this->$fields ?? null;
 
                 $conditions[] = "[" . $referencedFields . "] = ?0";
@@ -4476,19 +4712,30 @@ abstract class Model extends AbstractInjectionAware implements
 
                 /**
                  * Create a message
+                 *
+                 * A composite foreign key names every field it covers.
                  */
-                $this->appendMessage(
-                    new Message(
+                if (is_array($fields)) {
+                    $messageField = implode(", ", $fields);
+                } else {
+                    $messageField = $fields;
+                }
+
+                /** @var Message $constraintMessage */
+                $constraintMessage = self::weakNew(
+                    Message::class,
+                    [
                         $message,
-                        $fields,
+                        $messageField,
                         "ConstraintViolation",
                         0,
                         [
                             "model"          => get_class($this),
                             "referenceModel" => $relation->getReferencedModel(),
-                        ]
-                    )
+                        ],
+                    ]
                 );
+                $this->appendMessage($constraintMessage);
 
                 $error = true;
 
@@ -4515,7 +4762,6 @@ abstract class Model extends AbstractInjectionAware implements
      * Reads both "hasMany" and "hasOne" relations and checks the virtual
      * foreign keys (cascade) when deleting records
      *
-     * @return bool
      * @throws Exception
      */
     final protected function checkForeignKeysReverseCascade(): bool
@@ -4523,6 +4769,11 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * Get the models manager
          */
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $manager */
         $manager = $this->modelsManager;
 
         /**
@@ -4549,7 +4800,10 @@ abstract class Model extends AbstractInjectionAware implements
              * Try to find a different action in the foreign key's options
              */
             if (is_array($foreignKey) && isset($foreignKey["action"])) {
-                $action = (int)$foreignKey["action"];
+                /** @var int|string $foreignKeyAction */
+                $foreignKeyAction = $foreignKey["action"];
+
+                $action = (int)$foreignKeyAction;
             }
 
             /**
@@ -4559,19 +4813,18 @@ abstract class Model extends AbstractInjectionAware implements
                 continue;
             }
 
+            /** @var false|ModelInterface|Simple $related */
             $related = $manager->getRelationRecords(
                 $relation,
                 $this
             );
 
-            if ($related) {
-                /**
-                 * Delete related if there is any
-                 * Stop the operation if needed
-                 */
-                if ($related->delete() === false) {
-                    return false;
-                }
+            /**
+             * Delete related if there is any
+             * Stop the operation if needed
+             */
+            if ($related && $related->delete() === false) {
+                return false;
             }
         }
 
@@ -4581,14 +4834,17 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Reads both "hasMany" and "hasOne" relations and checks the virtual
      * foreign keys (restrict) when deleting records
-     *
-     * @return bool
      */
     final protected function checkForeignKeysReverseRestrict(): bool
     {
         /**
          * Get the models manager
          */
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $manager */
         $manager = $this->modelsManager;
 
         /**
@@ -4616,7 +4872,10 @@ abstract class Model extends AbstractInjectionAware implements
              * Try to find a different action in the foreign key's options
              */
             if (is_array($foreignKey) && isset($foreignKey["action"])) {
-                $action = (int)$foreignKey["action"];
+                /** @var int|string $foreignKeyAction */
+                $foreignKeyAction = $foreignKey["action"];
+
+                $action = (int)$foreignKeyAction;
             }
 
             /**
@@ -4633,23 +4892,35 @@ abstract class Model extends AbstractInjectionAware implements
                 /**
                  * Create a new message
                  */
+                /** @var string $message */
                 $message = $foreignKey["message"] ?? "Record is referenced by model " . $relationClass;
 
                 /**
                  * Create a message
+                 *
+                 * A composite foreign key names every field it covers.
                  */
-                $this->appendMessage(
-                    new Message(
+                if (is_array($fields)) {
+                    $messageField = implode(", ", $fields);
+                } else {
+                    $messageField = $fields;
+                }
+
+                /** @var Message $constraintMessage */
+                $constraintMessage = self::weakNew(
+                    Message::class,
+                    [
                         $message,
-                        $fields,
+                        $messageField,
                         "ConstraintViolation",
                         0,
                         [
                             "model"          => get_class($this),
                             "referenceModel" => $relationClass,
-                        ]
-                    )
+                        ],
+                    ]
                 );
+                $this->appendMessage($constraintMessage);
 
                 $error = true;
 
@@ -4676,7 +4947,7 @@ abstract class Model extends AbstractInjectionAware implements
      * Collects previously queried (belongs-to, has-one and has-one-through)
      * related records along with freshly added one
      *
-     * @return array
+     * @phpstan-return mvc_model_related
      */
     protected function collectRelatedToSave(): array
     {
@@ -4713,22 +4984,17 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Sends a pre-build INSERT SQL statement to the relational database system
      *
-     * @param MetaDataInterface $metaData
-     * @param AdapterInterface  $connection
-     * @param array|string      $table
-     * @param bool|string       $identityField
-     *
-     * @return bool
      * @throws Exception
      */
     protected function doLowInsert(
         MetaDataInterface $metaData,
         AdapterInterface $connection,
-        array | string $table,
-        bool | string $identityField
+        mixed $table,
+        mixed $identityField
     ): bool {
         $attributeField      = null;
         $bindSkip            = Column::BIND_SKIP;
+        /** @var ManagerInterface $manager */
         $manager             = $this->modelsManager;
         $fields              = [];
         $values              = [];
@@ -4748,6 +5014,13 @@ abstract class Model extends AbstractInjectionAware implements
         }
 
         /**
+         * As the Zephir `fetch value, this->{field}`: a property is set when
+         * it has a value, null included. A typed property that was never set
+         * is not in this list.
+         */
+        $properties = get_object_vars($this);
+
+        /**
          * All fields in the model makes part or the INSERT
          */
         foreach ($attributes as $field) {
@@ -4764,71 +5037,72 @@ abstract class Model extends AbstractInjectionAware implements
                 $attributeField = $field;
             }
 
-            if (!isset($automaticAttributes[$attributeField])) {
+            /**
+             * Check every attribute in the model except identity field
+             */
+            if (
+                !array_key_exists($attributeField, $automaticAttributes) &&
+                $field != $identityField
+            ) {
                 /**
-                 * Check every attribute in the model except identity field
+                 * This isset checks that the property be defined in the
+                 * model
                  */
-                if ($field != $identityField) {
-                    /**
-                     * This isset checks that the property be defined in the
-                     * model
-                     */
-                    if (isset($rawValues[$attributeField])) {
-                        $rawValue = $rawValues[$attributeField];
+                if (isset($rawValues[$attributeField])) {
+                    $rawValue = $rawValues[$attributeField];
 
-                        if (!isset($bindDataTypes[$field])) {
-                            throw new BindTypeNotDefined($field, get_class($this));
-                        }
-
-                        $bindType                  = $bindDataTypes[$field];
-                        $fields[]                  = $field;
-                        $values[]                  = $rawValue;
-                        $bindTypes[]               = $bindType;
-                        $snapshot[$attributeField] = $rawValue;
-                    } elseif (property_exists($this, $attributeField)) {
-                        $value = $this->$attributeField;
-                        if ($value === null && isset($defaultValues[$field])) {
-                            $snapshot[$attributeField]           = $defaultValues[$field];
-                            $unsetDefaultValues[$attributeField] = $defaultValues[$field];
-
-                            if (false === $connection->supportsDefaultValue()) {
-                                continue;
-                            }
-
-                            $value = $connection->getDefaultValue();
-                        } else {
-                            $snapshot[$attributeField] = $value;
-                        }
-
-                        /**
-                         * Every column must have a bind data type defined
-                         */
-                        if (!isset($bindDataTypes[$field])) {
-                            throw new BindTypeNotDefined($field, get_class($this));
-                        }
-
-                        $bindType    = $bindDataTypes[$field];
-                        $fields[]    = $field;
-                        $values[]    = $value;
-                        $bindTypes[] = $bindType;
-                    } else {
-                        if (isset($defaultValues[$field])) {
-                            $snapshot[$attributeField]           = $defaultValues[$field];
-                            $unsetDefaultValues[$attributeField] = $defaultValues[$field];
-
-                            if (false === $connection->supportsDefaultValue()) {
-                                continue;
-                            }
-
-                            $values[] = $connection->getDefaultValue();
-                        } else {
-                            $values[]                  = $value;
-                            $snapshot[$attributeField] = $value;
-                        }
-
-                        $fields[]    = $field;
-                        $bindTypes[] = $bindSkip;
+                    if (!isset($bindDataTypes[$field])) {
+                        throw new BindTypeNotDefined($field, get_class($this));
                     }
+
+                    $bindType                  = $bindDataTypes[$field];
+                    $fields[]                  = $field;
+                    $values[]                  = $rawValue;
+                    $bindTypes[]               = $bindType;
+                    $snapshot[$attributeField] = $rawValue;
+                } elseif (is_string($attributeField) && array_key_exists($attributeField, $properties)) {
+                    $value = $this->$attributeField;
+                    if ($value === null && array_key_exists($field, $defaultValues)) {
+                        $snapshot[$attributeField]           = $defaultValues[$field];
+                        $unsetDefaultValues[$attributeField] = $defaultValues[$field];
+
+                        if (false === $connection->supportsDefaultValue()) {
+                            continue;
+                        }
+
+                        $value = $connection->getDefaultValue();
+                    } else {
+                        $snapshot[$attributeField] = $value;
+                    }
+
+                    /**
+                     * Every column must have a bind data type defined
+                     */
+                    if (!isset($bindDataTypes[$field])) {
+                        throw new BindTypeNotDefined($field, get_class($this));
+                    }
+
+                    $bindType    = $bindDataTypes[$field];
+                    $fields[]    = $field;
+                    $values[]    = $value;
+                    $bindTypes[] = $bindType;
+                } else {
+                    if (array_key_exists($field, $defaultValues)) {
+                        $snapshot[$attributeField]           = $defaultValues[$field];
+                        $unsetDefaultValues[$attributeField] = $defaultValues[$field];
+
+                        if (false === $connection->supportsDefaultValue()) {
+                            continue;
+                        }
+
+                        $values[] = $connection->getDefaultValue();
+                    } else {
+                        $values[]                  = $value;
+                        $snapshot[$attributeField] = $value;
+                    }
+
+                    $fields[]    = $field;
+                    $bindTypes[] = $bindSkip;
                 }
             }
         }
@@ -4837,6 +5111,11 @@ abstract class Model extends AbstractInjectionAware implements
          * If there is an identity field we add it using "null" or "default"
          */
         if ($identityField !== false) {
+            /**
+             * A model with an identity column names it, so the value is the
+             * column name here.
+             */
+            /** @var string $identityField */
             $defaultValue = $connection->getDefaultIdValue();
 
             /**
@@ -4865,13 +5144,13 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * Check if the developer set an explicit value for the column
              */
-            if (property_exists($this, $attributeField)) {
+            if (array_key_exists($attributeField, $properties)) {
                 $value = $this->$attributeField;
                 if ($value === null || $value === "") {
                     if ($useExplicitIdentity) {
                         $values[]    = $defaultValue;
                         $bindTypes[] = $bindSkip;
-                    } elseif (!count($values)) {
+                    } elseif (empty($values)) {
                         /**
                          * Model has only the identity column; force an
                          * explicit default so the underlying adapter does not
@@ -4905,7 +5184,7 @@ abstract class Model extends AbstractInjectionAware implements
                 if ($useExplicitIdentity) {
                     $values[]    = $defaultValue;
                     $bindTypes[] = $bindSkip;
-                } elseif (!count($values)) {
+                } elseif (empty($values)) {
                     /**
                      * Model has only the identity column; force an explicit
                      * default so the underlying adapter does not reject the
@@ -4922,11 +5201,19 @@ abstract class Model extends AbstractInjectionAware implements
          * The insert will escape the table name
          */
         if (is_array($table)) {
-            $table = $table[0] . "." . $table[1];
+            // A two element array holds the schema and the table name.
+            /** @var array{0: string, 1: string} $tableParts */
+            $tableParts = $table;
+            $table      = $tableParts[0] . "." . $tableParts[1];
         }
 
         /**
          * The low level insert is performed
+         *
+         * The bind types come from the metadata as Column::BIND_* integers.
+         *
+         * @var string     $table
+         * @var array<int> $bindTypes
          */
         $success = $connection->insert($table, $values, $fields, $bindTypes);
 
@@ -4935,9 +5222,11 @@ abstract class Model extends AbstractInjectionAware implements
              * We check if the model have sequences
              */
             $sequenceName = null;
+            $useSequences = (bool) $connection->supportSequences();
 
-            if ($connection->supportSequences()) {
+            if ($useSequences) {
                 if (method_exists($this, "getSequenceName")) {
+                    /** @var string $sequenceName */
                     $sequenceName = $this->getSequenceName();
                 } else {
                     $source = $this->getSource();
@@ -4957,10 +5246,17 @@ abstract class Model extends AbstractInjectionAware implements
              * used, so calling lastInsertId() would fail on PostgreSQL because
              * currval() requires nextval() to have been called in the session.
              * Reuse the value already present on the model in that case.
+             * Without sequences, lastInsertId() returns the stored id. MySQL
+             * can replace 0 with a generated id.
              */
+            /** @var scalar|null $value */
             $value = $this->$attributeField ?? null;
 
-            if ($value !== null && $value !== "") {
+            if (
+                $value !== null &&
+                $value !== "" &&
+                ($useSequences || $value != 0)
+            ) {
                 $lastInsertedId = $value;
             } else {
                 $lastInsertedId = $connection->lastInsertId($sequenceName);
@@ -4973,31 +5269,7 @@ abstract class Model extends AbstractInjectionAware implements
                 $lastInsertedId = intval($lastInsertedId, 10);
             }
 
-            /**
-             * PDO returns the auto-increment id as a numeric string. cphalcon
-             * relies on the C extension's coercive property write to convert it
-             * to the property's declared type. Under strict_types we coerce
-             * explicitly: cast to int only when the identity property is typed
-             * int, otherwise keep the original value so an unsigned BIGINT that
-             * overflows PHP's int range (mapped to a string property) keeps its
-             * full string representation.
-             */
-            if (
-                is_numeric($lastInsertedId) &&
-                property_exists($this, $attributeField)
-            ) {
-                $propertyType = (new \ReflectionProperty($this, $attributeField))
-                    ->getType();
-
-                if (
-                    $propertyType instanceof \ReflectionNamedType &&
-                    $propertyType->getName() === "int"
-                ) {
-                    $lastInsertedId = (int) $lastInsertedId;
-                }
-            }
-
-            $this->$attributeField     = $lastInsertedId;
+            self::weakWrite($this, $attributeField, $lastInsertedId);
             $snapshot[$attributeField] = $lastInsertedId;
 
             /**
@@ -5022,13 +5294,23 @@ abstract class Model extends AbstractInjectionAware implements
              * insert.
              */
             foreach ($unsetDefaultValues as $attributeField => $defaultValue) {
-                $this->$attributeField = $defaultValue;
+                /**
+                 * cphalcon gives a warning and does not set a property with a
+                 * numeric name
+                 */
+                if (!is_string($attributeField)) {
+                    trigger_error('Property should be string', E_USER_WARNING);
+                    continue;
+                }
+
+                self::weakWrite($this, $attributeField, $defaultValue);
             }
 
             if (
                 $manager->isKeepingSnapshots($this) &&
                 Settings::get("orm.update_snapshot_on_save")
             ) {
+                /** @var mvc_model_snapshot $snapshot */
                 $this->snapshot = $snapshot;
             }
         }
@@ -5039,17 +5321,12 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Sends a pre-build UPDATE SQL statement to the relational database system
      *
-     * @param MetaDataInterface $metaData
-     * @param AdapterInterface  $connection
-     * @param array|string      $table
-     *
-     * @return bool
      * @throws Exception
      */
     protected function doLowUpdate(
         MetaDataInterface $metaData,
         AdapterInterface $connection,
-        array | string $table
+        mixed $table
     ): bool {
         $bindSkip    = Column::BIND_SKIP;
         $fields      = [];
@@ -5057,7 +5334,13 @@ abstract class Model extends AbstractInjectionAware implements
         $bindTypes   = [];
         $newSnapshot = [];
         $rawValues   = $this->rawValues;
-        $manager     = $this->modelsManager;
+
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $manager */
+        $manager = $this->modelsManager;
 
         /**
          * Check if the model must use dynamic update
@@ -5075,29 +5358,21 @@ abstract class Model extends AbstractInjectionAware implements
             $columnMap = $metaData->getColumnMap($this);
         }
 
+        /**
+         * As the Zephir `fetch value, this->{field}`: a property is set when
+         * it has a value, null included. A typed property that was never set
+         * is not in this list, so its column is not updated.
+         */
+        $properties = get_object_vars($this);
+
         if ($useDynamicUpdate && is_array($snapshot)) {
             foreach ($nonPrimary as $field) {
-                $changed = false;
-                if (is_array($columnMap)) {
-                    if (!isset($columnMap[$field])) {
-                        if (!Settings::get("orm.ignore_unknown_columns")) {
-                            throw new ColumnNotInTableMap($field, get_class($this));
-                        }
-                    }
+                $updateColumn = $this->getUpdateColumn($field, $columnMap, $automaticAttributes, $bindDataTypes);
 
-                    $attributeField = $columnMap[$field];
-                } else {
-                    $attributeField = $field;
-                }
-                if (!isset($automaticAttributes[$attributeField])) {
-                    /**
-                     * Check a bind type for field to update
-                     */
-                    if (!isset($bindDataTypes[$field])) {
-                        throw new BindTypeNotDefined($field, get_class($this));
-                    }
+                if ($updateColumn !== null) {
+                    [$attributeField, $bindType] = $updateColumn;
 
-                    $bindType = $bindDataTypes[$field];
+                    $changed = false;
 
                     /**
                      * Get the field's value
@@ -5109,7 +5384,7 @@ abstract class Model extends AbstractInjectionAware implements
                         $values[]                     = $rawValue;
                         $bindTypes[]                  = $bindType;
                         $newSnapshot[$attributeField] = $rawValue;
-                    } elseif (property_exists($this, $attributeField)) {
+                    } elseif (is_string($attributeField) && array_key_exists($attributeField, $properties)) {
                         $value = $this->$attributeField;
                         /**
                          * If the field is not part of the snapshot we add them as changed
@@ -5156,6 +5431,13 @@ abstract class Model extends AbstractInjectionAware implements
                                         $updateValue = $value->getValue();
                                     }
 
+                                    /**
+                                     * The compared values come from the
+                                     * database columns, so they are scalar.
+                                     *
+                                     * @var scalar|null $snapshotValue
+                                     * @var scalar|null $updateValue
+                                     */
                                     $changed = match ($dataType) {
                                         Column::TYPE_BOOLEAN    => (bool)$snapshotValue !== (bool)$updateValue,
                                         Column::TYPE_DECIMAL,
@@ -5190,7 +5472,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * If there is no fields to update we return true
              */
-            if (!count($fields)) {
+            if (empty($fields)) {
                 $this->oldSnapshot = $snapshot;
                 return true;
             }
@@ -5200,30 +5482,10 @@ abstract class Model extends AbstractInjectionAware implements
              * in primary key attributes are ignored
              */
             foreach ($nonPrimary as $field) {
-                /**
-                 * Check if the model has a column map
-                 */
-                if (is_array($columnMap)) {
-                    if (!isset($columnMap[$field])) {
-                        if (!Settings::get("orm.ignore_unknown_columns")) {
-                            throw new ColumnNotInTableMap($field, get_class($this));
-                        }
-                    }
+                $updateColumn = $this->getUpdateColumn($field, $columnMap, $automaticAttributes, $bindDataTypes);
 
-                    $attributeField = $columnMap[$field];
-                } else {
-                    $attributeField = $field;
-                }
-
-                if (!isset($automaticAttributes[$attributeField])) {
-                    /**
-                     * Check a bind type for field to update
-                     */
-                    if (!isset($bindDataTypes[$field])) {
-                        throw new BindTypeNotDefined($field, get_class($this));
-                    }
-
-                    $bindType = $bindDataTypes[$field];
+                if ($updateColumn !== null) {
+                    [$attributeField, $bindType] = $updateColumn;
 
                     /**
                      * Get the field's value
@@ -5235,7 +5497,7 @@ abstract class Model extends AbstractInjectionAware implements
                         $values[]                     = $rawValue;
                         $bindTypes[]                  = $bindType;
                         $newSnapshot[$attributeField] = $rawValue;
-                    } elseif (property_exists($this, $attributeField)) {
+                    } elseif (is_string($attributeField) && array_key_exists($attributeField, $properties)) {
                         $value = $this->$attributeField;
 
                         /**
@@ -5275,7 +5537,7 @@ abstract class Model extends AbstractInjectionAware implements
         /**
          * If there is no fields to update we return true
          */
-        if (!count($fields)) {
+        if (empty($fields)) {
             return true;
         }
 
@@ -5291,7 +5553,7 @@ abstract class Model extends AbstractInjectionAware implements
             /**
              * We can't create dynamic SQL without a primary key
              */
-            if (!count($primaryKeys)) {
+            if (empty($primaryKeys)) {
                 throw new PrimaryKeyRequired(get_class($this));
             }
 
@@ -5326,12 +5588,22 @@ abstract class Model extends AbstractInjectionAware implements
          * The insert will escape the table name
          */
         if (is_array($table)) {
-            $table = $table[0] . "." . $table[1];
+            // A two element array holds the schema and the table name.
+            /** @var array{0: string, 1: string} $tableParts */
+            $tableParts = $table;
+            $table      = $tableParts[0] . "." . $tableParts[1];
         }
 
         /**
          * We build the conditions as an array
          * Perform the low level update
+         *
+         * The bind types come from the metadata as Column::BIND_* integers.
+         * has() sets the unique key before an update runs.
+         *
+         * @var string     $table
+         * @var array<int> $bindTypes
+         * @var string     $uniqueKey
          */
         $success = $connection->update(
             $table,
@@ -5371,60 +5643,41 @@ abstract class Model extends AbstractInjectionAware implements
     }
 
     /**
-     * Resolves an optional logger from the container. Returns null when
-     * no logger service is registered: logging model-event dispatch errors is
-     * best-effort and must not abort the operation. The container's get()
-     * throws on a missing service, so has() is checked first.
-     *
-     * @param object|null $container
-     *
-     * @return LoggerInterface|null
-     */
-    protected function getEventLogger(object | null $container): LoggerInterface | null
-    {
-        if (!$container instanceof DiInterface) {
-            return null;
-        }
-
-        foreach (['logger', LoggerInterface::class] as $service) {
-            if ($container->has($service)) {
-                $logger = $container->get($service);
-
-                if ($logger instanceof LoggerInterface) {
-                    return $logger;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    /**
      * Returns related records defined relations depending on the method name.
      * Returns false if the relation is non-existent.
      *
-     * @param string $modelName
-     * @param string $method
-     * @param array  $arguments
-     *
-     * @return false|int|mixed|Simple|ModelInterface
+     * @return false|int|mixed|ModelInterface|Simple
      * @throws Exception
+     *
+     * @phpstan-param list<mixed> $arguments
      */
     protected function getRelatedRecords(
         string $modelName,
         string $method,
         array $arguments
     ) {
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
         $relation    = false;
         $queryMethod = null;
-        $extraArgs   = $arguments[0] ?? null;
+
+        /**
+         * The first argument holds the find parameters of the relation.
+         */
+        /** @var mvc_model_parameters|string|null $extraArgs */
+        $extraArgs = $arguments[0] ?? null;
 
         /**
          * Calling find/findFirst if the method starts with "get"
          */
         if (str_starts_with($method, "get")) {
             $alias    = substr($method, 3);
-            $relation = $this->modelsManager->getRelationByAlias(
+            $relation = $modelsManagerLocal->getRelationByAlias(
                 $modelName,
                 $alias
             );
@@ -5445,7 +5698,7 @@ abstract class Model extends AbstractInjectionAware implements
          */
         if (str_starts_with($method, "count")) {
             $queryMethod = "count";
-            $relation    = $this->modelsManager->getRelationByAlias(
+            $relation    = $modelsManagerLocal->getRelationByAlias(
                 $modelName,
                 substr($method, 5)
             );
@@ -5457,7 +5710,7 @@ abstract class Model extends AbstractInjectionAware implements
                 return false;
             }
 
-            return $this->modelsManager->getRelationRecords(
+            return $modelsManagerLocal->getRelationRecords(
                 $relation,
                 $this,
                 $extraArgs,
@@ -5471,10 +5724,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Checks whether the current record already exists
      *
-     * @param MetaDataInterface $metaData
-     * @param AdapterInterface  $connection
-     *
-     * @return bool
      * @throws Exception
      */
     protected function has(
@@ -5570,6 +5819,7 @@ abstract class Model extends AbstractInjectionAware implements
              * The unique key is composed of 3 parts uniqueKey, uniqueParams,
              * uniqueTypes
              */
+            /** @var mvc_model_bind_types $uniqueTypes */
             $this->uniqueKey    = $joinWhere;
             $this->uniqueParams = $uniqueParams;
             $this->uniqueTypes  = $uniqueTypes;
@@ -5617,6 +5867,7 @@ abstract class Model extends AbstractInjectionAware implements
             $uniqueTypes
         );
 
+        /** @var array<string, mixed> $num */
         if ($num["rowcount"]) {
             $this->dirtyState = self::DIRTY_STATE_PERSISTENT;
 
@@ -5645,10 +5896,8 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param mixed        $fields
-     * @param string       $referenceModel
-     * @param string|array $referencedFields
-     * @param array  $options {
+     * @param array|string $referencedFields
+     * @param array        $options          {
      *
      * @option bool   "reusable"
      * @option string "alias"
@@ -5675,7 +5924,8 @@ abstract class Model extends AbstractInjectionAware implements
      * @option string "hydration"
      * }
      *
-     * @return Relation
+     * @phpstan-param mvc_relation_options $options
+     * @phpstan-param mvc_relation_fields $referencedFields
      */
     protected function hasMany(
         mixed $fields,
@@ -5683,7 +5933,15 @@ abstract class Model extends AbstractInjectionAware implements
         mixed $referencedFields,
         array $options = []
     ): Relation {
-        return $this->modelsManager->addHasMany(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        /** @var Relation */
+        return $modelsManagerLocal->addHasMany(
             $this,
             $fields,
             $referenceModel,
@@ -5714,13 +5972,10 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param mixed        $fields
-     * @param string       $intermediateModel
      * @param array|string $intermediateFields
      * @param array|string $intermediateReferencedFields
-     * @param string       $referenceModel
      * @param string       $referencedFields
-     * @param array        $options {
+     * @param array        $options                      {
      *
      * @option bool   "reusable"
      * @option string "alias"
@@ -5747,7 +6002,9 @@ abstract class Model extends AbstractInjectionAware implements
      * @option string "hydration"
      * }
      *
-     * @return Relation
+     * @phpstan-param mvc_relation_options $options
+     * @phpstan-param mvc_relation_fields $intermediateFields
+     * @phpstan-param mvc_relation_fields $intermediateReferencedFields
      */
     protected function hasManyToMany(
         mixed $fields,
@@ -5758,7 +6015,15 @@ abstract class Model extends AbstractInjectionAware implements
         mixed $referencedFields,
         array $options = []
     ): Relation {
-        return $this->modelsManager->addHasManyToMany(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        /** @var Relation */
+        return $modelsManagerLocal->addHasManyToMany(
             $this,
             $fields,
             $intermediateModel,
@@ -5787,10 +6052,8 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param mixed  $fields
-     * @param string $referenceModel
      * @param string $referencedFields
-     * @param array  $options {
+     * @param array  $options          {
      *
      * @option bool   "reusable"
      * @option string "alias"
@@ -5817,7 +6080,7 @@ abstract class Model extends AbstractInjectionAware implements
      * @option string "hydration"
      * }
      *
-     * @return Relation
+     * @phpstan-param mvc_relation_options $options
      */
     protected function hasOne(
         mixed $fields,
@@ -5825,7 +6088,15 @@ abstract class Model extends AbstractInjectionAware implements
         mixed $referencedFields,
         array $options = []
     ): Relation {
-        return $this->modelsManager->addHasOne(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        /** @var Relation */
+        return $modelsManagerLocal->addHasOne(
             $this,
             $fields,
             $referenceModel,
@@ -5856,13 +6127,10 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param mixed        $fields
-     * @param string       $intermediateModel
      * @param array|string $intermediateFields
      * @param array|string $intermediateReferencedFields
-     * @param string       $referenceModel
      * @param string       $referencedFields
-     * @param array        $options {
+     * @param array        $options                      {
      *
      * @option bool   "reusable"
      * @option string "alias"
@@ -5889,7 +6157,9 @@ abstract class Model extends AbstractInjectionAware implements
      * @option string "hydration"
      * }
      *
-     * @return Relation
+     * @phpstan-param mvc_relation_options $options
+     * @phpstan-param mvc_relation_fields $intermediateFields
+     * @phpstan-param mvc_relation_fields $intermediateReferencedFields
      */
     protected function hasOneThrough(
         mixed $fields,
@@ -5900,7 +6170,15 @@ abstract class Model extends AbstractInjectionAware implements
         mixed $referencedFields,
         array $options = []
     ): Relation {
-        return $this->modelsManager->addHasOneThrough(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        /** @var Relation */
+        return $modelsManagerLocal->addHasOneThrough(
             $this,
             $fields,
             $intermediateModel,
@@ -5926,14 +6204,17 @@ abstract class Model extends AbstractInjectionAware implements
      *     }
      * }
      *```
-     *
-     * @param bool $keepSnapshot
-     *
-     * @return void
      */
     protected function keepSnapshots(bool $keepSnapshot): void
     {
-        $this->modelsManager->keepSnapshots(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->keepSnapshots(
             $this,
             $keepSnapshot
         );
@@ -5941,11 +6222,6 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Check for, and attempt to use, possible setter.
-     *
-     * @param string $property
-     * @param mixed  $value
-     *
-     * @return bool
      */
     final protected function possibleSetter(
         string $property,
@@ -5976,9 +6252,9 @@ abstract class Model extends AbstractInjectionAware implements
         }
 
         try {
-            $this->$possibleSetter($value);
+            self::weakCall($this, $possibleSetter, $value);
         } catch (\TypeError) {
-            $this->$property = $value;
+            self::weakWrite($this, $property, $value);
         }
 
         return true;
@@ -5986,11 +6262,6 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Executes internal events after save a record
-     *
-     * @param bool $success
-     * @param bool $exists
-     *
-     * @return bool
      */
     protected function postSave(bool $success, bool $exists): bool
     {
@@ -6008,22 +6279,21 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Save the related records assigned in the has-one/has-many relations
      *
-     * @param AdapterInterface    $connection
-     * @param array               $related
-     * @param CollectionInterface $visited
+     * @phpstan-param CollectionInterface<mixed> $visited
      *
-     * @return bool
      * @throws Exception
      */
     protected function postSaveRelatedRecords(
         AdapterInterface $connection,
-        array $related,
+        mixed $related,
         CollectionInterface $visited
     ): bool {
         $nesting   = false;
         $className = get_class($this);
         $manager   = $this->getModelsManager();
 
+        // The related records are keyed by the relation alias.
+        /** @var mvc_model_related $related */
         foreach ($related as $name => $record) {
             /**
              * Try to get a relation with the same name
@@ -6041,9 +6311,10 @@ abstract class Model extends AbstractInjectionAware implements
                     continue;
                 }
 
+                /**
+                 * doSave() rolls back the implicit transaction
+                 */
                 if (!is_object($record) && !is_array($record)) {
-                    $connection->rollback($nesting);
-
                     throw new RelationRequiresObjectOrArray($className, $name);
                 }
 
@@ -6060,6 +6331,10 @@ abstract class Model extends AbstractInjectionAware implements
                     $relatedRecords = $record;
                 }
 
+                /**
+                 * The related records are model instances.
+                 */
+                /** @var array<array-key, Model> $relatedRecords */
                 $isThrough = $relation->isThrough();
 
                 /**
@@ -6101,6 +6376,11 @@ abstract class Model extends AbstractInjectionAware implements
 
                         $i = $columnCount + 1;
                     } else {
+                        /**
+                         * A single field pairs with a single intermediate
+                         * field.
+                         */
+                        /** @var string $intermediateFields */
                         $conditions[]         = "[" . $intermediateFields . "] = :APR0:";
                         $placeholders["APR0"] = $this->readAttribute($columns);
                         $i                    = 1;
@@ -6138,13 +6418,18 @@ abstract class Model extends AbstractInjectionAware implements
                                 $referencedFieldsCount = count($referencedFields) - 1;
 
                                 for ($j = 0; $j <= $referencedFieldsCount; $j++) {
-                                    $columnA          = $referencedFields[$j];
-                                    $t                = $j + $i;
-                                    $loopConditions[] = "[" . $intermediateReferencedFields[$j] . "] = :APR" . $t . ":";
+                                    $columnA                      = $referencedFields[$j];
+                                    $t                            = $j + $i;
+                                    $loopConditions[]             = "["
+                                        . $intermediateReferencedFields[$j]
+                                        . "] = :APR" . $t . ":";
                                     $loopPlaceholders["APR" . $t] = $recordAfter->readAttribute($columnA);
                                 }
                             } else {
-                                $loopConditions[] = "[" . $intermediateReferencedFields . "] = :APR" . $i . ":";
+                                /** @var string $intermediateReferencedFields */
+                                $loopConditions[]             = "["
+                                    . $intermediateReferencedFields
+                                    . "] = :APR" . $i . ":";
                                 $loopPlaceholders["APR" . $i] = $recordAfter->readAttribute($referencedFields);
                             }
                         }
@@ -6188,6 +6473,7 @@ abstract class Model extends AbstractInjectionAware implements
                                     );
                                 }
                             } else {
+                                /** @var string $intermediateFields */
                                 $intermediateModel->writeAttribute(
                                     $intermediateFields,
                                     $this->readAttribute($columns)
@@ -6207,6 +6493,7 @@ abstract class Model extends AbstractInjectionAware implements
                                     );
                                 }
                             } else {
+                                /** @var string $intermediateReferencedFields */
                                 $intermediateModel->writeAttribute(
                                     $intermediateReferencedFields,
                                     $recordAfter->readAttribute($referencedFields)
@@ -6217,6 +6504,10 @@ abstract class Model extends AbstractInjectionAware implements
                         /**
                          * Save the record and get messages
                          */
+                        /**
+                         * The intermediate record is a model instance.
+                         */
+                        /** @var Model $intermediateModel */
                         if (!$intermediateModel->doSave($visited)) {
                             /**
                              * Get the validation messages generated by the referenced model
@@ -6240,10 +6531,16 @@ abstract class Model extends AbstractInjectionAware implements
                                 $keepKey = "";
 
                                 foreach ($referencedFields as $columnA) {
-                                    $keepKey .= $recordAfter->readAttribute($columnA) . "|";
+                                    /** @var scalar|null $keyValue */
+                                    $keyValue = $recordAfter->readAttribute($columnA);
+
+                                    $keepKey .= $keyValue . "|";
                                 }
                             } else {
-                                $keepKey = (string) $recordAfter->readAttribute($referencedFields);
+                                /** @var scalar|null $keyValue */
+                                $keyValue = $recordAfter->readAttribute($referencedFields);
+
+                                $keepKey = (string) $keyValue;
                             }
 
                             $keptKeys[$keepKey] = true;
@@ -6275,22 +6572,29 @@ abstract class Model extends AbstractInjectionAware implements
                                 $keepKey = "";
 
                                 foreach ($intermediateReferencedFields as $columnB) {
-                                    $keepKey .= $existingRecord->readAttribute($columnB) . "|";
+                                    /** @var scalar|null $keyValue */
+                                    $keyValue = $existingRecord->readAttribute($columnB);
+
+                                    $keepKey .= $keyValue . "|";
                                 }
                             } else {
-                                $keepKey = (string) $existingRecord->readAttribute(
+                                /** @var scalar|null $keyValue */
+                                $keyValue = $existingRecord->readAttribute(
                                     $intermediateReferencedFields
                                 );
+
+                                $keepKey = (string) $keyValue;
                             }
 
-                            if (!isset($keptKeys[$keepKey])) {
-                                if (!$existingRecord->delete()) {
-                                    $this->appendMessagesFrom($existingRecord);
+                            if (
+                                !isset($keptKeys[$keepKey]) &&
+                                !$existingRecord->delete()
+                            ) {
+                                $this->appendMessagesFrom($existingRecord);
 
-                                    $connection->rollback($nesting);
+                                $connection->rollback($nesting);
 
-                                    return false;
-                                }
+                                return false;
                             }
                         }
                     }
@@ -6332,6 +6636,7 @@ abstract class Model extends AbstractInjectionAware implements
                             /**
                              * Assign the value to the
                              */
+                            /** @var string $referencedFields */
                             $recordAfter->writeAttribute(
                                 $referencedFields,
                                 $this->readAttribute($columns)
@@ -6358,9 +6663,10 @@ abstract class Model extends AbstractInjectionAware implements
                     }
                 }
             } else {
+                /**
+                 * doSave() rolls back the implicit transaction
+                 */
                 if (!is_array($record)) {
-                    $connection->rollback($nesting);
-
                     throw new RelationNotDefined($className, $name);
                 }
             }
@@ -6377,11 +6683,6 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Executes internal hooks before save a record
      *
-     * @param MetaDataInterface $metaData
-     * @param bool              $exists
-     * @param mixed             $identityField
-     *
-     * @return bool
      * @throws Exception
      */
     protected function preSave(
@@ -6456,22 +6757,20 @@ abstract class Model extends AbstractInjectionAware implements
                 /**
                  * Get string attributes that allow empty strings as defaults
                  */
+                /** @var array<string, mixed> $emptyStringValues */
                 $emptyStringValues = $metaData->getEmptyStringAttributes($this);
                 $error             = false;
 
                 foreach ($notNull as $field) {
                     if (is_array($columnMap)) {
-                        if (!isset($columnMap[$field])) {
-                            if (!Settings::get("orm.ignore_unknown_columns")) {
-                                throw new Exception(
-                                    "Column '"
-                                    . $field . "' in '"
-                                    . get_class($this) . "' isn't part of the column map"
-                                );
-                            }
+                        if (
+                            !isset($columnMap[$field]) &&
+                            !Settings::get("orm.ignore_unknown_columns")
+                        ) {
+                            throw new ColumnNotInTableMap($field, get_class($this));
                         }
 
-                        $attributeField = $columnMap[$field];
+                        $attributeField = $columnMap[$field] ?? "";
                     } else {
                         $attributeField = $field;
                     }
@@ -6479,7 +6778,7 @@ abstract class Model extends AbstractInjectionAware implements
                     /**
                      * We don't check fields that must be omitted
                      */
-                    if (!isset($automaticAttributes[$attributeField])) {
+                    if (!array_key_exists($attributeField, $automaticAttributes)) {
                         $isNull = false;
 
                         /**
@@ -6637,16 +6936,13 @@ abstract class Model extends AbstractInjectionAware implements
     /**
      * Saves related records that must be stored prior to save the master record
      *
-     * @param AdapterInterface    $connection
-     * @param array               $related
-     * @param CollectionInterface $visited
+     * @phpstan-param CollectionInterface<mixed> $visited
      *
-     * @return bool
      * @throws Exception
      */
     protected function preSaveRelatedRecords(
         AdapterInterface $connection,
-        array $related,
+        mixed $related,
         CollectionInterface $visited
     ): bool {
         $nesting = false;
@@ -6659,6 +6955,8 @@ abstract class Model extends AbstractInjectionAware implements
         $className = get_class($this);
         $manager   = $this->getModelsManager();
 
+        // The related records are keyed by the relation alias.
+        /** @var mvc_model_related $related */
         foreach ($related as $name => $record) {
             /**
              * Try to get a relation with the same name
@@ -6678,9 +6976,10 @@ abstract class Model extends AbstractInjectionAware implements
                  * Only belongsTo are stored before save the master record
                  */
                 if ($type == Relation::BELONGS_TO) {
+                    /**
+                     * doSave() rolls back the implicit transaction
+                     */
                     if (!is_object($record)) {
-                        $connection->rollback($nesting);
-
                         throw new BelongsToRequiresObject(get_class($this), $name);
                     }
 
@@ -6689,6 +6988,7 @@ abstract class Model extends AbstractInjectionAware implements
                      * take any action. Recursion through circular relations is
                      * prevented by the visited collection inside doSave().
                      */
+                    /** @var Model $record */
                     if (!$record->doSave($visited)) {
                         /**
                          * Get the validation messages generated by the
@@ -6718,10 +7018,22 @@ abstract class Model extends AbstractInjectionAware implements
                             $columnA = $columns[$i];
                             $columnB = $referencedFields[$i];
 
-                            $this->$columnA = $record->readAttribute($columnB);
+                            self::weakWrite(
+                                $this,
+                                $columnA,
+                                $record->readAttribute($columnB)
+                            );
                         }
                     } else {
-                        $this->$columns = $record->readAttribute($referencedFields);
+                        /**
+                         * A single field pairs with a single referenced field.
+                         */
+                        /** @var string $referencedFields */
+                        self::weakWrite(
+                            $this,
+                            $columns,
+                            $record->readAttribute($referencedFields)
+                        );
                     }
                 }
             }
@@ -6732,14 +7044,17 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Sets schema name where the mapped table is located
-     *
-     * @param string $schema
-     *
-     * @return ModelInterface
      */
     final protected function setSchema(string $schema): ModelInterface
     {
-        $this->modelsManager->setModelSchema(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->setModelSchema(
             $this,
             $schema
         );
@@ -6749,14 +7064,17 @@ abstract class Model extends AbstractInjectionAware implements
 
     /**
      * Sets the table name to which model should be mapped
-     *
-     * @param string $source
-     *
-     * @return ModelInterface
      */
     final protected function setSource(string $source): ModelInterface
     {
-        $this->modelsManager->setModelSource($this, $source);
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->setModelSource($this, $source);
 
         return $this;
     }
@@ -6779,9 +7097,7 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param array $attributes
-     *
-     * @return void
+     * @phpstan-param mvc_model_attributes $attributes
      */
     protected function skipAttributes(array $attributes): void
     {
@@ -6807,10 +7123,9 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param array $attributes
-     *
-     * @return void
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_attributes $attributes
      */
     protected function skipAttributesOnCreate(array $attributes): void
     {
@@ -6844,10 +7159,9 @@ abstract class Model extends AbstractInjectionAware implements
      * }
      *```
      *
-     * @param array $attributes
-     *
-     * @return void
      * @throws Exception
+     *
+     * @phpstan-param mvc_model_attributes $attributes
      */
     protected function skipAttributesOnUpdate(array $attributes): void
     {
@@ -6877,14 +7191,17 @@ abstract class Model extends AbstractInjectionAware implements
      *     }
      * }
      *```
-     *
-     * @param bool $dynamicUpdate
-     *
-     * @return void
      */
     protected function useDynamicUpdate(bool $dynamicUpdate): void
     {
-        $this->modelsManager->useDynamicUpdate(
+        /**
+         * The constructor is final and throws when no manager can be
+         * resolved, so the property always holds one here.
+         */
+        /** @var ManagerInterface $modelsManagerLocal */
+        $modelsManagerLocal = $this->modelsManager;
+
+        $modelsManagerLocal->useDynamicUpdate(
             $this,
             $dynamicUpdate
         );
@@ -6920,10 +7237,6 @@ abstract class Model extends AbstractInjectionAware implements
      *     }
      * }
      *```
-     *
-     * @param ValidationInterface $validator
-     *
-     * @return bool
      */
     protected function validate(ValidationInterface $validator): bool
     {
@@ -6949,5 +7262,51 @@ abstract class Model extends AbstractInjectionAware implements
 
         // If there is a message, it returns false otherwise true
         return !count($messages);
+    }
+
+    /**
+     * Returns the attribute name and the bind type of a column to update.
+     * Returns null when the column is an automatic attribute.
+     *
+     * @param array<string, string>|null $columnMap
+     * @param array<string, mixed>       $automaticAttributes
+     * @param array<string, mixed>       $bindDataTypes
+     *
+     * @return array{0: string, 1: mixed}|null
+     */
+    private function getUpdateColumn(
+        string $field,
+        ?array $columnMap,
+        array $automaticAttributes,
+        array $bindDataTypes
+    ): ?array {
+        /**
+         * Check if the model has a column map
+         */
+        if (is_array($columnMap)) {
+            if (
+                !isset($columnMap[$field]) &&
+                !Settings::get("orm.ignore_unknown_columns")
+            ) {
+                throw new ColumnNotInTableMap($field, get_class($this));
+            }
+
+            $attributeField = $columnMap[$field];
+        } else {
+            $attributeField = $field;
+        }
+
+        if (array_key_exists($attributeField, $automaticAttributes)) {
+            return null;
+        }
+
+        /**
+         * Check a bind type for field to update
+         */
+        if (!isset($bindDataTypes[$field])) {
+            throw new BindTypeNotDefined($field, get_class($this));
+        }
+
+        return [$attributeField, $bindDataTypes[$field]];
     }
 }

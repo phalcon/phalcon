@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -29,7 +29,6 @@ use Phalcon\Support\AbstractLocator;
  * class builder).
  *
  * @extends AbstractLocator<Access>
- *
  */
 class AccessLocator extends AbstractLocator
 {
@@ -39,8 +38,8 @@ class AccessLocator extends AbstractLocator
      * Gates carry per-activation state (the only/except action filters), so
      * resolution must yield a fresh instance: new() on the Container
      * bypasses the instance cache; on the legacy Di, get() builds
-     * unregistered classes and non-shared services fresh (register gates
-     * non-shared).
+     * unregistered classes and non-shared services fresh, and a shared
+     * service is rebuilt from its definition.
      *
      * @return Access
      */
@@ -53,16 +52,25 @@ class AccessLocator extends AbstractLocator
         );
     }
 
+    /**
+     * @return class-string<\Throwable>
+     */
     protected function getExceptionClass(): string
     {
         return Exception::class;
     }
 
+    /**
+     * @return class-string
+     */
     protected function getInterfaceClass(): string
     {
         return Access::class;
     }
 
+    /**
+     * @return array<string, class-string<Access>>
+     */
     protected function getServices(): array
     {
         return [

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,23 +13,25 @@ declare(strict_types=1);
 
 namespace Phalcon\Encryption\Security\JWT\Token;
 
+use Phalcon\Contracts\Encryption\EncryptionTypes;
+
 /**
  * Abstract helper class for Tokens
  *
- * @property array $data
+ * @phpstan-import-type encryption_jwt_item_data from EncryptionTypes
  */
 abstract class AbstractItem
 {
     /**
-     * @var array<string, mixed>
+     * @phpstan-var encryption_jwt_item_data
      */
     protected array $data = [];
 
-    /**
-     * @return string
-     */
     public function getEncoded(): string
     {
-        return $this->data['encoded'];
+        /** @phpstan-var string $encoded */
+        $encoded = $this->data['encoded'];
+
+        return $encoded;
     }
 }

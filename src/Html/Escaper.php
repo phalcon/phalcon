@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AuraPHP
@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Html;
 
+use Phalcon\Contracts\Html\HtmlTypes;
 use Phalcon\Html\Escaper\AttributeEscaper;
 use Phalcon\Html\Escaper\CssEscaper;
 use Phalcon\Html\Escaper\EscaperInterface;
@@ -52,46 +53,23 @@ use const ENT_SUBSTITUTE;
  * echo $escaped; // font\2D family\3A \20 \3C Verdana\3E
  *```
  *
- * @property AttributeEscaper $attributeEscaper
- * @property CssEscaper       $cssEscaper
- * @property HtmlEscaper      $htmlEscaper
- * @property JsEscaper        $jsEscaper
- * @property UrlEscaper       $urlEscaper
+ * @phpstan-import-type html_escaper_input from HtmlTypes
  */
 class Escaper implements EscaperInterface
 {
-    /**
-     * @var AttributeEscaper
-     */
     protected AttributeEscaper $attributeEscaper;
 
-    /**
-     * @var CssEscaper
-     */
     protected CssEscaper $cssEscaper;
 
-    /**
-     * @var HtmlEscaper
-     */
     protected HtmlEscaper $htmlEscaper;
 
-    /**
-     * @var JsEscaper
-     */
     protected JsEscaper $jsEscaper;
 
-    /**
-     * @var UrlEscaper
-     */
     protected UrlEscaper $urlEscaper;
 
     /**
      * Constructor. Accepts the legacy scalar params for backward compatibility
      * and fans them out to every sub-escaper so existing code keeps working.
-     *
-     * @param string $encoding
-     * @param int    $flags
-     * @param bool   $doubleEncode
      */
     public function __construct(
         string $encoding = 'utf-8',
@@ -120,9 +98,7 @@ class Escaper implements EscaperInterface
     /**
      * Escapes a HTML attribute string or array. Delegates to `AttributeEscaper`.
      *
-     * @param array|string|null $input
-     *
-     * @return string
+     * @phpstan-param html_escaper_input $input
      */
     public function attributes(mixed $input = null): string
     {
@@ -131,10 +107,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Escape CSS strings. Delegates to `CssEscaper`.
-     *
-     * @param string $input
-     *
-     * @return string
      */
     public function css(string $input): string
     {
@@ -143,10 +115,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Detects the character encoding of a string. Delegates to `HtmlEscaper`.
-     *
-     * @param string $input
-     *
-     * @return string|null
      */
     final public function detectEncoding(string $input): string | null
     {
@@ -154,10 +122,6 @@ class Escaper implements EscaperInterface
     }
 
     /**
-     * @param string $input
-     *
-     * @return string
-     *
      * @deprecated
      */
     public function escapeCss(string $input): string
@@ -166,10 +130,6 @@ class Escaper implements EscaperInterface
     }
 
     /**
-     * @param string $input
-     *
-     * @return string
-     *
      * @deprecated
      */
     public function escapeHtml(?string $input = null): string
@@ -178,10 +138,6 @@ class Escaper implements EscaperInterface
     }
 
     /**
-     * @param string $input
-     *
-     * @return string
-     *
      * @deprecated
      */
     public function escapeHtmlAttr(?string $input = null): string
@@ -190,10 +146,6 @@ class Escaper implements EscaperInterface
     }
 
     /**
-     * @param string $input
-     *
-     * @return string
-     *
      * @deprecated
      */
     public function escapeJs(string $input): string
@@ -202,10 +154,6 @@ class Escaper implements EscaperInterface
     }
 
     /**
-     * @param string $input
-     *
-     * @return string
-     *
      * @deprecated
      */
     public function escapeUrl(string $input): string
@@ -213,17 +161,11 @@ class Escaper implements EscaperInterface
         return $this->url($input);
     }
 
-    /**
-     * @return AttributeEscaper
-     */
     public function getAttributeEscaper(): AttributeEscaper
     {
         return $this->attributeEscaper;
     }
 
-    /**
-     * @return CssEscaper
-     */
     public function getCssEscaper(): CssEscaper
     {
         return $this->cssEscaper;
@@ -231,8 +173,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Returns the encoding from the HtmlEscaper.
-     *
-     * @return string
      */
     public function getEncoding(): string
     {
@@ -241,33 +181,22 @@ class Escaper implements EscaperInterface
 
     /**
      * Returns the flags from the HtmlEscaper.
-     *
-     * @return int
      */
     public function getFlags(): int
     {
         return $this->htmlEscaper->getFlags();
     }
 
-    /**
-     * @return HtmlEscaper
-     */
     public function getHtmlEscaper(): HtmlEscaper
     {
         return $this->htmlEscaper;
     }
 
-    /**
-     * @return JsEscaper
-     */
     public function getJsEscaper(): JsEscaper
     {
         return $this->jsEscaper;
     }
 
-    /**
-     * @return UrlEscaper
-     */
     public function getUrlEscaper(): UrlEscaper
     {
         return $this->urlEscaper;
@@ -275,10 +204,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Escapes a HTML string. Delegates to `HtmlEscaper`.
-     *
-     * @param string|null $input
-     *
-     * @return string
      */
     public function html(string | null $input = null): string
     {
@@ -287,10 +212,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Escape javascript strings. Delegates to `JsEscaper`.
-     *
-     * @param string $input
-     *
-     * @return string
      */
     public function js(string $input): string
     {
@@ -299,21 +220,12 @@ class Escaper implements EscaperInterface
 
     /**
      * Normalizes a string's encoding to UTF-32. Delegates to `HtmlEscaper`.
-     *
-     * @param string $input
-     *
-     * @return string
      */
     final public function normalizeEncoding(string $input): string
     {
         return $this->htmlEscaper->normalizeEncoding($input);
     }
 
-    /**
-     * @param AttributeEscaper $escaper
-     *
-     * @return Escaper
-     */
     public function setAttributeEscaper(AttributeEscaper $escaper): static
     {
         $this->attributeEscaper = $escaper;
@@ -321,11 +233,6 @@ class Escaper implements EscaperInterface
         return $this;
     }
 
-    /**
-     * @param CssEscaper $escaper
-     *
-     * @return Escaper
-     */
     public function setCssEscaper(CssEscaper $escaper): static
     {
         $this->cssEscaper = $escaper;
@@ -335,14 +242,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Sets the double_encode flag. Fans out to all sub-escapers.
-     *
-     *```php
-     * $escaper->setDoubleEncode(false);
-     *```
-     *
-     * @param bool $doubleEncode
-     *
-     * @return Escaper
      */
     public function setDoubleEncode(bool $doubleEncode): static
     {
@@ -357,14 +256,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Sets the encoding. Fans out to all sub-escapers.
-     *
-     *```php
-     * $escaper->setEncoding("utf-8");
-     *```
-     *
-     * @param string $encoding
-     *
-     * @return EscaperInterface
      */
     public function setEncoding(string $encoding): static
     {
@@ -379,14 +270,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Sets the htmlspecialchars flags. Fans out to all sub-escapers.
-     *
-     *```php
-     * $escaper->setFlags(ENT_XHTML);
-     *```
-     *
-     * @param int $flags
-     *
-     * @return EscaperInterface
      */
     public function setFlags(int $flags): static
     {
@@ -399,11 +282,6 @@ class Escaper implements EscaperInterface
         return $this;
     }
 
-    /**
-     * @param HtmlEscaper $escaper
-     *
-     * @return Escaper
-     */
     public function setHtmlEscaper(HtmlEscaper $escaper): static
     {
         $this->htmlEscaper = $escaper;
@@ -414,14 +292,6 @@ class Escaper implements EscaperInterface
     /**
      * Sets the HTML quoting type for htmlspecialchars.
      *
-     *```php
-     * $escaper->setHtmlQuoteType(ENT_XHTML);
-     *```
-     *
-     * @param int $flags
-     *
-     * @return EscaperInterface
-     *
      * @deprecated
      */
     public function setHtmlQuoteType(int $flags): static
@@ -429,11 +299,6 @@ class Escaper implements EscaperInterface
         return $this->setFlags($flags);
     }
 
-    /**
-     * @param JsEscaper $escaper
-     *
-     * @return Escaper
-     */
     public function setJsEscaper(JsEscaper $escaper): static
     {
         $this->jsEscaper = $escaper;
@@ -441,11 +306,6 @@ class Escaper implements EscaperInterface
         return $this;
     }
 
-    /**
-     * @param UrlEscaper $escaper
-     *
-     * @return Escaper
-     */
     public function setUrlEscaper(UrlEscaper $escaper): static
     {
         $this->urlEscaper = $escaper;
@@ -455,10 +315,6 @@ class Escaper implements EscaperInterface
 
     /**
      * Escapes a URL. Delegates to `UrlEscaper`.
-     *
-     * @param string $input
-     *
-     * @return string
      */
     public function url(string $input): string
     {

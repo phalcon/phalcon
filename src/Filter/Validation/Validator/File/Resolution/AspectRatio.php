@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,12 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter\Validation\Validator\File\Resolution;
 
+use Phalcon\Contracts\Filter\FilterTypes;
 use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\Validator\File\AbstractFile;
-
-use function explode;
-use function getimagesize;
-use function is_array;
 
 /**
  * Checks if a file has the exact aspect ratio
@@ -62,18 +59,17 @@ use function is_array;
  *     )
  * );
  * ```
+ *
+ * @phpstan-import-type filter_validator_options from FilterTypes
  */
 class AspectRatio extends AbstractFile
 {
-    /**
-     * @var string|null
-     */
-    protected string | null $template = "File :field does not have the exact aspect ratio of :ratio";
+    protected $template = "File :field does not have the exact aspect ratio of :ratio";
 
     /**
      * Constructor
      *
-     * @param array $options
+     * @phpstan-param filter_validator_options $options
      */
     public function __construct(array $options = [])
     {
@@ -82,35 +78,28 @@ class AspectRatio extends AbstractFile
 
     /**
      * Executes the validation
-     *
-     * @param Validation $validation
-     * @param string     $field
-     *
-     * @return bool
      */
-    public function validate(Validation $validation, string $field): bool
+    public function validate(Validation $validation, mixed $field): bool
     {
-        // Check file upload
-        if (false === $this->checkUpload($validation, $field)) {
+        /**
+         * Validation iterates its validators by field name, so the field is
+         * a string here. The parameter is mixed to match the untyped Zephir
+         * signature.
+         *
+         * @var string $field
+         */
+        $size = $this->getUploadedImageSize($validation, $field);
+
+        if (false === $size) {
             return false;
         }
 
-        $value  = $validation->getValue($field);
-        $tmp    = getimagesize($value["tmp_name"]);
-        $width  = $tmp[0];
-        $height = $tmp[1];
+        $width  = $size[0];
+        $height = $size[1];
 
-        $ratio = $this->getOption("ratio");
+        [$ratio, $ratioWidth, $ratioHeight] = $this->getDimensionsOption($field, "ratio");
 
-        if (is_array($ratio)) {
-            $ratio = $ratio[$field];
-        }
-
-        $ratioArray  = explode("x", $ratio);
-        $ratioWidth  = (int)$ratioArray[0];
-        $ratioHeight = (int)$ratioArray[1];
-
-        if ($width * $ratioHeight !== $height * $ratioWidth) {
+        if ($width * (int)$ratioHeight !== $height * (int)$ratioWidth) {
             $replacePairs = [
                 ":ratio" => $ratio,
             ];

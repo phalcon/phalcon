@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,18 +13,24 @@ declare(strict_types=1);
 
 namespace Phalcon\Html\Link\Interfaces;
 
+use Phalcon\Contracts\Html\Link\LinkTypes;
+
 /**
  * A readable link object.
+ *
+ * @phpstan-import-type link_attributes from LinkTypes
+ * @phpstan-import-type link_rels from LinkTypes
  */
 interface LinkInterface
 {
     /**
      * Returns a list of attributes that describe the target URI.
      *
-     * @return array
-     *   A key-value list of attributes, where the key is a string and the value
-     *  is either a PHP primitive or an array of PHP strings. If no values are
-     *  found an empty array MUST be returned.
+     * A key-value list of attributes, where the key is a string and the value
+     * is either a PHP primitive or an array of PHP strings. If no values are
+     * found an empty array MUST be returned.
+     *
+     * @phpstan-return link_attributes
      */
     public function getAttributes(): array;
 
@@ -38,8 +44,6 @@ interface LinkInterface
      * - A URI template as defined by RFC 6570.
      *
      * If a URI template is returned, isTemplated() MUST return True.
-     *
-     * @return string
      */
     public function getHref(): string;
 
@@ -49,7 +53,7 @@ interface LinkInterface
      * This method returns 0 or more relationship types for a link, expressed
      * as an array of strings.
      *
-     * @return string[]
+     * @phpstan-return link_rels
      */
     public function getRels(): array;
 
@@ -57,7 +61,7 @@ interface LinkInterface
      * Returns whether this is a templated link.
      *
      * @return bool
-     *   True if this link object is templated, False otherwise.
+     *              True if this link object is templated, False otherwise.
      */
     public function isTemplated(): bool;
 }

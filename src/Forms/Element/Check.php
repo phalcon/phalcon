@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -18,19 +18,10 @@ namespace Phalcon\Forms\Element;
  */
 class Check extends AbstractElement
 {
-    /**
-     * @var string
-     */
-    protected string $method = "inputCheckbox";
+    protected string $method          = "inputCheckbox";
 
-    /**
-     * @var mixed
-     */
-    protected mixed $uncheckedValue = null;
+    protected mixed $uncheckedValue   = null;
 
-    /**
-     * @var bool
-     */
     protected bool $uncheckedValueSet = false;
 
     /**

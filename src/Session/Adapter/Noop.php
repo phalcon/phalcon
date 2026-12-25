@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,7 +14,11 @@ declare(strict_types=1);
 namespace Phalcon\Session\Adapter;
 
 use SessionHandlerInterface;
+use SessionIdInterface;
 use SessionUpdateTimestampHandlerInterface;
+
+use function bin2hex;
+use function random_bytes;
 
 /**
  * Phalcon\Session\Adapter\Noop
@@ -32,7 +36,7 @@ use SessionUpdateTimestampHandlerInterface;
  * $session->setAdapter(new Noop());
  * ```
  */
-class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInterface
+class Noop implements SessionHandlerInterface, SessionIdInterface, SessionUpdateTimestampHandlerInterface
 {
     /**
      * Close
@@ -43,11 +47,15 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
     }
 
     /**
+     * Create a new session id
+     */
+    public function create_sid(): string // phpcs:ignore PSR1.Methods.CamelCapsMethodName.NotCamelCaps
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    /**
      * Destroy
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     public function destroy(string $id): bool
     {
@@ -56,10 +64,6 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
 
     /**
      * Garbage Collector
-     *
-     * @param int $max_lifetime
-     *
-     * @return false|int
      */
     public function gc(int $max_lifetime): false | int
     {
@@ -68,11 +72,6 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
 
     /**
      * Open
-     *
-     * @param string $path
-     * @param string $name
-     *
-     * @return bool
      */
     public function open(string $path, string $name): bool
     {
@@ -81,10 +80,6 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
 
     /**
      * Read
-     *
-     * @param string $id
-     *
-     * @return string
      */
     public function read(string $id): string
     {
@@ -93,11 +88,6 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
 
     /**
      * Refresh the session lifetime without changing the session data
-     *
-     * @param string $id
-     * @param string $data
-     *
-     * @return bool
      */
     public function updateTimestamp(string $id, string $data): bool
     {
@@ -106,10 +96,6 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
 
     /**
      * Validate the session id (used when strict mode is enabled)
-     *
-     * @param string $id
-     *
-     * @return bool
      */
     public function validateId(string $id): bool
     {
@@ -118,11 +104,6 @@ class Noop implements SessionHandlerInterface, SessionUpdateTimestampHandlerInte
 
     /**
      * Write
-     *
-     * @param string $id
-     * @param string $data
-     *
-     * @return bool
      */
     public function write(string $id, string $data): bool
     {

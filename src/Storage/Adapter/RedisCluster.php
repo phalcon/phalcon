@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Storage\Adapter;
 
+use Phalcon\Contracts\Storage\StorageTypes;
 use Phalcon\Storage\Exceptions\ClusterConnectionFailed;
 use Phalcon\Storage\SerializerFactory;
 use Phalcon\Support\Exception as SupportException;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Redis as RedisConsts;
 use RedisCluster as RedisService;
 use Throwable;
@@ -32,20 +34,26 @@ use function mb_strtolower;
  *   the redesign); clear() flushes every master.
  * - Serializers: Phalcon-side, or backend-native via OPT_SERIALIZER.
  *
- * @property array $options
+ * @phpstan-import-type storage_keys from StorageTypes
+ * @phpstan-import-type storage_options from StorageTypes
+ * @phpstan-import-type storage_rediscluster_options from StorageTypes
+ * @phpstan-import-type storage_rediscluster_settings from StorageTypes
+ *
+ * @phpstan-property RedisService|null $adapter
+ * @phpstan-property storage_rediscluster_settings $options
  */
 class RedisCluster extends Redis
 {
-    /**
-     * @var string
-     */
+    use WeakTypesTrait;
+
     protected string $prefix = 'ph-redc-';
 
     /**
-     * You can create and connect to a cluster either by passing it one or more 'seed' nodes, or by defining
-     * these in redis.ini as a 'named' cluster.
+     * You can create and connect to a cluster either by passing it one or more
+     * 'seed' nodes, or by defining these in redis.ini as a 'named' cluster.
      *
-     * If you are connecting with the cluster by offering a name, that is configured in redis.ini:
+     * If you are connecting with the cluster by offering a name, that is
+     * configured in redis.ini:
      *
      *      ```
      *      # In redis.ini
@@ -57,27 +65,30 @@ class RedisCluster extends Redis
      * you can use `$options = ["name" => "mycluster"]`.
      *
      * If you don't have cluster seeds configured in your redis.ini,
-     * you should pass hosts as an array, eg. `$options = ["hosts" => ["a-host:7000", "b-host:7001"]]`.
+     * you should pass hosts as an array,
+     * eg. `$options = ["hosts" => ["a-host:7000", "b-host:7001"]]`.
      *
-     * You can provide authentication data offering a string `user=password` or
-     * array `["user" => "name", "password" => "secret"]`.
+     * You can provide authentication data offering a string `user=password`
+     * or array `["user" => "name", "password" => "secret"]`.
      *
-     * The `timeout` is the amount of time library will wait when connecting or writing to the cluster
-     * `readTimeout` is the amount of time library will wait for a result from the cluster.
+     * The `timeout` is the amount of time library will wait when connecting
+     * or writing to the cluster. `readTimeout` is the amount of time library
+     * will wait for a result from the cluster.
      *
      * The `context` is an array of values used for ssl/tls stream context
      * options eg `["verify_peer" => 0, "local_cert" => "file:///path/to/cert.pem"]`
      *
-     * @param SerializerFactory $factory
-     * @param array             $options {
-     *                                   name: string | null,
-     *                                   hosts: array,
-     *                                   timeout: float,
-     *                                   readTimeout: float,
-     *                                   persistent: bool,
-     *                                   auth: string|array,
-     *                                   context: string
-     *                                   }
+     * @param array $options = [
+     *                       "name"        => null,
+     *                       "hosts"       => ["127.0.0.1:6379"],
+     *                       "timeout"     => 0,
+     *                       "readTimeout" => 0,
+     *                       "persistent"  => false,
+     *                       "auth"        => "",
+     *                       "context"     => null,
+     *                       ]
+     *
+     * @phpstan-param storage_rediscluster_options $options
      *
      * @throws SupportException
      */
@@ -89,7 +100,6 @@ class RedisCluster extends Redis
     /**
      * Flushes/clears the cache
      *
-     * @return bool
      * @throws ClusterConnectionFailed|SupportException
      */
     public function clear(): bool
@@ -115,22 +125,26 @@ class RedisCluster extends Redis
             $options = $this->options;
 
             try {
-                $connection = new RedisService(
-                    $options["name"],
-                    $options["hosts"],
-                    $options["timeout"],
-                    $options["readTimeout"],
-                    $options["persistent"],
-                    $options["auth"],
-                    $options["context"]
+                /** @var RedisService $connection */
+                $connection = self::weakNew(
+                    RedisService::class,
+                    [
+                        $options["name"],
+                        $options["hosts"],
+                        $options["timeout"],
+                        $options["readTimeout"],
+                        $options["persistent"],
+                        $options["auth"],
+                        $options["context"],
+                    ]
                 );
-            } catch (Throwable $e) {
+            } catch (Throwable $ex) {
                 throw new ClusterConnectionFailed(
                     sprintf(
                         "Could not connect to the Redis Cluster server due to: %s",
-                        $e->getMessage()
+                        $ex->getMessage()
                     ),
-                    previous: $e
+                    previous: $ex
                 );
             }
 
@@ -150,21 +164,24 @@ class RedisCluster extends Redis
      * command is retained here (phpredis routes it across the masters). The
      * per-node SCAN migration is left to the storage redesign.
      *
-     * @param string $prefix
+     * @phpstan-return storage_keys
      *
-     * @return array
      * @throws ClusterConnectionFailed|SupportException
      */
     public function getKeys(string $prefix = ''): array
     {
-        return $this->getFilteredKeys(
-            $this->getAdapter()
-                 ->keys('*'),
-            $prefix
-        );
+        /** @var storage_keys $keys */
+        $keys = $this->getAdapter()->keys('*');
+
+        return $this->getFilteredKeys($keys, $prefix);
     }
 
-    protected function getDefaultOptions($options): array
+    /**
+     * @phpstan-param storage_options $options
+     *
+     * @phpstan-return storage_options
+     */
+    protected function getDefaultOptions(array $options): array
     {
         /**
          * Lets set some defaults and options here
@@ -183,8 +200,6 @@ class RedisCluster extends Redis
     /**
      * Checks the serializer. If it is a supported one it is set, otherwise
      * the custom one is set.
-     *
-     * @param RedisService $connection
      *
      * @throws SupportException
      */

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -42,6 +42,27 @@ final class RenderTest extends AbstractUnitTestCase
         );
 
         $expected = 'type="text" name="q" value="" class="form-control" ';
+        $actual   = $attributes->render();
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * The key becomes an attribute name, so the characters that end a name
+     * must be removed or a crafted key adds an event handler (CWE-79).
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-08-25
+     */
+    public function testHtmlAttributesRenderStripsAttributeNameSplitters(): void
+    {
+        $attributes = new Attributes(
+            [
+                'x onclick=alert(1) y' => 'v',
+                'class'                => 'ok',
+            ]
+        );
+
+        $expected = 'class="ok" xonclickalert(1)y="v" ';
         $actual   = $attributes->render();
         $this->assertSame($expected, $actual);
     }

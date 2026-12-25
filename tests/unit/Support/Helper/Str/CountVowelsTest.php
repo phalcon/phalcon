@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,14 +26,14 @@ final class CountVowelsTest extends AbstractUnitTestCase
     {
         $object = new CountVowels();
 
-        $source = 'Luke, I am your father!';
+        $source   = 'Luke, I am your father!';
         $expected = 9;
-        $actual = $object($source);
+        $actual   = $object($source);
         $this->assertSame($expected, $actual);
 
-        $source = '';
+        $source   = '';
         $expected = 0;
-        $actual = $object($source);
+        $actual   = $object($source);
         $this->assertSame($expected, $actual);
     }
 }

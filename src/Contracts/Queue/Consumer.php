@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -40,15 +40,11 @@ interface Consumer
     /**
      * Receives a message, blocking up to timeout milliseconds (0 = block
      * until one is available). Returns null when none arrives in time.
-     *
-     * @return Message|null
      */
     public function receive(int $timeout = 0): ?Message;
 
     /**
      * Receives a message without blocking, or null when none is ready.
-     *
-     * @return Message|null
      */
     public function receiveNoWait(): ?Message;
 

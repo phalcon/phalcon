@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,7 @@ namespace Phalcon\Logger;
 
 use DateTimeZone;
 use Exception;
+use Phalcon\Contracts\Logger\LoggerTypes;
 use Phalcon\Logger\Adapter\AdapterInterface;
 use Phalcon\Logger\Exceptions\AdapterNotFound;
 use Phalcon\Logger\Exceptions\NoAdaptersConfigured;
@@ -37,62 +38,66 @@ use function strtolower;
  * developers to create new instances of the Logger or load them from config
  * files (see Phalcon\Config\Config object).
  *
- * @package Phalcon\Logger
+ * @property AdapterInterface[]     $adapters
+ * @property array<array-key, bool> $excluded
+ * @property int                    $logLevel
+ * @property string                 $name
+ * @property DateTimeZone           $timezone
  *
- * @property AdapterInterface[] $adapters
- * @property array              $excluded
- * @property int                $logLevel
- * @property string             $name
- * @property DateTimeZone       $timezone
+ * @phpstan-import-type logger_adapters from LoggerTypes
+ * @phpstan-import-type logger_context from LoggerTypes
+ * @phpstan-import-type logger_excluded from LoggerTypes
+ * @phpstan-import-type logger_levels from LoggerTypes
  */
 abstract class AbstractLogger
 {
+    public const ALERT     = 2;
+
+    public const CRITICAL  = 1;
+
+    public const CUSTOM    = 8;
+
+    public const DEBUG     = 7;
+
+    public const EMERGENCY = 0;
+
+    public const ERROR     = 3;
+
+    public const INFO      = 6;
+
+    public const NOTICE    = 5;
+
+    public const TRACE     = 9;
+
+    public const WARNING   = 4;
+
     /**
      * The adapter stack
      *
-     * @var AdapterInterface[]
+     * @phpstan-var logger_adapters
      */
     protected array $adapters = [];
 
     /**
      * Clock used to timestamp log items
-     *
-     * @var ClockInterface
      */
     protected ClockInterface $clock;
 
     /**
      * The excluded adapters for this log process
      *
-     * @var array
+     * @phpstan-var logger_excluded
      */
     protected array $excluded = [];
 
-    /**
-     * Minimum log level for the logger
-     *
-     * @var int
-     */
-    protected int $logLevel = Enum::CUSTOM;
+    protected int $logLevel   = Enum::CUSTOM;
 
-    /**
-     * @var DateTimeZone
-     */
     protected DateTimeZone $timezone;
 
     /**
      * Constructor.
      *
-     * @param string            $name     The name of the logger
-     * @param array             $adapters The collection of adapters to be used
-     *                                    for logging (default [])
-     * @param DateTimeZone|null $timezone Timezone. If omitted,
-     *                                    date_Default_timezone_get() is used
-     * @param ClockInterface|null $clock    Clock used to timestamp log items.
-     *                                      Defaults to a SystemClock on the
-     *                                      resolved timezone.
-     *
-     * @throws Exception
+     * @phpstan-param logger_adapters $adapters
      */
     public function __construct(
         protected string $name,
@@ -100,7 +105,7 @@ abstract class AbstractLogger
         DateTimeZone | null $timezone = null,
         ClockInterface | null $clock = null
     ) {
-        if (null == $timezone) {
+        if (null === $timezone) {
             $defaultTimezone = date_default_timezone_get();
             if (empty($defaultTimezone)) {
                 $defaultTimezone = 'UTC';
@@ -121,11 +126,6 @@ abstract class AbstractLogger
 
     /**
      * Add an adapter to the stack. For processing we use FIFO
-     *
-     * @param string           $name    The name of the adapter
-     * @param AdapterInterface $adapter The adapter to add to the stack
-     *
-     * @return AbstractLogger
      */
     public function addAdapter(string $name, AdapterInterface $adapter): static
     {
@@ -136,8 +136,6 @@ abstract class AbstractLogger
 
     /**
      * Starts a transaction on every (non-excluded) adapter in the stack.
-     *
-     * @return AbstractLogger
      */
     public function begin(): static
     {
@@ -151,8 +149,6 @@ abstract class AbstractLogger
 
     /**
      * Commits the transaction on every (non-excluded) adapter in the stack.
-     *
-     * @return AbstractLogger
      */
     public function commit(): static
     {
@@ -167,9 +163,7 @@ abstract class AbstractLogger
     /**
      * Exclude certain adapters.
      *
-     * @param array $adapters
-     *
-     * @return AbstractLogger
+     * @phpstan-param array<array-key, array-key> $adapters
      */
     public function excludeAdapters(array $adapters = []): static
     {
@@ -197,9 +191,6 @@ abstract class AbstractLogger
     /**
      * Returns an adapter from the stack
      *
-     * @param string $name The name of the adapter
-     *
-     * @return AdapterInterface
      * @throws AdapterNotFound
      */
     public function getAdapter(string $name): AdapterInterface
@@ -214,7 +205,7 @@ abstract class AbstractLogger
     /**
      * Returns the adapter stack array
      *
-     * @return AdapterInterface[]
+     * @phpstan-return logger_adapters
      */
     public function getAdapters(): array
     {
@@ -240,9 +231,6 @@ abstract class AbstractLogger
     /**
      * Removes an adapter from the stack
      *
-     * @param string $name The name of the adapter
-     *
-     * @return AbstractLogger
      * @throws AdapterNotFound
      */
     public function removeAdapter(string $name): static
@@ -258,8 +246,6 @@ abstract class AbstractLogger
 
     /**
      * Rolls back the transaction on every (non-excluded) adapter in the stack.
-     *
-     * @return AbstractLogger
      */
     public function rollback(): static
     {
@@ -274,9 +260,7 @@ abstract class AbstractLogger
     /**
      * Sets the adapters stack overriding what is already there
      *
-     * @param array $adapters An array of adapters
-     *
-     * @return AbstractLogger
+     * @phpstan-param logger_adapters $adapters
      */
     public function setAdapters(array $adapters): static
     {
@@ -291,10 +275,6 @@ abstract class AbstractLogger
      * An unknown level is not rejected: it is stored as CUSTOM, which sits
      * between DEBUG and TRACE in the ordering, so the threshold becomes
      * "everything except TRACE".
-     *
-     * @param int $level
-     *
-     * @return AbstractLogger
      */
     public function setLogLevel(int $level): static
     {
@@ -304,15 +284,11 @@ abstract class AbstractLogger
         return $this;
     }
 
-
     /**
      * Adds a message to each handler for processing
      *
-     * @param int    $level
-     * @param string $message
-     * @param array  $context
+     * @phpstan-param logger_context $context
      *
-     * @return bool
      * @throws Exception
      * @throws NoAdaptersConfigured
      */
@@ -322,7 +298,7 @@ abstract class AbstractLogger
         array $context = []
     ): bool {
         if ($this->logLevel >= $level) {
-            if (count($this->adapters) === 0) {
+            if (empty($this->adapters)) {
                 throw new NoAdaptersConfigured();
             }
 
@@ -355,17 +331,15 @@ abstract class AbstractLogger
          * regardless of the level filter so a filtered-out message cannot
          * leave the exclusion armed for the next call.
          */
-        $this->excluded = [];
+        if (!empty($this->excluded)) {
+            $this->excluded = [];
+        }
 
         return true;
     }
 
     /**
      * Converts the level from string/word to an integer
-     *
-     * @param mixed $level
-     *
-     * @return int
      */
     protected function getLevelNumber(mixed $level): int
     {
@@ -376,8 +350,18 @@ abstract class AbstractLogger
             return $levels[$levelName] ?? Enum::CUSTOM;
         }
 
-        if (is_numeric($level) && isset($this->getLevels()[$level])) {
-            return (int)$level;
+        /**
+         * A string level has already returned above, so anything numeric
+         * reaching here is an int or a float. The offset is taken on the
+         * truncated int rather than the raw value: a float array key is
+         * deprecated as of PHP 8.1, and PHP would truncate it anyway.
+         */
+        if (is_numeric($level)) {
+            $intLevel = (int)$level;
+
+            if (isset($this->getLevels()[$intLevel])) {
+                return $intLevel;
+            }
         }
 
         return Enum::CUSTOM;
@@ -386,7 +370,7 @@ abstract class AbstractLogger
     /**
      * Returns an array of log levels with integer to string conversion
      *
-     * @return string[]
+     * @phpstan-return logger_levels
      */
     protected function getLevels(): array
     {

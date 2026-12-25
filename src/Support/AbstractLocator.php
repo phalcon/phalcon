@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by sinbadxiii/cphalcon-auth
@@ -18,7 +18,9 @@ namespace Phalcon\Support;
 
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Di\DiInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Throwable;
+use TypeError;
 
 use function is_subclass_of;
 
@@ -32,22 +34,31 @@ use function is_subclass_of;
  */
 abstract class AbstractLocator
 {
+    use WeakTypesTrait;
+
+    protected readonly Collection | DiInterface $container;
+
     /**
-     * @var array<string, class-string<T>>
+     * @phpstan-var array<string, class-string<T>>
      */
     protected array $services = [];
 
     /**
-     * @param array<string, class-string<T>> $services
+     * @phpstan-param array<string, class-string<T>> $services
      */
     public function __construct(
-        protected readonly Collection|DiInterface $container,
+        mixed $container,
         array $services = []
     ) {
-        $this->services = $this->getServices();
+        if (!($container instanceof Collection) && !($container instanceof DiInterface)) {
+            throw new TypeError("The parameter must be an instance of Collection or DiInterface");
+        }
+
+        $this->container = $container;
+        $this->services  = $this->getServices();
 
         foreach ($services as $name => $definition) {
-            $this->register($name, $definition);
+            self::weakCallMethod($this, 'register', [$name, $definition]);
         }
     }
 
@@ -83,7 +94,13 @@ abstract class AbstractLocator
     }
 
     /**
-     * Retrieve a shared service instance from the container.
+     * Retrieve a service instance from the container.
+     *
+     * On the `DiInterface` path this returns the container's **shared**
+     * instance (`getShared()`) - despite the name, it is not a fresh build.
+     * Locators whose services carry per-activation state should override this
+     * method to resolve a fresh instance; see `Auth\Access\AccessLocator`, which uses
+     * `ContainerResolver::resolveFresh` for exactly that reason.
      *
      * @return T
      */
@@ -110,7 +127,7 @@ abstract class AbstractLocator
     /**
      * Register a service or override an existing one.
      *
-     * @param class-string<T> $definition
+     * @phpstan-param class-string<T> $definition
      *
      * @throws Exception
      */

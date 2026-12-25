@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Db\Dialect;
 
+use Phalcon\Contracts\Db\DbTypes;
 use Phalcon\Db\CheckInterface;
 use Phalcon\Db\Column;
 use Phalcon\Db\ColumnInterface;
@@ -24,35 +25,33 @@ use Phalcon\Db\Exceptions\MysqlOnConflictNotSupported;
 use Phalcon\Db\Exceptions\UnrecognizedDataType;
 use Phalcon\Db\IndexInterface;
 use Phalcon\Db\ReferenceInterface;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function implode;
+use function is_array;
+use function str_replace;
+use function substr;
 
 /**
  * Generates database specific SQL for the MySQL RDBMS
+ *
+ * @phpstan-import-type db_column_list from DbTypes
  */
 class Mysql extends Dialect
 {
     use TextTrait;
+    use WeakTypesTrait;
+
+    protected string | null $escapeChar = "`";
 
     /**
-     * @var string
-     */
-    protected string $escapeChar = "`";
-
-    /**
-     * @var array
+     * @var list<string>
      */
     protected array $supportedOperators = ["->", "->>"];
 
     /**
      * Generates SQL to add a CHECK constraint to an existing table.
      * Enforced by MySQL 8.0.16+.
-     *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param CheckInterface $check
-     *
-     * @return string
      */
     public function addCheck(
         string $tableName,
@@ -66,11 +65,6 @@ class Mysql extends Dialect
     /**
      * Generates SQL to add a column to a table
      *
-     * @param string          $tableName
-     * @param string          $schemaName
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     public function addColumn(
@@ -95,11 +89,6 @@ class Mysql extends Dialect
     /**
      * Generates SQL to add an index to a table
      *
-     * @param string             $tableName
-     * @param string             $schemaName
-     * @param ReferenceInterface $reference
-     *
-     * @return string
      * @throws Exception
      */
     public function addForeignKey(
@@ -122,11 +111,6 @@ class Mysql extends Dialect
     /**
      * Generates SQL to add an index to a table
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return string
      * @throws Exception
      */
     public function addIndex(
@@ -151,11 +135,6 @@ class Mysql extends Dialect
     /**
      * Generates SQL to add the primary key to a table
      *
-     * @param string         $tableName
-     * @param string         $schemaName
-     * @param IndexInterface $index
-     *
-     * @return string
      * @throws Exception
      */
     public function addPrimaryKey(
@@ -163,19 +142,17 @@ class Mysql extends Dialect
         string $schemaName,
         IndexInterface $index
     ): string {
+        /** @var db_column_list $columns */
+        $columns = $index->getColumns();
+
         return $this->alter($tableName, $schemaName)
             . ' ADD PRIMARY KEY '
-            . $this->wrap($this->getColumnList($index->getColumns()));
+            . $this->wrap($this->getColumnList($columns));
     }
 
     /**
      * Generates SQL to create a table
      *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param array  $definition
-     *
-     * @return string
      * @throws Exception
      */
     public function createTable(
@@ -220,11 +197,6 @@ class Mysql extends Dialect
     /**
      * Generates SQL to create a view
      *
-     * @param string      $viewName
-     * @param array       $definition
-     * @param string|null $schemaName
-     *
-     * @return string
      * @throws Exception
      */
     public function createView(
@@ -250,18 +222,13 @@ class Mysql extends Dialect
      *     $dialect->describeColumns("posts")
      * );
      * ```
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function describeColumns(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
-        $schemaClause = $schemaName
-            ? "'" . $schemaName . "'"
+        $schemaClause = $schema
+            ? "'" . $this->escapeStringLiteral($schema) . "'"
             : 'DATABASE()';
 
         /**
@@ -280,37 +247,27 @@ class Mysql extends Dialect
             . "GENERATION_EXPRESSION AS `GenerationExpression` "
             . "FROM `INFORMATION_SCHEMA`.`COLUMNS` "
             . "WHERE `TABLE_SCHEMA` = " . $schemaClause . " "
-            . "AND `TABLE_NAME` = '" . $tableName . "' "
+            . "AND `TABLE_NAME` = '" . $this->escapeStringLiteral($table) . "' "
             . "ORDER BY `ORDINAL_POSITION`";
     }
 
     /**
      * Generates SQL to query indexes on a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function describeIndexes(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
         return "SHOW INDEXES FROM "
-            . $this->prepareTable($tableName, $schemaName);
+            . $this->prepareTable($table, $schema);
     }
 
     /**
      * Generates SQL to query foreign keys on a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function describeReferences(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
         $sql = "SELECT DISTINCT KCU.TABLE_NAME, KCU.COLUMN_NAME, "
             . "KCU.CONSTRAINT_NAME, KCU.REFERENCED_TABLE_SCHEMA, "
@@ -322,15 +279,15 @@ class Mysql extends Dialect
             . "AND RC.CONSTRAINT_SCHEMA = KCU.CONSTRAINT_SCHEMA "
             . "WHERE KCU.REFERENCED_TABLE_NAME IS NOT NULL AND ";
 
-        if (!empty($schemaName)) {
+        if (!empty($schema)) {
             $sql .= "KCU.CONSTRAINT_SCHEMA = '"
-                . $schemaName
+                . $this->escapeStringLiteral($schema)
                 . "' AND KCU.TABLE_NAME = '"
-                . $tableName
+                . $this->escapeStringLiteral($table)
                 . "'";
         } else {
             $sql .= "KCU.CONSTRAINT_SCHEMA = DATABASE() "
-                . "AND KCU.TABLE_NAME = '" . $tableName . "'";
+                . "AND KCU.TABLE_NAME = '" . $this->escapeStringLiteral($table) . "'";
         }
 
         return $sql;
@@ -338,12 +295,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to delete a CHECK constraint from a table.
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $checkName
-     *
-     * @return string
      */
     public function dropCheck(
         string $tableName,
@@ -357,12 +308,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to delete a column from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $columnName
-     *
-     * @return string
      */
     public function dropColumn(
         string $tableName,
@@ -379,12 +324,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to delete a foreign key from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $referenceName
-     *
-     * @return string
      */
     public function dropForeignKey(
         string $tableName,
@@ -401,12 +340,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to delete an index from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     * @param string $indexName
-     *
-     * @return string
      */
     public function dropIndex(
         string $tableName,
@@ -423,11 +356,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to delete primary key from a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
      */
     public function dropPrimaryKey(
         string $tableName,
@@ -439,12 +367,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to drop a table
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return string
      */
     public function dropTable(
         string $tableName,
@@ -458,12 +380,6 @@ class Mysql extends Dialect
 
     /**
      * Generates SQL to drop a view
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     * @param bool        $ifExists
-     *
-     * @return string
      */
     public function dropView(
         string $viewName,
@@ -478,9 +394,6 @@ class Mysql extends Dialect
     /**
      * Gets the column name in MySQL
      *
-     * @param ColumnInterface $column
-     *
-     * @return string
      * @throws Exception
      */
     public function getColumnDefinition(ColumnInterface $column): string
@@ -488,73 +401,320 @@ class Mysql extends Dialect
         $columnSql  = $this->checkColumnTypeSql($column);
         $columnType = $this->checkColumnType($column);
 
-        /**
-         * The Column checks for the correct type
-         */
-        $columnSql .= match ($columnType) {
-            Column::TYPE_BIGINTEGER    => "BIGINT",
-            Column::TYPE_BIT           => "BIT",
-            Column::TYPE_BLOB          => "BLOB",
-            Column::TYPE_BOOLEAN       => "TINYINT(1)",
-            Column::TYPE_CHAR          => "CHAR",
-            Column::TYPE_DATE          => "DATE",
-            Column::TYPE_DATETIME      => "DATETIME",
-            Column::TYPE_DECIMAL       => "DECIMAL",
-            Column::TYPE_DOUBLE        => "DOUBLE",
-            Column::TYPE_ENUM          => "ENUM",
-            Column::TYPE_FLOAT         => "FLOAT",
-            Column::TYPE_INTEGER       => "INT",
-            Column::TYPE_JSON          => "JSON",
-            Column::TYPE_LONGBLOB      => "LONGBLOB",
-            Column::TYPE_LONGTEXT      => "LONGTEXT",
-            Column::TYPE_MEDIUMBLOB    => "MEDIUMBLOB",
-            Column::TYPE_MEDIUMINTEGER => "MEDIUMINT",
-            Column::TYPE_MEDIUMTEXT    => "MEDIUMTEXT",
-            Column::TYPE_SMALLINTEGER  => "SMALLINT",
-            Column::TYPE_TEXT          => "TEXT",
-            Column::TYPE_TIME          => "TIME",
-            Column::TYPE_TIMESTAMP     => "TIMESTAMP",
-            Column::TYPE_TINYBLOB      => "TINYBLOB",
-            Column::TYPE_TINYINTEGER   => "TINYINT",
-            Column::TYPE_TINYTEXT      => "TINYTEXT",
-            Column::TYPE_GEOMETRY      => "GEOMETRY",
-            Column::TYPE_POINT         => "POINT",
-            Column::TYPE_LINESTRING    => "LINESTRING",
-            Column::TYPE_POLYGON       => "POLYGON",
-            Column::TYPE_MULTIPOINT    => "MULTIPOINT",
-            Column::TYPE_MULTILINESTRING    => "MULTILINESTRING",
-            Column::TYPE_MULTIPOLYGON       => "MULTIPOLYGON",
-            Column::TYPE_GEOMETRYCOLLECTION => "GEOMETRYCOLLECTION",
-            default                    => "VARCHAR",
-        };
+        switch ($columnType) {
+            case Column::TYPE_BIGINTEGER:
+                if (empty($columnSql)) {
+                    $columnSql .= "BIGINT";
+                }
 
-        $columnSql .= match ($columnType) {
-            Column::TYPE_BIGINTEGER,
-            Column::TYPE_BIT,
-            Column::TYPE_CHAR,
-            Column::TYPE_DATETIME,
-            Column::TYPE_ENUM,
-            Column::TYPE_INTEGER,
-            Column::TYPE_MEDIUMINTEGER,
-            Column::TYPE_SMALLINTEGER,
-            Column::TYPE_TINYINTEGER,
-            Column::TYPE_TIME,
-            Column::TYPE_TIMESTAMP,
-            Column::TYPE_VARCHAR,
-            Column::TYPE_DECIMAL,
-            Column::TYPE_DOUBLE,
-            Column::TYPE_FLOAT => $this->checkColumnSizeAndScale($column)
-                . $this->checkColumnUnsigned($column),
-            default            => '',
-        };
+                $columnSql .= $this->getColumnSize($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_BIT:
+                if (empty($columnSql)) {
+                    $columnSql .= "BIT";
+                }
+
+                $columnSql .= $this->getColumnSize($column);
+
+                break;
+
+            case Column::TYPE_BLOB:
+                if (empty($columnSql)) {
+                    $columnSql .= "BLOB";
+                }
+
+                break;
+
+            case Column::TYPE_BOOLEAN:
+                if (empty($columnSql)) {
+                    $columnSql .= "TINYINT(1)";
+                }
+
+                break;
+
+            case Column::TYPE_CHAR:
+                if (empty($columnSql)) {
+                    $columnSql .= "CHAR";
+                }
+
+                $columnSql .= $this->getColumnSize($column);
+
+                break;
+
+            case Column::TYPE_DATE:
+                if (empty($columnSql)) {
+                    $columnSql .= "DATE";
+                }
+
+                break;
+
+            case Column::TYPE_DATETIME:
+                if (empty($columnSql)) {
+                    $columnSql .= "DATETIME";
+                }
+
+                if ($column->getSize() > 0) {
+                    $columnSql .= $this->getColumnSize($column);
+                }
+
+                break;
+
+            case Column::TYPE_DECIMAL:
+                if (empty($columnSql)) {
+                    $columnSql .= "DECIMAL";
+                }
+
+                $columnSql .= $this->getColumnSizeAndScale($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_DOUBLE:
+                if (empty($columnSql)) {
+                    $columnSql .= "DOUBLE";
+                }
+
+                $columnSql .= $this->checkColumnSizeAndScale($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_ENUM:
+                if (empty($columnSql)) {
+                    $columnSql .= "ENUM";
+                }
+
+                $columnSql .= $this->getColumnSize($column);
+
+                break;
+
+            case Column::TYPE_FLOAT:
+                if (empty($columnSql)) {
+                    $columnSql .= "FLOAT";
+                }
+
+                $columnSql .= $this->checkColumnSizeAndScale($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_INTEGER:
+                if (empty($columnSql)) {
+                    $columnSql .= "INT";
+                }
+
+                $columnSql .= $this->getColumnSize($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_JSON:
+                if (empty($columnSql)) {
+                    $columnSql .= "JSON";
+                }
+
+                break;
+
+            case Column::TYPE_LONGBLOB:
+                if (empty($columnSql)) {
+                    $columnSql .= "LONGBLOB";
+                }
+
+                break;
+
+            case Column::TYPE_LONGTEXT:
+                if (empty($columnSql)) {
+                    $columnSql .= "LONGTEXT";
+                }
+
+                break;
+
+            case Column::TYPE_MEDIUMBLOB:
+                if (empty($columnSql)) {
+                    $columnSql .= "MEDIUMBLOB";
+                }
+
+                break;
+
+            case Column::TYPE_MEDIUMINTEGER:
+                if (empty($columnSql)) {
+                    $columnSql .= "MEDIUMINT";
+                }
+
+                $columnSql .= $this->getColumnSize($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_MEDIUMTEXT:
+                if (empty($columnSql)) {
+                    $columnSql .= "MEDIUMTEXT";
+                }
+
+                break;
+
+            case Column::TYPE_SMALLINTEGER:
+                if (empty($columnSql)) {
+                    $columnSql .= "SMALLINT";
+                }
+
+                $columnSql .= $this->getColumnSize($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_TEXT:
+                if (empty($columnSql)) {
+                    $columnSql .= "TEXT";
+                }
+
+                break;
+
+            case Column::TYPE_TIME:
+                if (empty($columnSql)) {
+                    $columnSql .= "TIME";
+                }
+
+                if ($column->getSize() > 0) {
+                    $columnSql .= $this->getColumnSize($column);
+                }
+
+                break;
+
+            case Column::TYPE_TIMESTAMP:
+                if (empty($columnSql)) {
+                    $columnSql .= "TIMESTAMP";
+                }
+
+                if ($column->getSize() > 0) {
+                    $columnSql .= $this->getColumnSize($column);
+                }
+
+                break;
+
+            case Column::TYPE_TINYBLOB:
+                if (empty($columnSql)) {
+                    $columnSql .= "TINYBLOB";
+                }
+
+                break;
+
+            case Column::TYPE_TINYINTEGER:
+                if (empty($columnSql)) {
+                    $columnSql .= "TINYINT";
+                }
+
+                $columnSql .= $this->getColumnSize($column)
+                    . $this->checkColumnUnsigned($column);
+
+                break;
+
+            case Column::TYPE_TINYTEXT:
+                if (empty($columnSql)) {
+                    $columnSql .= "TINYTEXT";
+                }
+
+                break;
+
+            case Column::TYPE_VARCHAR:
+                if (empty($columnSql)) {
+                    $columnSql .= "VARCHAR";
+                }
+
+                $columnSql .= $this->getColumnSize($column);
+
+                break;
+
+            case Column::TYPE_GEOMETRY:
+                if (empty($columnSql)) {
+                    $columnSql .= "GEOMETRY";
+                }
+
+                break;
+
+            case Column::TYPE_POINT:
+                if (empty($columnSql)) {
+                    $columnSql .= "POINT";
+                }
+
+                break;
+
+            case Column::TYPE_LINESTRING:
+                if (empty($columnSql)) {
+                    $columnSql .= "LINESTRING";
+                }
+
+                break;
+
+            case Column::TYPE_POLYGON:
+                if (empty($columnSql)) {
+                    $columnSql .= "POLYGON";
+                }
+
+                break;
+
+            case Column::TYPE_MULTIPOINT:
+                if (empty($columnSql)) {
+                    $columnSql .= "MULTIPOINT";
+                }
+
+                break;
+
+            case Column::TYPE_MULTILINESTRING:
+                if (empty($columnSql)) {
+                    $columnSql .= "MULTILINESTRING";
+                }
+
+                break;
+
+            case Column::TYPE_MULTIPOLYGON:
+                if (empty($columnSql)) {
+                    $columnSql .= "MULTIPOLYGON";
+                }
+
+                break;
+
+            case Column::TYPE_GEOMETRYCOLLECTION:
+                if (empty($columnSql)) {
+                    $columnSql .= "GEOMETRYCOLLECTION";
+                }
+
+                break;
+
+            default:
+                if (empty($columnSql)) {
+                    throw new UnrecognizedDataType("MySQL", $column->getName());
+                }
+
+                $typeValues = $column->getTypeValues();
+                if (!empty($typeValues)) {
+                    if (is_array($typeValues)) {
+                        $valueSql = "";
+                        foreach ($typeValues as $value) {
+                            /** @var string $escapedValue */
+                            $escapedValue = self::weakCallMethod($this, 'escapeStringLiteral', [$value]);
+                            $valueSql    .= "'" . $escapedValue . "', ";
+                        }
+
+                        $columnSql .= "("
+                            . substr($valueSql, 0, -2)
+                            . ")";
+                    } else {
+                        $columnSql .= "('"
+                            . $this->escapeStringLiteral((string) $typeValues)
+                            . "')";
+                    }
+                }
+        }
 
         return $columnSql;
     }
 
     /**
      * Generates SQL to check DB parameter FOREIGN_KEY_CHECKS.
-     *
-     * @return string
      */
     public function getForeignKeyChecks(): string
     {
@@ -569,24 +729,19 @@ class Mysql extends Dialect
      *     $dialect->listTables("blog")
      * );
      * ```
-     *
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function listTables(string | null $schemaName = null): string
     {
-        $schema = empty($schemaName) ? "" : " FROM " . $this->delimit($schemaName);
+        $schema = empty($schemaName) ? "" : " FROM " . $this->escape($schemaName);
 
-        return "SHOW TABLES" . $schema;
+        /**
+         * MariaDB lists sequences in SHOW TABLES. Remove them.
+         */
+        return "SHOW FULL TABLES" . $schema . " WHERE Table_type <> 'SEQUENCE'";
     }
 
     /**
      * Generates the SQL to list all views of a schema or user
-     *
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function listViews(string | null $schemaName = null): string
     {
@@ -599,12 +754,6 @@ class Mysql extends Dialect
     /**
      * Generates SQL to modify a column in a table
      *
-     * @param string               $tableName
-     * @param string               $schemaName
-     * @param ColumnInterface      $column
-     * @param ColumnInterface|null $currentColumn
-     *
-     * @return string
      * @throws Exception
      */
     public function modifyColumn(
@@ -645,11 +794,6 @@ class Mysql extends Dialect
      * MySQL does not support the SQL-standard `ON CONFLICT DO UPDATE`
      * upsert syntax - it has its own `INSERT ... ON DUPLICATE KEY UPDATE`.
      *
-     * @param string $sqlQuery
-     * @param array  $conflictColumns
-     * @param array  $updateColumns
-     *
-     * @return string
      * @throws Exception
      */
     public function onConflictUpdate(
@@ -668,10 +812,6 @@ class Mysql extends Dialect
      *
      * echo $sql; // SELECT * FROM co_invoices LOCK IN SHARE MODE
      *```
-     *
-     * @param string $sqlQuery
-     *
-     * @return string
      */
     public function sharedLock(string $sqlQuery, string $modifier = ''): string
     {
@@ -681,8 +821,6 @@ class Mysql extends Dialect
     /**
      * MySQL does not support the SQL-standard `ON CONFLICT (...) DO UPDATE`
      * upsert clause; `onConflictUpdate()` throws.
-     *
-     * @return bool
      */
     public function supportsOnConflictUpdate(): bool
     {
@@ -697,11 +835,6 @@ class Mysql extends Dialect
      *
      * echo $dialect->tableExists("posts");
      * ```
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function tableExists(
         string $tableName,
@@ -709,24 +842,21 @@ class Mysql extends Dialect
     ): string {
         if (!empty($schemaName)) {
             return "SELECT IF(COUNT(*) > 0, 1, 0) FROM `INFORMATION_SCHEMA`.`TABLES` WHERE `TABLE_NAME`= '"
-                . $tableName . "' AND `TABLE_SCHEMA` = '" . $schemaName . "'";
+                . $this->escapeStringLiteral($tableName)
+                . "' AND `TABLE_SCHEMA` = '"
+                . $this->escapeStringLiteral($schemaName) . "'";
         }
 
         return "SELECT IF(COUNT(*) > 0, 1, 0) FROM `INFORMATION_SCHEMA`.`TABLES` WHERE `TABLE_NAME` = '"
-            . $tableName . "' AND `TABLE_SCHEMA` = DATABASE()";
+            . $this->escapeStringLiteral($tableName) . "' AND `TABLE_SCHEMA` = DATABASE()";
     }
 
     /**
      * Generates the SQL to describe the table creation options
-     *
-     * @param string      $tableName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function tableOptions(
-        string $tableName,
-        string | null $schemaName = null
+        string $table,
+        string | null $schema = null
     ): string {
         return "SELECT TABLES.TABLE_TYPE AS table_type,"
             . "TABLES.AUTO_INCREMENT AS auto_increment,"
@@ -734,34 +864,28 @@ class Mysql extends Dialect
             . "TABLES.TABLE_COLLATION AS table_collation,"
             . "TABLES.TABLE_COMMENT AS table_comment "
             . "FROM INFORMATION_SCHEMA.TABLES WHERE "
-            . "TABLES.TABLE_SCHEMA = " . $this->getMysqlSchemaString($schemaName) . " "
-            . "AND TABLES.TABLE_NAME = '" . $tableName . "'";
+            . "TABLES.TABLE_SCHEMA = " . $this->getMysqlSchemaString($schema) . " "
+            . "AND TABLES.TABLE_NAME = '" . $this->escapeStringLiteral($table) . "'";
     }
 
     /**
      * Generates SQL to truncate a table
-     *
-     * @param string $tableName
-     * @param string $schemaName
-     *
-     * @return string
      */
     public function truncateTable(
         string $tableName,
         string $schemaName = ''
     ): string {
-        $schema = empty($schemaName) ? '' : $this->delimit($schemaName) . '.';
+        /**
+         * Double the backtick in the names, so that a name cannot end the
+         * identifier
+         */
+        $schema = empty($schemaName) ? '' : $this->delimit(str_replace('`', '``', $schemaName)) . '.';
 
-        return "TRUNCATE TABLE " . $schema . $this->delimit($tableName);
+        return "TRUNCATE TABLE " . $schema . $this->delimit(str_replace('`', '``', $tableName));
     }
 
     /**
      * Generates SQL checking for the existence of a schema.view
-     *
-     * @param string      $viewName
-     * @param string|null $schemaName
-     *
-     * @return string
      */
     public function viewExists(
         string $viewName,
@@ -769,10 +893,26 @@ class Mysql extends Dialect
     ): string {
         if (!empty($schemaName)) {
             return "SELECT IF(COUNT(*) > 0, 1, 0) FROM `INFORMATION_SCHEMA`.`VIEWS` WHERE `TABLE_NAME`= '"
-                . $viewName . "' AND `TABLE_SCHEMA`='" . $schemaName . "'";
+                . $this->escapeStringLiteral($viewName)
+                . "' AND `TABLE_SCHEMA`='"
+                . $this->escapeStringLiteral($schemaName) . "'";
         }
 
         return "SELECT IF(COUNT(*) > 0, 1, 0) FROM `INFORMATION_SCHEMA`.`VIEWS` WHERE `TABLE_NAME`='"
-            . $viewName . "' AND `TABLE_SCHEMA` = DATABASE()";
+            . $this->escapeStringLiteral($viewName) . "' AND `TABLE_SCHEMA` = DATABASE()";
+    }
+
+    /**
+     * Escape a string literal for a single quoted SQL string. MySQL treats the
+     * backslash as an escape character, so it must be doubled together with the
+     * single quote.
+     */
+    protected function escapeStringLiteral(string $value): string
+    {
+        return str_replace(
+            ["\\", "'"],
+            ["\\\\", "''"],
+            $value
+        );
     }
 }

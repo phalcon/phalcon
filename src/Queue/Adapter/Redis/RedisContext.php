@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this component has been inspired by the queue-interop and
@@ -62,13 +62,13 @@ class RedisContext extends AbstractContext
      * messages first, then blocks up to timeout seconds. Internal transport
      * API used by RedisConsumer.
      */
-    public function blockingPop(string $queueName, int $timeout): ?MessageInterface
+    public function blockingPop(string $queueName, int $timeout): MessageInterface | null
     {
         $this->promote($queueName);
 
         $result = $this->redis->brPop([$this->listKey($queueName)], $timeout);
 
-        if (is_array($result) && count($result) >= 2) {
+        if (is_array($result) && count($result) >= 2 && is_scalar($result[1])) {
             return $this->buildMessage((string) $result[1]);
         }
 
@@ -190,6 +190,10 @@ class RedisContext extends AbstractContext
         }
 
         foreach ($due as $member) {
+            if (!is_string($member)) {
+                continue;
+            }
+
             if (1 === $this->redis->zRem($delayedKey, $member)) {
                 $position = strpos($member, "|");
                 $payload  = substr($member, $position + 1);

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -31,7 +31,7 @@ final class UnserializeTest extends AbstractDatabaseTestCase
     }
 
     /**
-     * A serialise/unserialise round-trip rebuilds an equivalent resultset.
+     * A serialize/unserialize round-trip rebuilds an equivalent resultset.
      *
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-06-22

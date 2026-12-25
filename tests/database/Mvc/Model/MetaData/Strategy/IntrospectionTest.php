@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,10 +15,9 @@ namespace Phalcon\Tests\Database\Mvc\Model\MetaData\Strategy;
 
 use Phalcon\Mvc\Model\Exception as ModelException;
 use Phalcon\Mvc\Model\MetaData\Strategy\Introspection;
-use Phalcon\Storage\Exception;
 use Phalcon\Tests\AbstractDatabaseTestCase;
+use Phalcon\Tests\Support\Fake\FakeInvoicesMap;
 use Phalcon\Tests\Support\Models\Invoices;
-use Phalcon\Tests\Support\Models\InvoicesMap;
 use Phalcon\Tests\Support\Traits\DiTrait;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -119,14 +118,7 @@ final class IntrospectionTest extends AbstractDatabaseTestCase
         $this->setDatabase();
 
         $strategy = new Introspection();
-        $invoice = $this
-            ->getMockBuilder(InvoicesMap::class)
-            ->getMock()
-        ;
-        $invoice
-            ->method('columnMap')
-            ->willReturn(false)
-        ;
+        $invoice  = new FakeInvoicesMap();
 
         $this->expectException(ModelException::class);
         $this->expectExceptionMessage('columnMap() not returned an array');

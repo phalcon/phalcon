@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,6 +15,14 @@ namespace Phalcon\Annotations\Models\MetaData;
 
 use Attribute;
 
+/**
+ * Describes a model column. It is the attribute form of `@Column`.
+ *
+ * The parameter names are camelCase, because PSR-12 does not allow
+ * snake_case. The metadata strategy reads the two spellings. The default
+ * value is `defaultValue` and not `default`, because `default` is a Zephir
+ * keyword.
+ */
 #[Attribute(Attribute::TARGET_PROPERTY)]
 class Column
 {
@@ -26,7 +34,7 @@ class Column
         public bool $skipOnInsert = false,
         public bool $skipOnUpdate = false,
         public bool $allowEmptyString = false,
-        public mixed $default = null,
+        public mixed $defaultValue = null,
     ) {
     }
 }

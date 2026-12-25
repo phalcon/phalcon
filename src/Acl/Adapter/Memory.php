@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Acl\Adapter;
 
+use Closure;
 use Phalcon\Acl\Component;
 use Phalcon\Acl\ComponentAwareInterface;
 use Phalcon\Acl\ComponentInterface;
@@ -20,6 +21,7 @@ use Phalcon\Acl\Enum;
 use Phalcon\Acl\Exceptions\AccessRuleNotFound;
 use Phalcon\Acl\Exceptions\CircularInheritanceError;
 use Phalcon\Acl\Exceptions\ElementNotFound;
+use Phalcon\Acl\Exceptions\ForbiddenDelimiter;
 use Phalcon\Acl\Exceptions\InvalidAccessList;
 use Phalcon\Acl\Exceptions\InvalidComponentImplementation;
 use Phalcon\Acl\Exceptions\InvalidRoleImplementation;
@@ -30,8 +32,8 @@ use Phalcon\Acl\Exceptions\RoleNotFoundException;
 use Phalcon\Acl\Role;
 use Phalcon\Acl\RoleAwareInterface;
 use Phalcon\Acl\RoleInterface;
-use Phalcon\Contracts\Acl\Adapter\Adapter;
-use Phalcon\Events\Exception as EventsException;
+use Phalcon\Contracts\Acl\AclTypes;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionFunction;
@@ -39,13 +41,15 @@ use ReflectionNamedType;
 
 use function array_keys;
 use function call_user_func;
-use function call_user_func_array;
+use function class_exists;
 use function get_class;
 use function in_array;
+use function interface_exists;
 use function is_array;
 use function is_callable;
 use function is_object;
 use function is_string;
+use function str_contains;
 use function trigger_error;
 
 use const E_USER_WARNING;
@@ -53,106 +57,147 @@ use const E_USER_WARNING;
 /**
  * Manages ACL lists in memory
  *
- * @phpstan-import-type TComponent from Adapter
- * @phpstan-import-type TRole from Adapter
- * @phpstan-import-type TRoleToInherit from Adapter
- * @phpstan-import-type TAccessList from Adapter
- * @phpstan-import-type TRoleName from Adapter
- * @phpstan-import-type TComponentName from Adapter
+ *```php
+ * $acl = new \Phalcon\Acl\Adapter\Memory();
+ *
+ * $acl->setDefaultAction(
+ *     \Phalcon\Acl\Enum::DENY
+ * );
+ *
+ * // Register roles
+ * $roles = [
+ *     "users"  => new \Phalcon\Acl\Role("Users"),
+ *     "guests" => new \Phalcon\Acl\Role("Guests"),
+ * ];
+ * foreach ($roles as $role) {
+ *     $acl->addRole($role);
+ * }
+ *
+ * // Private area components
+ * $privateComponents = [
+ *     "companies" => ["index", "search", "new", "edit", "save", "create", "delete"],
+ *     "products"  => ["index", "search", "new", "edit", "save", "create", "delete"],
+ *     "invoices"  => ["index", "profile"],
+ * ];
+ *
+ * foreach ($privateComponents as $componentName => $actions) {
+ *     $acl->addComponent(
+ *         new \Phalcon\Acl\Component($componentName),
+ *         $actions
+ *     );
+ * }
+ *
+ * // Public area components
+ * $publicComponents = [
+ *     "index"   => ["index"],
+ *     "about"   => ["index"],
+ *     "session" => ["index", "register", "start", "end"],
+ *     "contact" => ["index", "send"],
+ * ];
+ *
+ * foreach ($publicComponents as $componentName => $actions) {
+ *     $acl->addComponent(
+ *         new \Phalcon\Acl\Component($componentName),
+ *         $actions
+ *     );
+ * }
+ *
+ * // Grant access to public areas to both users and guests
+ * foreach ($roles as $role) {
+ *     foreach ($publicComponents as $component => $actions) {
+ *         $acl->allow($role->getName(), $component, "*");
+ *     }
+ * }
+ *
+ * // Grant access to private area to role Users
+ * foreach ($privateComponents as $component => $actions) {
+ *     foreach ($actions as $action) {
+ *         $acl->allow("Users", $component, $action);
+ *     }
+ * }
+ *```
+ *
+ * @phpstan-import-type acl_access_list from AclTypes
+ * @phpstan-import-type acl_component_name from AclTypes
+ * @phpstan-import-type acl_components from AclTypes
+ * @phpstan-import-type acl_role_name from AclTypes
+ * @phpstan-import-type acl_role_to_inherit from AclTypes
  */
 class Memory extends AbstractAdapter
 {
+    use WeakTypesTrait;
+
     /**
      * Access
      *
-     * @var array<string, int>|null
+     * @phpstan-var array<string, int>
      */
-    protected ?array $access = null;
+    protected array $access = [];
 
     /**
      * Access List
      *
-     * @var array<string, bool>
+     * @phpstan-var array<string, bool>
      */
-    protected array $accessList = [];
+    protected array $accessList = ["*!*" => true];
 
     /**
-     * Returns latest function used to acquire access
-     *
-     * @var mixed
+     * Returns the latest function used to acquire access
      */
-    protected mixed $activeFunction;
+    protected mixed $activeFunction = null;
 
     /**
      * Returns number of additional arguments(excluding role and resource) for
      * active function
-     *
-     * @var int
      */
     protected int $activeFunctionCustomArgumentsCount = 0;
 
     /**
-     * Returns the last key used to acquire access
+     * Returns the latest key used to acquire access
      *
      * @var string|null
      */
-    protected $activeKey = null;
+    protected mixed $activeKey = null;
 
     /**
      * Components
      *
-     * @var array<string, ComponentInterface>|null
+     * @phpstan-var acl_components
      */
-    protected ?array $components = null;
+    protected array $components = [];
 
     /**
-     * Components
+     * Component Names
      *
-     * @var array<string, bool>
+     * @phpstan-var array<string, bool>
      */
-    protected array $componentsNames = [];
+    protected array $componentsNames = ["*" => true];
 
     /**
      * Function List
      *
-     * @var array<string, callable|string>|null
+     * @phpstan-var array<string, callable|string>
      */
-    protected ?array $functions = null;
+    protected array $functions = [];
 
     /**
      * Default action for no arguments is `deny`
-     *
-     * @var int
      */
     protected int $noArgumentsDefaultAction = Enum::DENY;
 
     /**
      * Role Inherits
      *
-     * @var array<string, array<int, string>>|null
+     * @phpstan-var array<string, array<int, string>>
      */
-    protected ?array $roleInherits = null;
+    protected array $roleInherits = [];
 
     /**
      * Roles
      *
-     * @var array<string, RoleInterface>|null
+     * @phpstan-var array<string, RoleInterface>
      */
-    protected ?array $roles = null;
-
-    /**
-     * Memory constructor.
-     */
-    public function __construct()
-    {
-        $this->access          = [];
-        $this->components      = [];
-        $this->componentsNames = ["*" => true];
-        $this->functions       = [];
-        $this->roleInherits    = [];
-        $this->roles           = [];
-        $this->accessList      = ["*!*" => true];
-    }
+    protected array $roles = [];
 
     /**
      * Adds a component to the ACL list
@@ -188,26 +233,32 @@ class Memory extends AbstractAdapter
      * );
      * ```
      *
-     * @param ComponentInterface|string $componentObject
-     * @param TComponent|string         $accessList
-     *
-     * @return bool
-     * @throws Exception
+     * @phpstan-param ComponentInterface|string $componentValue
+     * @phpstan-param acl_access_list           $accessList
      */
     public function addComponent(
-        ComponentInterface | string $componentObject,
-        array | string $accessList
+        mixed $componentValue,
+        mixed $accessList
     ): bool {
-        if ($componentObject instanceof ComponentInterface) {
-            $component = $componentObject;
+        if ($componentValue instanceof ComponentInterface) {
+            $componentObject = $componentValue;
         } else {
-            $component = new Component($componentObject);
+            /** @var Component $componentObject */
+            $componentObject = self::weakNew(Component::class, [$componentValue]);
         }
 
-        $componentName = $component->getName();
+        $componentName = $componentObject->getName();
+
+        /**
+         * A custom ComponentInterface can return any name. The "!" separates
+         * the parts of the access keys, as in the Component class.
+         */
+        if (str_contains($componentName, '!')) {
+            throw new ForbiddenDelimiter('component');
+        }
 
         if (!isset($this->componentsNames[$componentName])) {
-            $this->components[$componentName]      = $component;
+            $this->components[$componentName]      = $componentObject;
             $this->componentsNames[$componentName] = true;
         }
 
@@ -217,19 +268,18 @@ class Memory extends AbstractAdapter
     /**
      * Adds access to components
      *
-     * @param string $componentName
-     * @param mixed  $accessList
+     * The guard below is the validation, so the parameter stays `mixed` here.
+     * The accepted values are documented on the contract.
      *
-     * @phpstan-param TAccessList $accessList
-     *
-     * @return bool
-     * @throws Exception
+     * @phpstan-param mixed $accessList
      */
     public function addComponentAccess(
         string $componentName,
         mixed $accessList
     ): bool {
-        $this->checkExists($this->componentsNames, $componentName, 'Component');
+        if (!isset($this->componentsNames[$componentName])) {
+            $this->checkExists($this->componentsNames, $componentName, 'Component');
+        }
 
         if (!is_array($accessList) && !is_string($accessList)) {
             throw new InvalidAccessList();
@@ -239,8 +289,14 @@ class Memory extends AbstractAdapter
             $accessList = [$accessList];
         }
 
+        /** @var array<int|string, string> $accessList */
         foreach ($accessList as $accessName) {
-            $accessKey = $this->buildAccessKey($componentName, $accessName);
+            if (self::weakCallArray('str_contains', [$accessName, '!'])) {
+                throw new ForbiddenDelimiter('access');
+            }
+
+            /** @var string $accessKey */
+            $accessKey = self::weakCallMethod($this, 'buildAccessKey', [$componentName, $accessName]);
             if (!isset($this->accessList[$accessKey])) {
                 $this->accessList[$accessKey] = true;
             }
@@ -257,17 +313,15 @@ class Memory extends AbstractAdapter
      * $acl->addRole("administrator", ["consultant", "consultant2"]);
      * ```
      *
-     * @param string         $roleName
-     * @param TRoleToInherit $roleToInherit
-     *
-     * @return bool
-     * @throws Exception
+     * @phpstan-param acl_role_to_inherit $roleToInherits
      */
     public function addInherit(
         string $roleName,
-        RoleInterface | array | string $roleToInherit
+        mixed $roleToInherits
     ): bool {
-        $this->checkExists($this->roles, $roleName, 'Role', 'role list');
+        if (!isset($this->roles[$roleName])) {
+            $this->checkExists($this->roles, $roleName, 'Role', 'role list');
+        }
 
         if (!isset($this->roleInherits[$roleName])) {
             $this->roleInherits[$roleName] = [];
@@ -276,19 +330,23 @@ class Memory extends AbstractAdapter
         /**
          * Type conversion
          */
-        $roleToInheritList = $roleToInherit;
-        if (!is_array($roleToInherit)) {
-            $roleToInheritList = [$roleToInherit];
+        $roleToInheritList = $roleToInherits;
+        if (!is_array($roleToInherits)) {
+            $roleToInheritList = [$roleToInherits];
         }
 
         /**
          * inherits
          */
-        /** @var array<RoleInterface|string> $roleToInheritList */
+        /** @var array<array-key, mixed> $roleToInheritList */
         foreach ($roleToInheritList as $inheritRole) {
             $roleInheritName = $inheritRole;
             if ($inheritRole instanceof RoleInterface) {
                 $roleInheritName = $inheritRole->getName();
+            }
+
+            if (!is_string($roleInheritName) && !is_int($roleInheritName)) {
+                throw new InvalidRoleType();
             }
 
             /**
@@ -308,7 +366,9 @@ class Memory extends AbstractAdapter
              */
             /** @var string $roleInheritName */
             if (!isset($this->roles[$roleInheritName])) {
-                throw new RoleNotFoundException($roleInheritName);
+                /** @var RoleNotFoundException $exception */
+                $exception = self::weakNew(RoleNotFoundException::class, [$roleInheritName]);
+                throw $exception;
             }
 
             if ($roleName === $roleInheritName) {
@@ -327,6 +387,13 @@ class Memory extends AbstractAdapter
 
                 $usedRoleToInherits = [];
 
+                /**
+                 * Walk the inheritance queue with an integer cursor instead
+                 * of `array_shift`. New roles enqueued by the body land at
+                 * the end of `checkRoleToInherits`, so advancing `pendingIndex`
+                 * preserves FIFO order without paying `array_shift`'s O(n)
+                 * reindex per pop.
+                 */
                 $pendingIndex = 0;
                 while ($pendingIndex < count($checkRoleToInherits)) {
                     $checkRoleToInherit = $checkRoleToInherits[$pendingIndex];
@@ -338,7 +405,9 @@ class Memory extends AbstractAdapter
 
                     $usedRoleToInherits[$checkRoleToInherit] = true;
                     if ($roleName === $checkRoleToInherit) {
-                        throw new CircularInheritanceError($roleInheritName);
+                        /** @var CircularInheritanceError $exception */
+                        $exception = self::weakNew(CircularInheritanceError::class, [$roleInheritName]);
+                        throw $exception;
                     }
 
                     /**
@@ -372,32 +441,36 @@ class Memory extends AbstractAdapter
      * $acl->addRole("administrator", ["consultant", "consultant2"]);
      * ```
      *
-     * @param mixed               $roleObject
-     * @param TRoleToInherit|null $accessInherits
-     *
-     * @phpstan-param RoleInterface|string $roleObject
-     *
-     * @return bool
-     * @throws Exception
+     * @phpstan-param RoleInterface|string     $role
+     * @phpstan-param acl_role_to_inherit|null $accessInherits
      */
     public function addRole(
-        mixed $roleObject,
-        RoleInterface | array | string | null $accessInherits = null
+        mixed $role,
+        mixed $accessInherits = null
     ): bool {
-        if ($roleObject instanceof RoleInterface) {
-            $role = $roleObject;
-        } elseif (is_string($roleObject)) {
-            $role = new Role($roleObject);
+        if ($role instanceof RoleInterface) {
+            $roleObject = $role;
+        } elseif (is_string($role)) {
+            $roleObject = new Role($role);
         } else {
             throw new InvalidRoleType();
         }
 
-        $roleName = $role->getName();
+        $roleName = $roleObject->getName();
+
+        /**
+         * A custom RoleInterface can return any name. The "!" separates the
+         * parts of the access keys, as in the Role class.
+         */
+        if (str_contains($roleName, '!')) {
+            throw new ForbiddenDelimiter('role');
+        }
+
         if (isset($this->roles[$roleName])) {
             return false;
         }
 
-        $this->roles[$roleName] = $role;
+        $this->roles[$roleName] = $roleObject;
 
         if (null !== $accessInherits) {
             return $this->addInherit($roleName, $accessInherits);
@@ -426,31 +499,24 @@ class Memory extends AbstractAdapter
      * $acl->allow("*", "*", "*");
      * ```
      *
-     * @param string               $roleName
-     * @param string               $componentName
-     * @param array<string>|string $access
-     * @param callable|null        $function
-     *
-     * @throws Exception
+     * @phpstan-param callable|null $func
      */
     public function allow(
         string $roleName,
         string $componentName,
-        array | string $access,
-        callable | null $function = null
+        mixed $access,
+        mixed $func = null
     ): void {
         $rolesArray = [$roleName];
         if ('*' === $roleName) {
-            $rolesArray = array_keys($this->roles ?? []);
+            $rolesArray = array_keys($this->roles);
         }
 
         foreach ($rolesArray as $role) {
-            $this->allowOrDeny(
-                $role,
-                $componentName,
-                $access,
-                Enum::ALLOW,
-                $function
+            self::weakCallMethod(
+                $this,
+                'allowOrDeny',
+                [$role, $componentName, $access, Enum::ALLOW, $func]
             );
         }
     }
@@ -475,31 +541,24 @@ class Memory extends AbstractAdapter
      * $acl->deny("*", "*", "*");
      * ```
      *
-     * @param string               $roleName
-     * @param string               $componentName
-     * @param array<string>|string $access
-     * @param callable|null        $function
-     *
-     * @throws Exception
+     * @phpstan-param callable|null $func
      */
     public function deny(
         string $roleName,
         string $componentName,
-        array | string $access,
-        callable | null $function = null
+        mixed $access,
+        mixed $func = null
     ): void {
         $rolesArray = [$roleName];
         if ('*' === $roleName) {
-            $rolesArray = array_keys($this->roles ?? []);
+            $rolesArray = array_keys($this->roles);
         }
 
         foreach ($rolesArray as $role) {
-            $this->allowOrDeny(
-                $role,
-                $componentName,
-                $access,
-                Enum::DENY,
-                $function
+            self::weakCallMethod(
+                $this,
+                'allowOrDeny',
+                [$role, $componentName, $access, Enum::DENY, $func]
             );
         }
     }
@@ -507,12 +566,11 @@ class Memory extends AbstractAdapter
     /**
      * Removes access from a component
      *
-     * @param string               $componentName
      * @param array<string>|string $accessList
      */
     public function dropComponentAccess(
         string $componentName,
-        array | string $accessList
+        mixed $accessList
     ): void {
         $localAccess = $accessList;
         if (is_string($accessList)) {
@@ -521,7 +579,8 @@ class Memory extends AbstractAdapter
 
         /** @var array<string> $localAccess */
         foreach ($localAccess as $accessName) {
-            $accessKey = $this->buildAccessKey($componentName, $accessName);
+            /** @var string $accessKey */
+            $accessKey = self::weakCallMethod($this, 'buildAccessKey', [$componentName, $accessName]);
             if (isset($this->accessList[$accessKey])) {
                 unset($this->accessList[$accessKey]);
             }
@@ -529,7 +588,7 @@ class Memory extends AbstractAdapter
     }
 
     /**
-     * @return mixed
+     * Returns the latest function used to acquire access
      */
     public function getActiveFunction(): mixed
     {
@@ -537,7 +596,7 @@ class Memory extends AbstractAdapter
     }
 
     /**
-     * @return int
+     * Returns number of additional arguments(excluding role and resource) for active function
      */
     public function getActiveFunctionCustomArgumentsCount(): int
     {
@@ -550,8 +609,6 @@ class Memory extends AbstractAdapter
      * @deprecated Relies on the internal "role!component!access" encoding,
      *             which will be removed in v7. Use getActiveRole(),
      *             getActiveComponent() and getActiveAccess() instead.
-     *
-     * @return string|null
      */
     public function getActiveKey(): string | null
     {
@@ -561,9 +618,9 @@ class Memory extends AbstractAdapter
     /**
      * Return an array with every component registered in the list
      *
-     * @return array<string, ComponentInterface>
+     * @phpstan-return array<string, ComponentInterface>
      */
-    public function getComponents(): array | null
+    public function getComponents(): array
     {
         return $this->components;
     }
@@ -573,11 +630,9 @@ class Memory extends AbstractAdapter
      * has been specified it will return the whole array. If the role has not
      * been found it returns an empty array
      *
-     * @param string $roleName
-     *
-     * @return array<int|string, string|array<int, string>>
+     * @return array<int|string, array<int, string>|string>
      */
-    public function getInheritedRoles(string $roleName = ''): array | null
+    public function getInheritedRoles(string $roleName = ''): array
     {
         if ('' === $roleName) {
             return $this->roleInherits;
@@ -588,9 +643,7 @@ class Memory extends AbstractAdapter
 
     /**
      * Returns the default ACL access level for no arguments provided in
-     * `isAllowed` action if a `function` (callable) exists for `accessKey`
-     *
-     * @return int
+     * `isAllowed` action if a `func` (callable) exists for `accessKey`
      */
     public function getNoArgumentsDefaultAction(): int
     {
@@ -602,7 +655,7 @@ class Memory extends AbstractAdapter
      *
      * @return array<string, RoleInterface>
      */
-    public function getRoles(): array | null
+    public function getRoles(): array
     {
         return $this->roles;
     }
@@ -618,18 +671,8 @@ class Memory extends AbstractAdapter
      * $acl->isAllowed("guests", "*", "edit");
      * ```
      *
-     * @param mixed                    $roleName
-     * @param mixed                    $componentName
-     * @param string                   $access
-     * @param array<int|string, mixed> $parameters
-     *
-     * @phpstan-param TRoleName      $roleName
-     * @phpstan-param TComponentName $componentName
-     *
-     * @return bool
-     * @throws Exception
-     * @throws ReflectionException
-     * @throws EventsException
+     * @phpstan-param acl_role_name      $roleName
+     * @phpstan-param acl_component_name $componentName
      */
     public function isAllowed(
         mixed $roleName,
@@ -642,31 +685,41 @@ class Memory extends AbstractAdapter
         $funcAccess      = null;
         $roleObject      = null;
 
-        if ($roleName instanceof RoleAwareInterface) {
-            $roleObject = $roleName;
+        /**
+         * toRoleName() and toComponentName() give back a value that is not an
+         * object with no change. Call them only for objects.
+         */
+        if (is_object($roleName)) {
+            if ($roleName instanceof RoleAwareInterface) {
+                $roleObject = $roleName;
+            }
+
+            $roleName = $this->toRoleName($roleName);
         }
 
-        if ($componentName instanceof ComponentAwareInterface) {
-            $componentObject = $componentName;
+        if (is_object($componentName)) {
+            if ($componentName instanceof ComponentAwareInterface) {
+                $componentObject = $componentName;
+            }
+
+            $componentName = $this->toComponentName($componentName);
         }
 
-        $roleName      = $this->toRoleName($roleName);
-        $componentName = $this->toComponentName($componentName);
-
-        $this->activeRole      = $roleName;
-        $this->activeComponent = $componentName;
+        self::weakWrite($this, 'activeRole', $roleName);
+        self::weakWrite($this, 'activeComponent', $componentName);
         $this->activeAccess    = $access;
         $this->activeKey       = null;
         $this->activeFunction  = null;
 
         $this->activeFunctionCustomArgumentsCount = 0;
+        $this->accessGranted                      = Enum::DENY;
 
         $beforeData = [
             'role'      => $roleName,
             'component' => $componentName,
             'access'    => $access,
         ];
-        if (false === $this->fireManagerEvent('acl:beforeCheckAccess', $beforeData)) {
+        if (false === $this->fireManagerEvent('acl:beforeCheckAccess', $beforeData, true, true)) {
             return false;
         }
 
@@ -674,33 +727,25 @@ class Memory extends AbstractAdapter
          * Check if the role exists
          */
         if (!isset($this->roles[$roleName])) {
-            return $this->defaultAccess == Enum::ALLOW;
+            return $this->reportAccess(
+                $roleName,
+                $componentName,
+                $access,
+                $this->defaultAccess == Enum::ALLOW
+            );
         }
 
         /**
          * Check if there is a direct combination for role-component-access
          */
-        $accessKey = $this->canAccess($roleName, $componentName, $access);
+        /** @var false|string $accessKey */
+        $accessKey = self::weakCallMethod($this, 'canAccess', [$roleName, $componentName, $access]);
         if (false !== $accessKey && isset($this->access[$accessKey])) {
             $haveAccess = $this->access[$accessKey];
             $funcAccess = $this->functions[$accessKey] ?? null;
         }
 
-        /**
-         * Check in the inherits roles
-         */
-        $this->accessGranted = $haveAccess ?? Enum::DENY;
-        $this->fireManagerEvent(
-            'acl:afterCheckAccess',
-            [
-                'role'      => $roleName,
-                'component' => $componentName,
-                'access'    => $access,
-                'granted'   => $this->accessGranted,
-            ]
-        );
-
-        $this->activeKey      = $accessKey;
+        $this->activeKey      = false === $accessKey ? null : $accessKey;
         $this->activeFunction = $funcAccess;
 
         if (null === $haveAccess) {
@@ -708,36 +753,47 @@ class Memory extends AbstractAdapter
              * Change activeKey to most narrow if there was no access for any
              * patterns found
              */
-            $this->activeKey = $this->buildKey($roleName, $componentName, $access);
-
-            return $this->defaultAccess === Enum::ALLOW;
-        }
-
-        /**
-         * If we have funcAccess then do all the checks for it
-         */
-        if (is_callable($funcAccess)) {
-            return $this->invokeRule(
-                $funcAccess,
-                $haveAccess,
-                $parameters,
-                $roleObject,
-                $componentObject,
-                $roleName,
-                $componentName,
-                $access
+            self::weakWrite(
+                $this,
+                'activeKey',
+                self::weakCallMethod($this, 'buildKey', [$roleName, $componentName, $access])
             );
+
+            $allowed = $this->defaultAccess === Enum::ALLOW;
+        } elseif (is_callable($funcAccess)) {
+            /**
+             * If we have funcAccess then do all the checks for it
+             */
+            /** @var bool $allowed */
+            $allowed = self::weakCallMethod(
+                $this,
+                'invokeRule',
+                [
+                    $funcAccess,
+                    $haveAccess,
+                    $parameters,
+                    $roleObject,
+                    $componentObject,
+                    $roleName,
+                    $componentName,
+                    $access,
+                ]
+            );
+        } elseif (null !== $funcAccess) {
+            /**
+             * The rule has a callback that cannot be called. Deny the access,
+             * so that the rule does not grant it without its condition.
+             */
+            $allowed = false;
+        } else {
+            $allowed = $haveAccess == Enum::ALLOW;
         }
 
-        return $haveAccess == Enum::ALLOW;
+        return $this->reportAccess($roleName, $componentName, $access, $allowed);
     }
 
     /**
      * Check whether component exist in the components list
-     *
-     * @param string $componentName
-     *
-     * @return bool
      */
     public function isComponent(string $componentName): bool
     {
@@ -746,10 +802,6 @@ class Memory extends AbstractAdapter
 
     /**
      * Check whether role exist in the roles list
-     *
-     * @param string $roleName
-     *
-     * @return bool
      */
     public function isRole(string $roleName): bool
     {
@@ -760,8 +812,6 @@ class Memory extends AbstractAdapter
      * Sets the default access level (`Phalcon\Enum::ALLOW` or
      * `Phalcon\Enum::DENY`) for no arguments provided in isAllowed action if
      * there exists func for accessKey
-     *
-     * @param int $defaultAccess
      */
     public function setNoArgumentsDefaultAction(int $defaultAccess): void
     {
@@ -771,53 +821,71 @@ class Memory extends AbstractAdapter
     /**
      * Checks if a role has access to a component
      *
-     * @param string               $roleName
-     * @param string               $componentName
-     * @param array<string>|string $access
-     * @param int                  $action
-     * @param callable|null        $function
-     *
-     * @throws Exception
+     * @phpstan-param array<string>|string $access
+     * @phpstan-param int                  $action
+     * @phpstan-param callable|null        $func
      */
     private function allowOrDeny(
         string $roleName,
         string $componentName,
-        array | string $access,
-        int $action,
-        callable | null $function = null
+        mixed $access,
+        mixed $action,
+        mixed $func = null
     ): void {
-        $this->checkExists($this->roles, $roleName, 'Role');
-        $this->checkExists($this->componentsNames, $componentName, 'Component');
+        if (!isset($this->roles[$roleName])) {
+            $this->checkExists($this->roles, $roleName, 'Role');
+        }
+
+        if (!isset($this->componentsNames[$componentName])) {
+            $this->checkExists($this->componentsNames, $componentName, 'Component');
+        }
 
         $accessList = $this->accessList;
 
         if (is_array($access)) {
             foreach ($access as $accessName) {
-                $accessKey = $this->buildAccessKey($componentName, $accessName);
+                /** @var string $accessKey */
+                $accessKey = self::weakCallMethod($this, 'buildAccessKey', [$componentName, $accessName]);
                 if (!isset($accessList[$accessKey])) {
-                    throw new AccessRuleNotFound($accessName, $componentName);
+                    /** @var AccessRuleNotFound $exception */
+                    $exception = self::weakNew(AccessRuleNotFound::class, [$accessName, $componentName]);
+                    throw $exception;
                 }
             }
 
             foreach ($access as $accessName) {
-                $accessKey                = $this->buildKey($roleName, $componentName, $accessName);
+                /** @var string $accessKey */
+                $accessKey = self::weakCallMethod(
+                    $this,
+                    'buildKey',
+                    [$roleName, $componentName, $accessName]
+                );
+
                 $this->access[$accessKey] = $action;
-                if (null !== $function) {
-                    $this->functions[$accessKey] = $function;
+                if (null !== $func) {
+                    $this->functions[$accessKey] = $func;
                 }
             }
         } else {
             if ('*' !== $access) {
-                $accessKey = $this->buildAccessKey($componentName, $access);
+                /** @var string $accessKey */
+                $accessKey = self::weakCallMethod($this, 'buildAccessKey', [$componentName, $access]);
                 if (!isset($accessList[$accessKey])) {
-                    throw new AccessRuleNotFound($access, $componentName);
+                    /** @var AccessRuleNotFound $exception */
+                    $exception = self::weakNew(AccessRuleNotFound::class, [$access, $componentName]);
+                    throw $exception;
                 }
             }
 
-            $accessKey                = $this->buildKey($roleName, $componentName, $access);
+            /** @var string $accessKey */
+            $accessKey = self::weakCallMethod($this, 'buildKey', [$roleName, $componentName, $access]);
+
+            /**
+             * Define the access action for the specified accessKey
+             */
             $this->access[$accessKey] = $action;
-            if (null !== $function) {
-                $this->functions[$accessKey] = $function;
+            if (null !== $func) {
+                $this->functions[$accessKey] = $func;
             }
         }
     }
@@ -841,17 +909,17 @@ class Memory extends AbstractAdapter
     /**
      * Check whether a role is allowed to access an action from a component
      *
-     * @param string $roleName
-     * @param string $componentName
-     * @param string $access
+     * Returns the rule key that grants the access, or `false` when no rule
+     * matches. The native type is the wider `bool|string` that the Zephir
+     * `string | bool` maps to.
      *
-     * @return string|bool
+     * @return false|string
      */
     private function canAccess(
         string $roleName,
         string $componentName,
         string $access
-    ): string | bool {
+    ): bool | string {
         $accessList = $this->access;
 
         $roleComponentPrefix = $roleName . '!' . $componentName . '!';
@@ -879,6 +947,12 @@ class Memory extends AbstractAdapter
 
             $usedRoleToInherits = [];
 
+            /**
+             * Walk the inheritance queue with an integer cursor instead of
+             * `array_shift`. New roles enqueued by the body land at the end
+             * of `checkRoleToInherits`, so advancing `pendingIndex` preserves
+             * FIFO order without paying `array_shift`'s O(n) reindex per pop.
+             */
             $pendingIndex = 0;
             while ($pendingIndex < count($checkRoleToInherits)) {
                 $checkRoleToInherit = $checkRoleToInherits[$pendingIndex];
@@ -892,6 +966,10 @@ class Memory extends AbstractAdapter
 
                 $inheritPrefix = $checkRoleToInherit . '!' . $componentName . '!';
                 $accessKey     = $inheritPrefix . $access;
+                /**
+                 * Check if there is a direct combination in one of the
+                 * inherited roles
+                 */
                 if (isset($accessList[$accessKey])) {
                     return $accessKey;
                 }
@@ -918,15 +996,12 @@ class Memory extends AbstractAdapter
     }
 
     /**
-     * @param array<string, mixed>|null $collection
-     * @param string                    $element
-     * @param string                    $elementName
-     * @param string                    $suffix
+     * @phpstan-param array<string, mixed> $collection
      *
-     * @throws Exception
+     * @throws ElementNotFound
      */
     private function checkExists(
-        ?array $collection,
+        array $collection,
         string $element,
         string $elementName,
         string $suffix = 'ACL'
@@ -943,26 +1018,21 @@ class Memory extends AbstractAdapter
      * Invokes a callable rule, binding the role/component/user objects to the
      * closure parameters by type and enforcing its arity.
      *
-     * @param callable                      $funcAccess
-     * @param int                           $haveAccess
-     * @param array<int|string, mixed>|null $parameters
-     * @param object|null                   $roleObject
-     * @param object|null                   $componentObject
-     * @param string                        $roleName
-     * @param string                        $componentName
-     * @param string                        $access
+     * @phpstan-param callable                      $funcAccess
+     * @phpstan-param array<int|string, mixed>|null $parameters
+     * @phpstan-param object|null                   $roleObject
+     * @phpstan-param object|null                   $componentObject
      *
-     * @return bool
      * @throws ParameterTypeMismatch
      * @throws MissingFunctionParameters
      * @throws ReflectionException
      */
     private function invokeRule(
-        callable $funcAccess,
+        mixed $funcAccess,
         int $haveAccess,
-        ?array $parameters,
-        ?object $roleObject,
-        ?object $componentObject,
+        mixed $parameters,
+        mixed $roleObject,
+        mixed $componentObject,
         string $roleName,
         string $componentName,
         string $access
@@ -970,7 +1040,7 @@ class Memory extends AbstractAdapter
         $hasComponent = false;
         $hasRole      = false;
 
-        $reflectionFunction   = new ReflectionFunction($funcAccess);
+        $reflectionFunction   = new ReflectionFunction(Closure::fromCallable($funcAccess));
         $reflectionParameters = $reflectionFunction->getParameters();
         $parameterNumber      = count($reflectionParameters);
 
@@ -988,11 +1058,19 @@ class Memory extends AbstractAdapter
         $numberOfRequiredParameters = $reflectionFunction->getNumberOfRequiredParameters();
         $userParametersSizeShouldBe = $parameterNumber;
         foreach ($reflectionParameters as $reflectionParameter) {
-            /** @var ReflectionNamedType $reflectionType */
             $reflectionType   = $reflectionParameter->getType();
             $parameterToCheck = $reflectionParameter->getName();
 
-            if (null !== $reflectionType && $reflectionType instanceof ReflectionNamedType) {
+            /**
+             * A type that is not a class or an interface that exists is
+             * handled as a parameter with no class.
+             */
+            if (
+                null !== $reflectionType
+                && $reflectionType instanceof ReflectionNamedType
+                && !$reflectionType->isBuiltin()
+                && (class_exists($reflectionType->getName()) || interface_exists($reflectionType->getName()))
+            ) {
                 /** @var class-string $className */
                 $className       = $reflectionType->getName();
                 $reflectionClass = new ReflectionClass($className);
@@ -1094,7 +1172,7 @@ class Memory extends AbstractAdapter
         // Check necessary parameters
         if (count($parametersForFunction) >= $numberOfRequiredParameters) {
             return $haveAccess == Enum::ALLOW &&
-                call_user_func_array($funcAccess, $parametersForFunction);
+                self::weakCallArray($funcAccess, $parametersForFunction);
         }
 
         // We don't have enough parameters
@@ -1106,13 +1184,51 @@ class Memory extends AbstractAdapter
     }
 
     /**
+     * Keeps the final decision - after the default action and the rule
+     * callback are applied - and reports it to the listeners, so that they
+     * see the same result as the caller.
+     *
+     * @phpstan-param acl_role_name      $roleName
+     * @phpstan-param acl_component_name $componentName
+     */
+    private function reportAccess(
+        mixed $roleName,
+        mixed $componentName,
+        string $access,
+        bool $allowed
+    ): bool {
+        $this->accessGranted = $allowed ? Enum::ALLOW : Enum::DENY;
+
+        /**
+         * Fire the event only when an events manager is set. With no events
+         * manager, fireManagerEvent() does nothing. The beforeCheckAccess
+         * call in isAllowed() has no such check, because an override of
+         * fireManagerEvent() can deny access there.
+         */
+        if (null !== $this->eventsManager) {
+            $this->fireManagerEvent(
+                'acl:afterCheckAccess',
+                [
+                    'role'      => $roleName,
+                    'component' => $componentName,
+                    'access'    => $access,
+                    'granted'   => $this->accessGranted,
+                ]
+            );
+        }
+
+        return $allowed;
+    }
+
+    /**
      * Resolves a component identifier (object or string) to its name
      *
-     * @phpstan-param TComponentName $component
+     * @phpstan-param  object|string $component
+     * @phpstan-return string
      *
      * @throws InvalidComponentImplementation
      */
-    private function toComponentName(mixed $component): string
+    private function toComponentName(mixed $component)
     {
         if (is_object($component)) {
             if ($component instanceof ComponentAwareInterface) {
@@ -1132,11 +1248,12 @@ class Memory extends AbstractAdapter
     /**
      * Resolves a role identifier (object or string) to its name
      *
-     * @phpstan-param TRoleName $role
+     * @phpstan-param  object|string $role
+     * @phpstan-return string
      *
      * @throws InvalidRoleImplementation
      */
-    private function toRoleName(mixed $role): string
+    private function toRoleName(mixed $role)
     {
         if (is_object($role)) {
             if ($role instanceof RoleAwareInterface) {

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -54,5 +54,20 @@ final class GetActiveFunctionTest extends AbstractUnitTestCase
         $expected = 1;
         $actual   = $acl->getActiveFunctionCustomArgumentsCount();
         $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * Before isAllowed() there is no active function, as in cphalcon.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-11-19
+     *
+     * @issue  https://github.com/phalcon/phalcon/issues/838
+     */
+    public function testAclAdapterMemoryGetActiveFunctionBeforeIsAllowed(): void
+    {
+        $acl = new Memory();
+
+        $this->assertNull($acl->getActiveFunction());
     }
 }

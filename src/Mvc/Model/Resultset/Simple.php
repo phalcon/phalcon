@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,10 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Mvc\Model\Resultset;
 
-use Phalcon\Db\Enum;
+use Phalcon\Contracts\Mvc\MvcTypes;
 use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
 use Phalcon\Mvc\Model;
+use Phalcon\Mvc\Model\Eager\Loader;
 use Phalcon\Mvc\Model\Exception;
 use Phalcon\Mvc\Model\Exceptions\InvalidContainer;
 use Phalcon\Mvc\Model\Exceptions\InvalidSerializationData;
@@ -26,7 +27,9 @@ use Phalcon\Mvc\Model\Resultset;
 use Phalcon\Mvc\Model\Row;
 use Phalcon\Mvc\ModelInterface;
 use Phalcon\Support\Settings;
+use stdClass;
 
+use function count;
 use function get_class;
 use function is_array;
 use function is_string;
@@ -36,19 +39,31 @@ use function unserialize;
 /**
  * Simple resultsets only contains a complete objects
  * This class builds every complete object as it is required
+ *
+ * @extends Resultset<int, mixed>
+ *
+ * @phpstan-import-type mvc_eager_map from MvcTypes
+ * @phpstan-import-type mvc_hydration_column_map from MvcTypes
+ * @phpstan-import-type mvc_resultset_simple_state from MvcTypes
  */
 class Simple extends Resultset
 {
+    /**
+     * @phpstan-var mvc_eager_map|null
+     */
+    protected array | null $eagerMap = null;
+
     /**
      * Phalcon\Mvc\Model\Resultset\Simple constructor
      *
      * @param array|string          $columnMap
      * @param ModelInterface|Row    $model
-     * @param ResultInterface|false $result
-     * @param mixed|null            $cache
-     * @param bool                  $keepSnapshots
+     * @param false|ResultInterface $result
      *
      * @throws Exception
+     *
+     * @phpstan-param mvc_hydration_column_map|string|null      $columnMap
+     * @phpstan-param \Phalcon\Contracts\Db\Result|false|null $result
      */
     public function __construct(
         protected mixed $columnMap,
@@ -61,14 +76,18 @@ class Simple extends Resultset
     }
 
     /**
-     * @return array
      * @throws Exception
+     *
+     * @phpstan-return mvc_resultset_simple_state
      */
     public function __serialize(): array
     {
+        /**
+         * The cache is not in the data. It can hold a connection that cannot
+         * be serialized.
+         */
         return [
             "model"         => $this->model,
-            "cache"         => $this->cache,
             "rows"          => $this->toArray(false),
             "columnMap"     => $this->columnMap,
             "hydrateMode"   => $this->hydrateMode,
@@ -77,16 +96,13 @@ class Simple extends Resultset
     }
 
     /**
-     * @param array $data
-     *
-     * @return void
+     * @phpstan-param mvc_resultset_simple_state $data
      */
     public function __unserialize(array $data): void
     {
         $this->model       = $data["model"];
         $this->rows        = $data["rows"];
         $this->count       = count($data["rows"]);
-        $this->cache       = $data["cache"];
         $this->columnMap   = $data["columnMap"];
         $this->hydrateMode = $data["hydrateMode"];
 
@@ -96,16 +112,23 @@ class Simple extends Resultset
     }
 
     /**
-     * Returns current row in the resultset
+     * Returns current row in the resultset. With the hydration mode arrays or
+     * objects, the row is an array or a stdClass.
      *
-     * @return ModelInterface|null
+     * @phpstan-return ModelInterface|Row|array<array-key, mixed>|stdClass|null
      */
-    final public function current(): ModelInterface | Row | null
+    final public function current(): array | ModelInterface | Row | stdClass | null
     {
+        /** @var array<array-key, mixed>|false|ModelInterface|Row|stdClass|null $activeRow */
         $activeRow = $this->activeRow;
 
         if ($activeRow !== null) {
-            return $activeRow;
+            /**
+             * `false` marks a row that could not hydrate. It stops the row
+             * check below running a second time; it is not a value to give
+             * back.
+             */
+            return $activeRow === false ? null : $activeRow;
         }
 
         /**
@@ -163,9 +186,17 @@ class Simple extends Resultset
                     $this->keepSnapshots
                 );
             }
+
+            if ($this->eagerMap !== null) {
+                // cloneResultMap() hydrates an instance of the model class.
+                /** @var Model $activeRow */
+                Loader::apply($activeRow, $this->eagerMap);
+            }
         } else {
             /**
-             * Other kinds of hydrations
+             * Other kinds of hydrations. Eagerly loaded relations are
+             * deliberately not applied here: arrays and standard objects have
+             * neither a relation cache nor writeAttribute().
              */
             $activeRow = Model::cloneResultMapHydrate(
                 $row,
@@ -176,22 +207,26 @@ class Simple extends Resultset
 
         $this->activeRow = $activeRow;
 
+        /** @var array<array-key, mixed>|ModelInterface|Row|stdClass|null */
         return $activeRow;
     }
 
     /**
      * Serializing a resultset will dump all related rows into a big array
      */
-    public function serialize(): string
+    public function serialize(): mixed
     {
         $container = Di::getDefault();
         if ($container === null) {
             throw new InvalidContainer();
         }
 
+        /**
+         * The cache is not in the data. It can hold a connection that cannot
+         * be serialized.
+         */
         $data = [
             "model"         => $this->model,
-            "cache"         => $this->cache,
             "rows"          => $this->toArray(false),
             "columnMap"     => $this->columnMap,
             "hydrateMode"   => $this->hydrateMode,
@@ -204,6 +239,7 @@ class Simple extends Resultset
             } else {
                 $serializer = $container->get("serializer");
             }
+            /** @var \Phalcon\Storage\Serializer\SerializerInterface $serializer */
             $serializer->setData($data);
 
             return $serializer->serialize();
@@ -216,32 +252,74 @@ class Simple extends Resultset
     }
 
     /**
+     * Attaches a pre-loaded relation map, applied to every record as it is
+     * hydrated.
+     *
+     * Records in a resultset are transient - seek() clears activeRow on every
+     * move and current() re-hydrates from the raw row - so hydration is the
+     * only durable point at which relations can be stamped.
+     *
+     * @phpstan-param mvc_eager_map $eagerMap
+     */
+    public function setEagerMap(array $eagerMap): void
+    {
+        $this->eagerMap = $eagerMap;
+    }
+
+    /**
+     * Builds a new resultset of the same concrete class over the rows at the
+     * given positions, preserving the column map, record prototype and
+     * snapshot behavior of this resultset.
+     *
+     * @param array $indexes zero-based row positions, in the desired order
+     *
+     * @phpstan-param array<array-key, int> $indexes
+     */
+    public function sliceRows(array $indexes): Simple
+    {
+        $this->materialize();
+
+        $sliced = [];
+
+        foreach ($indexes as $index) {
+            if (isset($this->rows[$index])) {
+                $sliced[] = $this->rows[$index];
+            }
+        }
+
+        $class = get_class($this);
+
+        $resultset = new $class(
+            $this->columnMap,
+            $this->model,
+            false,
+            null,
+            $this->keepSnapshots
+        );
+
+        $resultset->rows  = $sliced;
+        $resultset->count = count($sliced);
+
+        return $resultset;
+    }
+
+    /**
      * Returns a complete resultset as an array, if the resultset has a big
      * number of rows it could consume more memory than currently it does.
      * Export the resultset to an array couldn't be faster with a large number
      * of records
+     *
+     * @phpstan-return array<array-key, array<array-key, mixed>>
      */
     public function toArray(bool $renameColumns = true): array
     {
         /**
-         * If _rows is not present, fetchAll from database
-         * and keep them in memory for further operations
+         * If the rows are not present, fetch them from the database and keep
+         * them in memory for further operations
          */
+        $this->materialize();
+
         $records = $this->rows;
-
-        if (!is_array($records)) {
-            $result = $this->result;
-
-            if ($this->row !== null) {
-                // re-execute query if required and fetchAll rows
-                $result->execute();
-            }
-
-            $records = $result->fetchAll(Enum::FETCH_ASSOC);
-
-            $this->row  = null;
-            $this->rows = $records; // keep result-set in memory
-        }
 
         /**
          * We need to rename the whole set here, this could be slow
@@ -250,11 +328,14 @@ class Simple extends Resultset
          */
         if ($renameColumns && !($this->model instanceof Row)) {
             if (!is_array($this->columnMap)) {
+                /** @var array<array-key, array<array-key, mixed>> */
                 return $records;
             }
 
             $renamedRecords = [];
             if (is_array($records)) {
+                // The rows of a resultset are attribute-keyed arrays.
+                /** @var array<array-key, array<array-key, mixed>> $records */
                 foreach ($records as $record) {
                     $renamed = [];
                     foreach ($record as $key => $value) {
@@ -290,12 +371,15 @@ class Simple extends Resultset
             return $renamedRecords;
         }
 
+        /** @var array<array-key, array<array-key, mixed>> */
         return $records;
     }
 
     /**
      * Unserializing a resultset will allow to only works on the rows present in
      * the saved state
+     *
+     * @phpstan-param string $data
      */
     public function unserialize(mixed $data): void
     {
@@ -311,6 +395,7 @@ class Simple extends Resultset
                 $serializer = $container->get("serializer");
             }
 
+            /** @var \Phalcon\Storage\Serializer\SerializerInterface $serializer */
             $serializer->unserialize($data);
             $resultset = $serializer->getData();
         } else {
@@ -321,10 +406,11 @@ class Simple extends Resultset
             throw new InvalidSerializationData();
         }
 
+        /** @var mvc_resultset_simple_state $resultset */
+
         $this->model       = $resultset["model"];
         $this->rows        = $resultset["rows"];
         $this->count       = count($resultset["rows"]);
-        $this->cache       = $resultset["cache"];
         $this->columnMap   = $resultset["columnMap"];
         $this->hydrateMode = $resultset["hydrateMode"];
 

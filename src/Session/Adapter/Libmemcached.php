@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -14,33 +14,36 @@ declare(strict_types=1);
 namespace Phalcon\Session\Adapter;
 
 use Exception;
+use Phalcon\Contracts\Session\SessionTypes;
 use Phalcon\Storage\AdapterFactory;
 
 /**
- * Class Libmemcached
+ * Phalcon\Session\Adapter\Libmemcached
  *
- * @package Phalcon\Session\Adapter
+ * @phpstan-import-type session_libmemcached_options from SessionTypes
  */
 class Libmemcached extends AbstractAdapter
 {
     /**
      * Libmemcached constructor.
      *
-     * @param AdapterFactory $factory
-     * @param array          $options = [
-     *                                'servers'          => [
-     *                                [
-     *                                'host'   => 'localhost',
-     *                                'port'   => 11211,
-     *                                'weight' => 1,
+     * @param array $options = [
+     *                       'servers' => [
+     *                       [
+     *                       'host' => 'localhost',
+     *                       'port' => 11211,
+     *                       'weight' => 1,
      *
      *         ]
      *     ],
-     *     'defaultSerializer' => 'php',
-     *     'lifetime'          => 3600,
-     *     'serializer'        => null,
-     *     'prefix'            => 'sess-memc-'
+     *     'defaultSerializer' => 'Php',
+     *     'lifetime' => 3600,
+     *     'serializer' => null,
+     *     'prefix' => 'sess-memc-',
+     *     'stripPrefix' => false
      * ]
+     *
+     * @phpstan-param session_libmemcached_options $options
      *
      * @throws Exception
      */

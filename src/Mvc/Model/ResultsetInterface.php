@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -15,7 +15,6 @@ namespace Phalcon\Mvc\Model;
 
 use Closure;
 use Phalcon\Messages\MessageInterface;
-use Phalcon\Mvc\Model\Row;
 use Phalcon\Mvc\ModelInterface;
 
 /**
@@ -25,10 +24,6 @@ interface ResultsetInterface
 {
     /**
      * Deletes every record in the resultset
-     *
-     * @param Closure|null $conditionCallback
-     *
-     * @return bool
      */
     public function delete(Closure | null $conditionCallback = null): bool;
 
@@ -45,25 +40,23 @@ interface ResultsetInterface
      * );
      *```
      *
-     * @param callable $filter
-     *
      * @return ModelInterface[]
      */
-    public function filter(callable $filter): array;
+    public function filter(mixed $filter): array;
 
     /**
      * Returns the associated cache for the resultset
      *
      * @return mixed
      */
-    public function getCache(): mixed;
+    public function getCache();
 
     /**
      * Get first row in the resultset
      *
      * @return mixed
      */
-    public function getFirst(): mixed;
+    public function getFirst();
 
     /**
      * Returns the current hydration mode
@@ -71,11 +64,12 @@ interface ResultsetInterface
     public function getHydrateMode(): int;
 
     /**
-     * Get last row in the resultset
+     * Get last row in the resultset. With the hydration mode arrays or
+     * objects, the row is an array or a stdClass.
      *
-     * @return ModelInterface|Row|null
+     * @phpstan-return \Phalcon\Mvc\Model\Row|\Phalcon\Mvc\ModelInterface|array<array-key, mixed>|\stdClass|null
      */
-    public function getLast(): ModelInterface | Row | null;
+    public function getLast(): array | \Phalcon\Mvc\Model\Row | \Phalcon\Mvc\ModelInterface | \stdClass | null;
 
     /**
      * Returns the error messages produced by a batch operation
@@ -86,33 +80,21 @@ interface ResultsetInterface
 
     /**
      * Returns the internal type of data retrieval that the resultset is using
-     *
-     * @return int
      */
     public function getType(): int;
 
     /**
      * Tell if the resultset is fresh or an old one cached
-     *
-     * @return bool
      */
     public function isFresh(): bool;
 
     /**
      * Sets the hydration mode in the resultset
-     *
-     * @param int $hydrateMode
-     *
-     * @return ResultsetInterface
      */
     public function setHydrateMode(int $hydrateMode): ResultsetInterface;
 
     /**
      * Set if the resultset is fresh or an old one cached
-     *
-     * @param bool $isFresh
-     *
-     * @return ResultsetInterface
      */
     public function setIsFresh(bool $isFresh): ResultsetInterface;
 
@@ -120,17 +102,12 @@ interface ResultsetInterface
      * Returns a complete resultset as an array, if the resultset has a big
      * number of rows it could consume more memory than currently it does.
      *
-     * @return array
+     * @phpstan-return array<array-key, mixed>
      */
     public function toArray(): array;
 
     /**
      * Updates every record in the resultset
-     *
-     * @param mixed        $data
-     * @param Closure|null $conditionCallback
-     *
-     * @return bool
      */
     public function update(
         mixed $data,

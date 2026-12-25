@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by phalcon-api and AuraPHP
@@ -36,8 +36,6 @@ interface Writeable
      * Sets an exception produced by the domain layer.
      *
      * @param Throwable $exception The exception thrown in the domain layer
-     *
-     * @return Payload
      */
     public function setException(Throwable $exception): Payload;
 
@@ -45,8 +43,6 @@ interface Writeable
      * Sets arbitrary extra values produced by the domain layer.
      *
      * @param mixed $extras Arbitrary extra values produced by the domain layer.
-     *
-     * @return Payload
      */
     public function setExtras(mixed $extras): Payload;
 
@@ -54,8 +50,6 @@ interface Writeable
      * Sets the input received by the domain layer.
      *
      * @param mixed $input The input received by the domain layer.
-     *
-     * @return Payload
      */
     public function setInput(mixed $input): Payload;
 
@@ -63,8 +57,6 @@ interface Writeable
      * Sets the messages produced by the domain layer.
      *
      * @param mixed $messages The messages produced by the domain layer.
-     *
-     * @return Payload
      */
     public function setMessages(mixed $messages): Payload;
 
@@ -72,8 +64,6 @@ interface Writeable
      * Sets the output produced from the domain layer.
      *
      * @param mixed $output The output produced from the domain layer.
-     *
-     * @return Payload
      */
     public function setOutput(mixed $output): Payload;
 
@@ -83,8 +73,6 @@ interface Writeable
      * Status values are drawn from the `Status` vocabulary.
      *
      * @param mixed $status The status for this payload.
-     *
-     * @return Payload
      *
      * @see \Phalcon\Domain\Payload\Status
      */

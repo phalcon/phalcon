@@ -5,35 +5,41 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been influenced by AtlasPHP
  *
  * @link    https://github.com/atlasphp/Atlas.Query
- * @license https://github.com/atlasphp/Atlas.Qyert/blob/1.x/LICENSE.md
+ * @license https://github.com/atlasphp/Atlas.Query/blob/1.x/LICENSE.md
  */
 
 declare(strict_types=1);
 
 namespace Phalcon\DataMapper\Query;
 
+use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_merge;
-use function count;
 use function is_int;
 
 /**
  * Update Query
+ *
+ * @phpstan-import-type datamapper_clauses from DataMapperTypes
+ * @phpstan-import-type datamapper_column_values from DataMapperTypes
+ * @phpstan-import-type datamapper_write_store from DataMapperTypes
+ *
+ * @property datamapper_write_store $store
  */
 class Update extends AbstractConditions
 {
+    use WeakTypesTrait;
+
     /**
      * Update constructor.
-     *
-     * @param Connection $connection
-     * @param Bind       $bind
      */
     public function __construct(Connection $connection, Bind $bind)
     {
@@ -45,12 +51,8 @@ class Update extends AbstractConditions
 
     /**
      * Sets a column for the `UPDATE` query
-     *
-     * @param string $column
-     *
-     * @return Update
      */
-    public function column(string $column, $value = null, int $type = -1): Update
+    public function column(string $column, mixed $value = null, int $type = -1): Update
     {
         $this->store["COLUMNS"][$column] = ":" . $column;
 
@@ -64,15 +66,13 @@ class Update extends AbstractConditions
     /**
      * Mass sets columns and values for the `UPDATE`
      *
-     * @param array $columns
-     *
-     * @return Update
+     * @phpstan-param datamapper_column_values $columns
      */
     public function columns(array $columns): Update
     {
         foreach ($columns as $column => $value) {
             if (is_int($column)) {
-                $this->column($value);
+                self::weakCallMethod($this, 'column', [$value]);
             } else {
                 $this->column($column, $value);
             }
@@ -83,10 +83,6 @@ class Update extends AbstractConditions
 
     /**
      * Adds table(s) in the query
-     *
-     * @param string $table
-     *
-     * @return Update
      */
     public function from(string $table): Update
     {
@@ -95,9 +91,6 @@ class Update extends AbstractConditions
         return $this;
     }
 
-    /**
-     * @return string
-     */
     public function getStatement(): string
     {
         return "UPDATE"
@@ -110,12 +103,10 @@ class Update extends AbstractConditions
 
     /**
      * Whether the query has columns or not
-     *
-     * @return bool
      */
     public function hasColumns(): bool
     {
-        return count($this->store["COLUMNS"]) > 0;
+        return !empty($this->store["COLUMNS"]);
     }
 
     /**
@@ -132,9 +123,7 @@ class Update extends AbstractConditions
     /**
      * Adds the `RETURNING` clause
      *
-     * @param array $columns
-     *
-     * @return Update
+     * @phpstan-param datamapper_clauses $columns
      */
     public function returning(array $columns): Update
     {
@@ -149,12 +138,9 @@ class Update extends AbstractConditions
     /**
      * Sets a column = value condition
      *
-     * @param string     $column
-     * @param mixed|null $value
-     *
-     * @return Update
+     * @phpstan-param string|null $value
      */
-    public function set(string $column, $value = null): Update
+    public function set(string $column, mixed $value = null): Update
     {
         if (null === $value) {
             $value = "NULL";
@@ -169,15 +155,15 @@ class Update extends AbstractConditions
 
     /**
      * Builds the column list
-     *
-     * @return string
      */
     private function buildColumns(): string
     {
         $assignments = [];
 
         foreach ($this->store["COLUMNS"] as $column => $value) {
-            $assignments[] = $this->quoteIdentifier($column) . " = " . $value;
+            /** @var string $quoted */
+            $quoted        = self::weakCallMethod($this, 'quoteIdentifier', [$column]);
+            $assignments[] = $quoted . " = " . $value;
         }
 
         return " SET" . $this->indent($assignments, ",");

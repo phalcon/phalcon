@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,8 +13,12 @@ declare(strict_types=1);
 
 namespace Phalcon\Filter;
 
+use Phalcon\Contracts\Filter\FilterTypes;
+
 /**
  * Lazy loads, stores and exposes sanitizer objects
+ *
+ * @phpstan-import-type filter_sanitizers from FilterTypes
  */
 interface FilterInterface
 {
@@ -26,15 +30,11 @@ interface FilterInterface
      * returned - recursion is one level deep only. When `$noRecursive` is
      * `true`, the whole array is passed to the sanitizer as a single value.
      *
-     * @param mixed $value
-     * @param mixed $sanitizers
-     * @param bool  $noRecursive
-     *
-     * @return mixed
+     * @phpstan-param filter_sanitizers|string $sanitizers
      */
     public function sanitize(
         mixed $value,
-        array | string $sanitizers,
+        mixed $sanitizers,
         bool $noRecursive = false
     ): mixed;
 }

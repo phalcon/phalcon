@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -47,6 +47,7 @@ final class IpTest extends AbstractUnitTestCase
         // Invalid: IPv6 mask exceeds 128
         $this->assertFalse($sanitizer('2001:db8::/129'));
     }
+
     /**
      * @author Phalcon Team <team@phalcon.io>
      * @since  2019-01-19

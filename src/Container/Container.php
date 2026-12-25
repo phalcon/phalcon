@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Implementation of this file has been heavily influenced by CapsulePHP.
@@ -49,8 +49,9 @@ use Phalcon\Container\Exceptions\ServiceNotFound;
 use Phalcon\Container\Exceptions\ServiceNotRegistered;
 use Phalcon\Container\Resolver\Lazy\Lazy;
 use Phalcon\Container\Resolver\Resolver;
+use Phalcon\Contracts\Container\ContainerTypes;
 use Phalcon\Contracts\Container\Service\Collection;
-use Phalcon\Di\InjectionAwareInterface;
+use Phalcon\Contracts\Container\Service\Enumerable;
 use ReflectionException;
 
 use function array_key_exists;
@@ -58,56 +59,75 @@ use function class_exists;
 use function in_array;
 use function is_object;
 
-class Container implements Collection
+/**
+ * @phpstan-import-type container_aliases from ContainerTypes
+ * @phpstan-import-type container_instance_lifetimes from ContainerTypes
+ * @phpstan-import-type container_instances from ContainerTypes
+ * @phpstan-import-type container_parameters from ContainerTypes
+ * @phpstan-import-type container_processors from ContainerTypes
+ * @phpstan-import-type container_service_names from ContainerTypes
+ * @phpstan-import-type container_service_tags from ContainerTypes
+ * @phpstan-import-type container_services from ContainerTypes
+ * @phpstan-import-type container_tagged_services from ContainerTypes
+ */
+class Container implements Collection, Enumerable
 {
     /**
-     * @var array<string, string>
+     * @phpstan-var container_aliases
      */
     protected array $aliases = [];
+
     protected bool $autowire = true;
+
     /**
-     * @var array<string, string>
+     * @phpstan-var container_instance_lifetimes
      */
     protected array $instanceLifetimes = [];
+
     /**
-     * @var array<string, object>
+     * @phpstan-var container_instances
      */
     protected array $instances = [];
+
     /**
-     * @var array<string, mixed>
+     * @phpstan-var container_parameters
      */
     protected array $parameters = [];
+
     /**
-     * @var array<string, Processor>
+     * @phpstan-var container_processors
      */
     protected array $processors = [];
+
     protected Resolver $resolver;
+
     /**
-     * @var array<string, ServiceDefinition>
+     * @phpstan-var container_services
      */
     protected array $services = [];
+
     /**
-     * @var array<string, list<string>>
+     * @phpstan-var container_service_tags
      */
     protected array $tags = [];
 
     public function __construct()
     {
         $this->resolver   = new Resolver();
+
+        /**
+         * The checks of the processors exclude each other. Most
+         * definitions are class names, so the string processor is first.
+         */
         $this->processors = [
-            new ObjectProcessor(),
-            new ClosureProcessor(),
             new StringProcessor(),
+            new ClosureProcessor(),
+            new ObjectProcessor(),
         ];
     }
 
     /**
      * Bind an interface to a concrete class
-     *
-     * @param string $interface
-     * @param string $concrete
-     *
-     * @return ServiceDefinition
      */
     public function bind(string $interfaceName, string $concrete): ServiceDefinition
     {
@@ -116,10 +136,6 @@ class Container implements Collection
 
     /**
      * Resolve to a closure on a get()
-     *
-     * @param string $name
-     *
-     * @return Closure
      */
     public function callableGet(string $name): Closure
     {
@@ -130,9 +146,6 @@ class Container implements Collection
 
     /**
      * Resolve to a closure on a new()
-     * @param string $name
-     *
-     * @return Closure
      */
     public function callableNew(string $name): Closure
     {
@@ -144,16 +157,19 @@ class Container implements Collection
     /**
      * Extends the definition
      *
-     * @param string   $name
-     * @param callable $callable
+     * A value that cannot be called fails when the service is built, the
+     * same as cphalcon.
      *
-     * @return void
+     * @phpstan-param callable $callableObject
+     *
      * @throws CannotExtendResolved
      * @throws ServiceNotFound
      */
-    public function extend(string $name, callable $callableObject): void
+    public function extend(string $name, mixed $callableObject): void
     {
-        $name = $this->resolveAlias($name);
+        if (array_key_exists($name, $this->aliases)) {
+            $name = $this->resolveAlias($name);
+        }
 
         if (array_key_exists($name, $this->instances)) {
             throw new CannotExtendResolved($name);
@@ -169,14 +185,13 @@ class Container implements Collection
     /**
      * Resolve and return an element registerd in the container
      *
-     * @param string $name
-     *
-     * @return mixed
      * @throws ServiceNotFound
      */
     public function get(string $name): mixed
     {
-        $name = $this->resolveAlias($name);
+        if (array_key_exists($name, $this->aliases)) {
+            $name = $this->resolveAlias($name);
+        }
 
         if (array_key_exists($name, $this->parameters)) {
             return $this->resolveParameter($name);
@@ -191,10 +206,6 @@ class Container implements Collection
 
     /**
      * Return an alias
-     *
-     * @param string $name
-     *
-     * @return string
      */
     public function getAlias(string $name): string
     {
@@ -204,9 +215,7 @@ class Container implements Collection
     /**
      * Return services by tag
      *
-     * @param string $tag
-     *
-     * @return list<mixed>
+     * @phpstan-return container_tagged_services
      */
     public function getByTag(string $tag): array
     {
@@ -223,9 +232,6 @@ class Container implements Collection
     /**
      * Return the service definition
      *
-     * @param string $name
-     *
-     * @return ServiceDefinition
      * @throws ServiceNotFound
      */
     public function getDefinition(string $name): ServiceDefinition
@@ -240,9 +246,6 @@ class Container implements Collection
     /**
      * Return a stored instance
      *
-     * @param string $name
-     *
-     * @return object
      * @throws InstanceNotFound
      */
     public function getInstance(string $name): object
@@ -257,9 +260,6 @@ class Container implements Collection
     /**
      * Return a parameter
      *
-     * @param string $name
-     *
-     * @return mixed
      * @throws ParameterNotFound
      */
     public function getParameter(string $name): mixed
@@ -273,8 +273,6 @@ class Container implements Collection
 
     /**
      * Return the resolver
-     *
-     * @return Resolver
      */
     public function getResolver(): Resolver
     {
@@ -284,9 +282,6 @@ class Container implements Collection
     /**
      * Resolve an return a service
      *
-     * @param string $serviceName
-     *
-     * @return object
      * @throws ServiceNotFound
      * @throws ServiceNotRegistered
      */
@@ -302,16 +297,27 @@ class Container implements Collection
     }
 
     /**
+     * Returns the names of every registered service definition. Names that
+     * only exist as an alias, a pre-set instance or a parameter are not
+     * included.
+     *
+     * @phpstan-return container_service_names
+     */
+    public function getServiceNames(): array
+    {
+        return array_keys($this->services);
+    }
+
+    /**
      * Does the container have a particular service
      *
-     * @param string $name
-     *
-     * @return bool
      * @throws CircularAliasFound
      */
     public function has(string $name): bool
     {
-        $name = $this->resolveAlias($name);
+        if (array_key_exists($name, $this->aliases)) {
+            $name = $this->resolveAlias($name);
+        }
 
         if (
             array_key_exists($name, $this->parameters)
@@ -326,10 +332,6 @@ class Container implements Collection
 
     /**
      * Does the service have an alias
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasAlias(string $name): bool
     {
@@ -338,10 +340,6 @@ class Container implements Collection
 
     /**
      * Does the service have a definition
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasDefinition(string $name): bool
     {
@@ -350,10 +348,6 @@ class Container implements Collection
 
     /**
      * Does the service have an instance
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasInstance(string $name): bool
     {
@@ -362,10 +356,6 @@ class Container implements Collection
 
     /**
      * Does the service have a parameter
-     *
-     * @param string $name
-     *
-     * @return bool
      */
     public function hasParameter(string $name): bool
     {
@@ -375,9 +365,6 @@ class Container implements Collection
     /**
      * Does the container have a particular service
      *
-     * @param string $serviceName
-     *
-     * @return bool
      * @throws CircularAliasFound
      */
     public function hasService(string $serviceName): bool
@@ -387,8 +374,6 @@ class Container implements Collection
 
     /**
      * Is AutoWiring enabled
-     *
-     * @return bool
      */
     public function isAutowireEnabled(): bool
     {
@@ -398,26 +383,21 @@ class Container implements Collection
     /**
      * Resolve and return a new service
      *
-     * @param string $name
-     *
-     * @return mixed
      * @throws CircularAliasFound
      * @throws ReflectionException
      * @throws ServiceNotFound
      */
     public function new(string $name): mixed
     {
-        $name = $this->resolveAlias($name);
+        if (array_key_exists($name, $this->aliases)) {
+            $name = $this->resolveAlias($name);
+        }
 
         return $this->resolve($name, false);
     }
 
     /**
      * Return a new service definition
-     *
-     * @param string $name
-     *
-     * @return ServiceDefinition
      */
     public function newDefinition(string $name): ServiceDefinition
     {
@@ -427,10 +407,6 @@ class Container implements Collection
     /**
      * Set a service
      *
-     * @param string $name
-     * @param mixed  $definition
-     *
-     * @return ServiceDefinition
      * @throws NoProcessorFound
      */
     public function set(string $name, mixed $definition): ServiceDefinition
@@ -447,16 +423,18 @@ class Container implements Collection
     /**
      * Set an alias
      *
-     * @param string $name
-     * @param string $alias
-     *
-     * @return $this
      * @throws CircularAliasFound
      */
-
     public function setAlias(string $name, string $alias): static
     {
-        $this->detectCircularAlias($alias, $name);
+        /**
+         * Check for a circular alias only when the name is the alias or is
+         * an alias itself. For all other names the check returns at once.
+         */
+        if ($name === $alias || array_key_exists($name, $this->aliases)) {
+            $this->detectCircularAlias($alias, $name);
+        }
+
         $this->aliases[$alias] = $name;
 
         return $this;
@@ -464,10 +442,6 @@ class Container implements Collection
 
     /**
      * Set AutoWire
-     *
-     * @param bool $enabled
-     *
-     * @return $this
      */
     public function setAutowire(bool $enabled): static
     {
@@ -478,11 +452,6 @@ class Container implements Collection
 
     /**
      * Set a definition
-     *
-     * @param string            $name
-     * @param ServiceDefinition $definition
-     *
-     * @return $this
      */
     public function setDefinition(string $name, ServiceDefinition $definition): static
     {
@@ -493,12 +462,6 @@ class Container implements Collection
 
     /**
      * Set an instance
-     *
-     * @param string $name
-     * @param object $instance
-     * @param string $lifetime
-     *
-     * @return $this
      */
     public function setInstance(string $name, object $instance, string $lifetime): static
     {
@@ -510,11 +473,6 @@ class Container implements Collection
 
     /**
      * Set a parameter
-     *
-     * @param string $name
-     * @param mixed  $value
-     *
-     * @return $this
      */
     public function setParameter(string $name, mixed $value): static
     {
@@ -525,11 +483,6 @@ class Container implements Collection
 
     /**
      * Register a tag with a service
-     *
-     * @param string $tag
-     * @param string $serviceName
-     *
-     * @return void
      */
     public function setTag(string $tag, string $serviceName): void
     {
@@ -544,10 +497,6 @@ class Container implements Collection
 
     /**
      * Remove an alias
-     *
-     * @param string $name
-     *
-     * @return void
      */
     public function unsetAlias(string $name): void
     {
@@ -556,10 +505,6 @@ class Container implements Collection
 
     /**
      * Remove a definition
-     *
-     * @param string $name
-     *
-     * @return void
      */
     public function unsetDefinition(string $name): void
     {
@@ -568,10 +513,6 @@ class Container implements Collection
 
     /**
      * Remove an instance
-     *
-     * @param string $name
-     *
-     * @return void
      */
     public function unsetInstance(string $name): void
     {
@@ -580,10 +521,6 @@ class Container implements Collection
 
     /**
      * Remove instances based on lifetime
-     *
-     * @param string $lifetime
-     *
-     * @return void
      */
     public function unsetInstances(string $lifetime): void
     {
@@ -596,10 +533,6 @@ class Container implements Collection
 
     /**
      * Remove a parameter
-     *
-     * @param string $name
-     *
-     * @return void
      */
     public function unsetParameter(string $name): void
     {
@@ -609,27 +542,29 @@ class Container implements Collection
     /**
      * Detect circular aliases
      *
-     * @param string $alias
-     * @param string $target
-     *
-     * @return void
      * @throws CircularAliasFound
      */
     private function detectCircularAlias(string $alias, string $target): void
     {
         $current = $target;
-        $seen    = [];
+        $seen    = null;
 
         while (true) {
             if ($current === $alias) {
                 throw new CircularAliasFound($alias);
             }
 
-            if (array_key_exists($current, $seen)) {
+            if (!array_key_exists($current, $this->aliases)) {
                 break;
             }
 
-            if (!array_key_exists($current, $this->aliases)) {
+            /**
+             * Create the list of names at the first step only. Most
+             * names are not aliases and the loop stops above.
+             */
+            if ($seen === null) {
+                $seen = [];
+            } elseif (array_key_exists($current, $seen)) {
                 break;
             }
 
@@ -641,9 +576,6 @@ class Container implements Collection
     /**
      * Locate a processor
      *
-     * @param mixed $definition
-     *
-     * @return Processor
      * @throws NoProcessorFound
      */
     private function findProcessor(mixed $definition): Processor
@@ -660,10 +592,6 @@ class Container implements Collection
     /**
      * Resolve the service
      *
-     * @param string $name
-     * @param bool   $cache
-     *
-     * @return mixed
      * @throws ServiceNotFound
      * @throws ReflectionException
      */
@@ -682,9 +610,14 @@ class Container implements Collection
 
         $instance = $definition->buildService($this);
 
-        if ($instance instanceof InjectionAwareInterface) {
-            $instance->setDI($this);
-        }
+        /**
+         * `setDI()` only accepts a `Phalcon\Di\DiInterface` and this container
+         * is not one, so this always raised a `TypeError` for an injection
+         * aware service.
+         */
+        // if ($instance instanceof InjectionAwareInterface) {
+        //     $instance->setDI($this);
+        // }
 
         $lifetime = $definition->getLifetime();
 
@@ -699,18 +632,21 @@ class Container implements Collection
     /**
      * Resolve an alias
      *
-     * @param string $name
-     *
-     * @return string
      * @throws CircularAliasFound
      */
     private function resolveAlias(string $name): string
     {
-        $seen    = [];
+        $seen    = null;
         $current = $name;
 
         while (array_key_exists($current, $this->aliases)) {
-            if (array_key_exists($current, $seen)) {
+            /**
+             * Create the list of names at the first step only. Most
+             * names are not aliases and the loop does not run.
+             */
+            if ($seen === null) {
+                $seen = [];
+            } elseif (array_key_exists($current, $seen)) {
                 throw new CircularAliasFound($name);
             }
 
@@ -723,10 +659,6 @@ class Container implements Collection
 
     /**
      * Resolve a paramater
-     *
-     * @param string $name
-     *
-     * @return mixed
      */
     private function resolveParameter(string $name): mixed
     {

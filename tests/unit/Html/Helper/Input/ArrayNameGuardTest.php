@@ -3,7 +3,9 @@
 /**
  * This file is part of the Phalcon Framework.
  *
- * For the full copyright and license information, please view the LICENSE.md
+ * (c) Phalcon Team <team@phalcon.io>
+ *
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -34,6 +36,7 @@ final class ArrayNameGuardTest extends AbstractUnitTestCase
 
         $this->assertStringContainsString('id="opt-1"', $rendered);
     }
+
     public function testArrayNameSkipsAutoId(): void
     {
         $helper = new Generic(new Escaper(), new Doctype(), 'text');

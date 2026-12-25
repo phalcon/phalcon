@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,13 +13,14 @@ declare(strict_types=1);
 
 namespace Phalcon\Session;
 
-use Phalcon\Di\InjectionAwareInterface;
-use Phalcon\Di\Traits\InjectionAwareTrait;
+use Phalcon\Contracts\Session\SessionTypes;
+use Phalcon\Di\AbstractInjectionAware;
 use Phalcon\Session\Exceptions\InvalidSessionAdapter;
 use Phalcon\Session\Exceptions\InvalidSessionId;
 use Phalcon\Session\Exceptions\InvalidSessionName;
 use Phalcon\Session\Exceptions\SessionAlreadyStarted;
 use Phalcon\Session\Exceptions\SessionModificationDenied;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\HeaderTrait;
 use Phalcon\Traits\Support\Helper\Arr\GetTrait;
 use SessionHandlerInterface;
@@ -33,47 +34,33 @@ use function session_start;
 use function session_status;
 
 /**
- * Phalcon\Session\Manager
- *
  * Session manager class
  *
- * @property SessionHandlerInterface|null $adapter
- * @property string                       $name
- * @property array                        $options
- * @property string                       $uniqueId
+ * @phpstan-import-type session_options from SessionTypes
  */
-class Manager implements InjectionAwareInterface, ManagerInterface
+class Manager extends AbstractInjectionAware implements ManagerInterface
 {
     use GetTrait;
     use HeaderTrait;
-    use InjectionAwareTrait;
+    use WeakTypesTrait;
 
-    /**
-     * @var SessionHandlerInterface|null
-     */
     private SessionHandlerInterface | null $adapter = null;
 
-    /**
-     * @var string
-     */
-    private string $name = '';
+    private string $name                            = '';
 
     /**
-     * @var array
+     * @var array<string, mixed>
+     *
+     * @phpstan-var session_options
      */
-    private array $options = [];
+    private array $options   = [];
 
-    /**
-     * @var string
-     */
     private string $uniqueId = '';
 
     /**
      * Manager constructor.
      *
-     * @param array $options = [
-     *                       'uniqueId' => null
-     *                       ]
+     * @phpstan-param session_options $options
      */
     public function __construct(array $options = [])
     {
@@ -82,10 +69,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Alias: Gets a session variable from an application context
-     *
-     * @param string $key
-     *
-     * @return mixed
      */
     public function __get(string $key): mixed
     {
@@ -94,10 +77,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Alias: Check whether a session variable is set in an application context
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function __isset(string $key): bool
     {
@@ -106,9 +85,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Alias: Sets a session variable in an application context
-     *
-     * @param string $key
-     * @param mixed  $value
      */
     public function __set(string $key, mixed $value): void
     {
@@ -117,8 +93,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Alias: Removes a session variable from an application context
-     *
-     * @param string $key
      */
     public function __unset(string $key): void
     {
@@ -139,8 +113,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Check whether the session has been started
-     *
-     * @return bool
      */
     public function exists(): bool
     {
@@ -149,10 +121,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Gets a session variable from an application context
-     *
-     * @param string     $key
-     * @param mixed|null $defaultValue
-     * @param bool       $remove
      *
      * @return mixed|null
      */
@@ -177,8 +145,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Returns the stored session adapter
-     *
-     * @return SessionHandlerInterface|null
      */
     public function getAdapter(): SessionHandlerInterface | null
     {
@@ -187,23 +153,19 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Returns the session id
-     *
-     * @return string
      */
     public function getId(): string
     {
-        return session_id();
+        return (string)session_id();
     }
 
     /**
      * Returns the name of the session
-     *
-     * @return string
      */
     public function getName(): string
     {
         if ('' === $this->name) {
-            $this->name = session_name();
+            $this->name = (string)session_name();
         }
 
         return $this->name;
@@ -212,7 +174,7 @@ class Manager implements InjectionAwareInterface, ManagerInterface
     /**
      * Get internal options
      *
-     * @return array
+     * @phpstan-return session_options
      */
     public function getOptions(): array
     {
@@ -221,10 +183,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Check whether a session variable is set in an application context
-     *
-     * @param string $key
-     *
-     * @return bool
      */
     public function has(string $key): bool
     {
@@ -242,10 +200,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
      * Regenerates the session id via `session_regenerate_id()` (when the
      * session is active). The registered save handler persists the data
      * under the new id.
-     *
-     * @param bool $deleteOldSession
-     *
-     * @return ManagerInterface
      */
     public function regenerateId(bool $deleteOldSession = true): ManagerInterface
     {
@@ -258,8 +212,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Removes a session variable from an application context
-     *
-     * @param string $key
      */
     public function remove(string $key): void
     {
@@ -273,11 +225,8 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Sets a session variable in an application context
-     *
-     * @param string $key
-     * @param mixed  $value
      */
-    public function set(string $key, $value): void
+    public function set(string $key, mixed $value): void
     {
         // To use $_SESSION variable we need to start session first
         if (true === $this->exists()) {
@@ -289,10 +238,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Set the adapter for the session
-     *
-     * @param SessionHandlerInterface $adapter
-     *
-     * @return ManagerInterface
      */
     public function setAdapter(SessionHandlerInterface $adapter): ManagerInterface
     {
@@ -304,9 +249,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
     /**
      * Set session Id
      *
-     * @param string $sessionId
-     *
-     * @return ManagerInterface
      * @throws InvalidSessionId
      * @throws SessionAlreadyStarted
      */
@@ -329,9 +271,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
      * Set the session name. Throw exception if the session has started
      * and do not allow poop names
      *
-     * @param string $name
-     *
-     * @return ManagerInterface
      * @throws InvalidSessionName
      * @throws SessionModificationDenied
      */
@@ -358,19 +297,17 @@ class Manager implements InjectionAwareInterface, ManagerInterface
     /**
      * Sets session's options
      *
-     * @param array $options
+     * @phpstan-param session_options $options
      */
     public function setOptions(array $options): void
     {
-        $this->uniqueId = $this->getArrVal($options, 'uniqueId', '');
-        $this->options  = $options;
+        self::weakWrite($this, 'uniqueId', $this->getArrVal($options, 'uniqueId', ''));
+        $this->options = $options;
     }
 
     /**
      * Starts the session (if headers are already sent the session will not be
      * started)
-     *
-     * @return bool
      */
     public function start(): bool
     {
@@ -396,6 +333,7 @@ class Manager implements InjectionAwareInterface, ManagerInterface
          */
         $name = $this->getName();
         if (isset($_COOKIE[$name])) {
+            /** @var string $value */
             $value = $_COOKIE[$name];
             if (!preg_match("/^[a-zA-Z0-9,-]+$/D", $value)) {
                 unset($_COOKIE[$name]);
@@ -419,8 +357,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Returns the status of the current session.
-     *
-     * @return int
      */
     public function status(): int
     {
@@ -433,10 +369,6 @@ class Manager implements InjectionAwareInterface, ManagerInterface
 
     /**
      * Returns the key prefixed
-     *
-     * @param string $key
-     *
-     * @return string
      */
     private function getUniqueKey(string $key): string
     {

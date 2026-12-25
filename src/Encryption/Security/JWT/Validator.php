@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,6 +13,9 @@ declare(strict_types=1);
 
 namespace Phalcon\Encryption\Security\JWT;
 
+use Phalcon\Contracts\Encryption\EncryptionTypes;
+use Phalcon\Encryption\Security\JWT\Exceptions\InvalidAudienceType;
+use Phalcon\Encryption\Security\JWT\Exceptions\ValidatorException;
 use Phalcon\Encryption\Security\JWT\Signer\SignerInterface;
 use Phalcon\Encryption\Security\JWT\Token\Enum;
 use Phalcon\Encryption\Security\JWT\Token\Token;
@@ -20,23 +23,26 @@ use Phalcon\Time\Clock\ClockInterface;
 
 /**
  * Class Validator
+ *
+ * @phpstan-import-type encryption_jwt_audience from EncryptionTypes
+ * @phpstan-import-type encryption_jwt_errors from EncryptionTypes
+ * @phpstan-import-type encryption_jwt_validator_claims from EncryptionTypes
  */
 class Validator
 {
     /**
-     * @var array<string, int|string|null>
+     * @phpstan-var encryption_jwt_validator_claims
      */
-    private array $claims;
+    private array $claims = [];
 
     /**
-     * @var array<array-key, string>
+     * @phpstan-var encryption_jwt_errors
      */
     private array $errors = [];
 
     /**
      * Validator constructor.
      *
-     * @param Token               $token
      * @param int                 $timeShift Legacy clock-skew offset in seconds
      *                                       added to validated timestamps.
      *                                       Prefer injecting a ClockInterface
@@ -68,10 +74,6 @@ class Validator
 
     /**
      * Return the value of a claim
-     *
-     * @param string $claim
-     *
-     * @return mixed
      */
     public function get(string $claim): mixed
     {
@@ -81,7 +83,7 @@ class Validator
     /**
      * Return an array with validation errors (if any)
      *
-     * @return array
+     * @phpstan-return encryption_jwt_errors
      */
     public function getErrors(): array
     {
@@ -90,11 +92,6 @@ class Validator
 
     /**
      * Set the value of a claim, for comparison with the token values
-     *
-     * @param string $claim
-     * @param mixed  $value
-     *
-     * @return Validator
      */
     public function set(string $claim, mixed $value): static
     {
@@ -105,10 +102,6 @@ class Validator
 
     /**
      * Set the token to be validated
-     *
-     * @param Token $token
-     *
-     * @return Validator
      */
     public function setToken(Token $token): static
     {
@@ -120,23 +113,25 @@ class Validator
     /**
      * Validate the audience
      *
-     * @param string|string[] $audience
-     *
-     * @return Validator
+     * @throws ValidatorException
      */
-    public function validateAudience(array | string $audience): static
+    public function validateAudience(mixed $audience): static
     {
+        if (!is_string($audience) && !is_array($audience)) {
+            throw new InvalidAudienceType();
+        }
+
         if (is_string($audience)) {
             $audience = [$audience];
         }
 
-        /** @var array $tokenAudience */
+        /** @phpstan-var array<array-key, mixed> $tokenAudience */
         $tokenAudience = $this->token->getClaims()
                                      ->get(Enum::AUDIENCE, [])
         ;
 
         foreach ($audience as $item) {
-            if (true !== in_array($item, $tokenAudience)) {
+            if (true !== in_array($item, $tokenAudience, true)) {
                 $this->errors[] = "Validation: audience not allowed";
             }
         }
@@ -146,13 +141,8 @@ class Validator
 
     /**
      * Validate a claim
-     *
-     * @param string          $name
-     * @param bool|int|string $value
-     *
-     * @return Validator
      */
-    public function validateClaim(string $name, bool|int|string $value): static
+    public function validateClaim(string $name, mixed $value): static
     {
         $claimValue = $this->token->getClaims()->get($name);
 
@@ -165,14 +155,13 @@ class Validator
 
     /**
      * Validate the expiration time of the token
-     *
-     * @param int $timestamp
-     *
-     * @return Validator
      */
     public function validateExpiration(int $timestamp): static
     {
-        $tokenExpirationTime = (int) $this->token->getClaims()->get(Enum::EXPIRATION_TIME);
+        /** @phpstan-var int|string|null $claimValue */
+        $claimValue = $this->token->getClaims()->get(Enum::EXPIRATION_TIME);
+
+        $tokenExpirationTime = (int) $claimValue;
 
         if (
             $this->token->getClaims()->has(Enum::EXPIRATION_TIME) &&
@@ -187,15 +176,20 @@ class Validator
     /**
      * Validate the id of the token
      *
-     * @param string $jwtId
-     *
-     * @return Validator
+     * A null id expresses no expectation and is skipped.
      */
-    public function validateId(string $jwtId): static
+    public function validateId(string | null $id = null): static
     {
-        $tokenId = (string)$this->token->getClaims()->get(Enum::ID);
+        if (null === $id) {
+            return $this;
+        }
 
-        if ($jwtId !== $tokenId) {
+        /** @phpstan-var int|string|null $claimValue */
+        $claimValue = $this->token->getClaims()->get(Enum::ID);
+
+        $tokenId = (string) $claimValue;
+
+        if ($id !== $tokenId) {
             $this->errors[] = "Validation: incorrect Id";
         }
 
@@ -205,17 +199,19 @@ class Validator
     /**
      * Validate the issued at (iat) of the token
      *
-     * @param int $timestamp
-     *
-     * @return Validator
+     * A token issued at exactly $timestamp is valid. Only a token issued after
+     * it, i.e. in the future, is rejected.
      */
     public function validateIssuedAt(int $timestamp): static
     {
-        $tokenIssuedAt = (int)$this->token->getClaims()
-                                          ->get(Enum::ISSUED_AT)
+        /** @phpstan-var int|string|null $claimValue */
+        $claimValue = $this->token->getClaims()
+                                  ->get(Enum::ISSUED_AT)
         ;
 
-        if ($this->getTimestamp($timestamp) <= $tokenIssuedAt) {
+        $tokenIssuedAt = (int) $claimValue;
+
+        if ($this->getTimestamp($timestamp) < $tokenIssuedAt) {
             $this->errors[] = "Validation: the token cannot be used yet (future)";
         }
 
@@ -225,15 +221,20 @@ class Validator
     /**
      * Validate the issuer of the token
      *
-     * @param string $issuer
-     *
-     * @return Validator
+     * A null issuer expresses no expectation and is skipped.
      */
-    public function validateIssuer(string $issuer): static
+    public function validateIssuer(string | null $issuer = null): static
     {
-        $tokenIssuer = (string)$this->token->getClaims()
-                                           ->get(Enum::ISSUER)
+        if (null === $issuer) {
+            return $this;
+        }
+
+        /** @phpstan-var int|string|null $claimValue */
+        $claimValue = $this->token->getClaims()
+                                  ->get(Enum::ISSUER)
         ;
+
+        $tokenIssuer = (string) $claimValue;
 
         if ($issuer !== $tokenIssuer) {
             $this->errors[] = "Validation: incorrect issuer";
@@ -245,17 +246,19 @@ class Validator
     /**
      * Validate the notbefore (nbf) of the token
      *
-     * @param int $timestamp
-     *
-     * @return Validator
+     * A token is valid at exactly $timestamp. Only a timestamp before the
+     * "nbf" claim is rejected.
      */
     public function validateNotBefore(int $timestamp): static
     {
-        $tokenNotBefore = (int)$this->token->getClaims()
-                                           ->get(Enum::NOT_BEFORE)
+        /** @phpstan-var int|string|null $claimValue */
+        $claimValue = $this->token->getClaims()
+                                  ->get(Enum::NOT_BEFORE)
         ;
 
-        if ($this->getTimestamp($timestamp) <= $tokenNotBefore) {
+        $tokenNotBefore = (int) $claimValue;
+
+        if ($this->getTimestamp($timestamp) < $tokenNotBefore) {
             $this->errors[] = "Validation: the token cannot be used yet (not before)";
         }
 
@@ -264,11 +267,6 @@ class Validator
 
     /**
      * Validate the signature of the token
-     *
-     * @param SignerInterface $signer
-     * @param string          $passphrase
-     *
-     * @return Validator
      */
     public function validateSignature(
         SignerInterface $signer,
@@ -289,10 +287,30 @@ class Validator
     }
 
     /**
-     * @param int $timestamp
+     * Validate the subject of the token
      *
-     * @return int
+     * A null subject expresses no expectation and is skipped.
      */
+    public function validateSubject(string | null $subject = null): static
+    {
+        if (null === $subject) {
+            return $this;
+        }
+
+        /** @phpstan-var int|string|null $claimValue */
+        $claimValue = $this->token->getClaims()
+                                  ->get(Enum::SUBJECT)
+        ;
+
+        $tokenSubject = (string) $claimValue;
+
+        if ($subject !== $tokenSubject) {
+            $this->errors[] = "Validation: incorrect subject";
+        }
+
+        return $this;
+    }
+
     private function getTimestamp(int $timestamp): int
     {
         return $timestamp + $this->timeShift;

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -26,12 +26,12 @@ use Phalcon\Image\Exceptions\ExtensionNotLoaded;
 use Phalcon\Image\Exceptions\ImageLoadFailed;
 use Phalcon\Image\Exceptions\ResizeFailed;
 use Phalcon\Image\Exceptions\ResourceTypeError;
+use Phalcon\Traits\Php\FileTrait;
 
 use function is_bool;
 use function is_int;
 use function strtolower;
-
-use const IMAGETYPE_GIF;
+use function strtoupper;
 
 /**
  * Phalcon\Image\Adapter\Imagick
@@ -59,29 +59,13 @@ use const IMAGETYPE_GIF;
  * Visual semantics differ from the Gd adapter: blur() maps the radius to a
  * blur sigma, while sharpen and reflection use ImageMagick's own scales.
  * Switching the factory backend can change the rendered output.
+ *
+ * @extends AbstractAdapter<ImagickNative>
  */
 class Imagick extends AbstractAdapter
 {
-    private const ALPHACHANNEL_SET   = 8;
-    private const CHANNEL_ALPHA      = 8;
-    private const COMPOSITE_DISSOLVE = 28;
-    private const COMPOSITE_DSTIN    = 23;
-    private const COMPOSITE_DSTOUT   = 24;
-    private const COMPOSITE_OVER     = 40;
-    private const COMPOSITE_SRC      = 48;
-    private const COMPRESSION_JPEG   = 8;
-    private const EVALUATE_MULTIPLY  = 7;
-    private const GRAVITY_CENTER     = 5;
-    private const GRAVITY_EAST       = 6;
-    private const GRAVITY_NORTH      = 2;
-    private const GRAVITY_NORTHEAST  = 3;
-    private const GRAVITY_SOUTH      = 8;
-    private const GRAVITY_SOUTHEAST  = 9;
-    private const GRAVITY_WEST       = 4;
-    private const IMAGICK_EXTNUM     = 30700;
-    /**
-     * @var int
-     */
+    use FileTrait;
+
     protected int $version = 0;
 
     /**
@@ -93,44 +77,60 @@ class Imagick extends AbstractAdapter
      * than the named file. Prefer Imagick::create() for the canvas case; this
      * dual mode is slated for removal in the next major version.
      *
-     * @param string   $file
-     * @param int|null $width
-     * @param int|null $height
-     *
      * @throws Exception
      * @throws ImagickException
      */
     public function __construct(
         string $file,
         int | null $width = null,
-        int | null $height = null
+        int | null $height = null,
+        int $maxPixels = 0
     ) {
         $this->check();
 
-        $this->file  = $file;
-        $this->image = new ImagickNative();
+        $image = new ImagickNative();
 
-        if (true === file_exists($this->file)) {
-            $this->realpath = realpath($this->file);
+        $this->file      = $file;
+        $this->image     = $image;
+        $this->maxPixels = $maxPixels > 0 ? $maxPixels : self::DEFAULT_MAX_PIXELS;
 
-            if (true !== $this->image->readImage($this->realpath)) {
+        if (true === $this->phpFileExists($this->file)) {
+            $this->realpath = (string)realpath($this->file);
+
+            /**
+             * Read only the header first and reject an oversized image by its
+             * dimensions before readImage() decodes the full pixel buffer
+             * (CWE-409).
+             */
+            if (true === $image->pingImage($this->realpath)) {
+                $this->assertPixelLimit(
+                    (int)$image->getImageWidth(),
+                    (int)$image->getImageHeight()
+                );
+
+                $image->clear();
+            }
+
+            if (true !== $image->readImage($this->realpath)) {
                 throw new ImageLoadFailed($this->file);
             }
 
-            if (!$this->image->getImageAlphaChannel()) {
-                $this->image->setImageAlphaChannel(self::ALPHACHANNEL_SET);
+            if (!$image->getImageAlphaChannel()) {
+                $image->setImageAlphaChannel(ImagickNative::ALPHACHANNEL_SET);
             }
-            $this->type = $this->image->getImageType();
+            $this->type = $image->getImageType();
 
             /**
-             * GIF
+             * GIF. The format, not the image type: getImageType() reports an
+             * Imagick IMGTYPE_* value, which never equals an IMAGETYPE_* one.
              */
-            if ($this->image->getImageType() == IMAGETYPE_GIF) {
-                $image = $this->image->coalesceImages();
+            if ("GIF" === strtoupper($image->getImageFormat())) {
+                $coalesced = $image->coalesceImages();
 
-                $this->image->clear();
-                $this->image->destroy();
+                $image->clear();
+                $image->destroy();
 
+                $image       = $coalesced;
                 $this->image = $image;
             }
         } else {
@@ -138,22 +138,22 @@ class Imagick extends AbstractAdapter
                 throw new ImageLoadFailed($this->file);
             }
 
-            $this->image->newImage(
+            $image->newImage(
                 $width,
                 $height,
                 new ImagickPixel("transparent")
             );
 
-            $this->image->setFormat("png");
-            $this->image->setImageFormat("png");
+            $image->setFormat("png");
+            $image->setImageFormat("png");
 
             $this->realpath = $this->file;
         }
 
-        $this->width  = $this->image->getImageWidth();
-        $this->height = $this->image->getImageHeight();
-        $this->type   = $this->image->getImageType();
-        $this->mime   = "image/" . $this->image->getImageFormat();
+        $this->width  = $image->getImageWidth();
+        $this->height = $image->getImageHeight();
+        $this->type   = $image->getImageType();
+        $this->mime   = "image/" . $image->getImageFormat();
     }
 
     /**
@@ -171,10 +171,7 @@ class Imagick extends AbstractAdapter
      * Creates a blank transparent canvas of the given dimensions, without the
      * load-or-create ambiguity of the constructor.
      *
-     * @param int $width
-     * @param int $height
-     *
-     * @return AbstractAdapter
+     * @phpstan-return AbstractAdapter<ImagickNative>
      * @throws Exception
      * @throws ImagickException
      */
@@ -187,14 +184,7 @@ class Imagick extends AbstractAdapter
      * This method scales the images using liquid rescaling method. Only support
      * Imagick
      *
-     * @param int $width    new width
-     * @param int $height   new height
-     * @param int $deltaX   How much the seam can traverse on x-axis. Passing
-     *                      0 causes the seams to be straight.
-     * @param int $rigidity Introduces a bias for non-straight seams. This
-     *                      parameter is typically 0.
-     *
-     * @return AbstractAdapter
+     * @phpstan-return AbstractAdapter<ImagickNative>
      * @throws Exception
      * @throws ImagickException
      */
@@ -204,6 +194,7 @@ class Imagick extends AbstractAdapter
         int $deltaX = 0,
         int $rigidity = 0
     ): AbstractAdapter {
+        /** @var ImagickNative $image */
         $image = $this->image;
 
         $image->setIteratorIndex(0);
@@ -234,10 +225,6 @@ class Imagick extends AbstractAdapter
     /**
      * Sets the limit for a particular resource in megabytes
      *
-     * @param int $type
-     * @param int $limit
-     *
-     * @return void
      * @throws Exception
      * @throws ImagickException
      *
@@ -248,8 +235,11 @@ class Imagick extends AbstractAdapter
         /**
          * The constants are all integers and are 0-6
          */
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
         if ($type >= 0 && $type <= 6) {
-            $this->image->setResourceLimit($type, $limit);
+            $image->setResourceLimit($type, $limit);
         } else {
             throw new ResourceTypeError();
         }
@@ -258,12 +248,6 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a background.
      *
-     * @param int $red
-     * @param int $green
-     * @param int $blue
-     * @param int $opacity
-     *
-     * @return void
      * @throws Exception
      * @throws ImagickException
      * @throws ImagickPixelException
@@ -274,14 +258,16 @@ class Imagick extends AbstractAdapter
         int $blue,
         int $opacity
     ): void {
-        $localOpacity  = $opacity;
-        $localOpacity /= 100;
-        $color         = sprintf("rgb(%d, %d, %d)", $red, $green, $blue);
-        $pixel1        = new ImagickPixel($color);
-        $pixel2        = new ImagickPixel("transparent");
-        $background    = new ImagickNative();
+        $localOpacity = (float)$opacity / 100;
+        $color        = sprintf("rgb(%d, %d, %d)", $red, $green, $blue);
+        $pixel1       = new ImagickPixel($color);
+        $pixel2       = new ImagickPixel("transparent");
+        $background   = new ImagickNative();
 
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         while (true) {
             $background->newImage($this->width, $this->height, $pixel1);
@@ -289,7 +275,7 @@ class Imagick extends AbstractAdapter
             try {
                 if (true !== $background->getImageAlphaChannel()) {
                     $background->setImageAlphaChannel(
-                        self::ALPHACHANNEL_SET
+                        ImagickNative::ALPHACHANNEL_SET
                     );
                 }
             } catch (ImagickException) {
@@ -299,18 +285,18 @@ class Imagick extends AbstractAdapter
             $background->setImageBackgroundColor($pixel2);
 
             $background->evaluateImage(
-                self::EVALUATE_MULTIPLY,
+                ImagickNative::EVALUATE_MULTIPLY,
                 $localOpacity,
-                self::CHANNEL_ALPHA
+                ImagickNative::CHANNEL_ALPHA
             );
 
             $background->setColorspace(
-                $this->image->getColorspace()
+                $image->getColorspace()
             );
 
             $result = $background->compositeImage(
-                $this->image,
-                self::COMPOSITE_DISSOLVE,
+                $image,
+                ImagickNative::COMPOSITE_DISSOLVE,
                 0,
                 0
             );
@@ -319,13 +305,13 @@ class Imagick extends AbstractAdapter
                 throw new CompositeFailed();
             }
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
 
-        $this->image->clear();
-        $this->image->destroy();
+        $image->clear();
+        $image->destroy();
 
         $this->image = $background;
     }
@@ -333,19 +319,19 @@ class Imagick extends AbstractAdapter
     /**
      * Blur image
      *
-     * @param int $radius Blur radius
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processBlur(int $radius): void
     {
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         while (true) {
-            $this->image->blurImage($radius, 100);
+            $image->blurImage($radius, 100);
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
@@ -354,12 +340,6 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a crop.
      *
-     * @param int $width
-     * @param int $height
-     * @param int $offsetX
-     * @param int $offsetY
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processCrop(
@@ -368,6 +348,7 @@ class Imagick extends AbstractAdapter
         int $offsetX,
         int $offsetY
     ): void {
+        /** @var ImagickNative $image */
         $image = $this->image;
 
         $image->setIteratorIndex(0);
@@ -388,21 +369,21 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a flip.
      *
-     * @param int $direction
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processFlip(int $direction): void
     {
         $method = ($direction === Enum::HORIZONTAL) ? "flipImage" : "flopImage";
 
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         while (true) {
-            $this->image->$method();
+            $image->$method();
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
@@ -411,9 +392,6 @@ class Imagick extends AbstractAdapter
     /**
      * Composite one image onto another
      *
-     * @param AdapterInterface $mask
-     *
-     * @return void
      * @throws Exception
      * @throws ImagickException
      */
@@ -421,15 +399,18 @@ class Imagick extends AbstractAdapter
     {
         $image = new ImagickNative();
 
+        /** @var ImagickNative $current */
+        $current = $this->image;
+
         $image->readImageBlob($mask->render());
-        $this->image->setIteratorIndex(0);
+        $current->setIteratorIndex(0);
 
         while (true) {
-            $this->image->setImageMatte(true);
+            $current->setImageMatte(true);
 
-            $return = $this->image->compositeImage(
+            $return = $current->compositeImage(
                 $image,
-                self::COMPOSITE_DSTIN,
+                ImagickNative::COMPOSITE_DSTIN,
                 0,
                 0
             );
@@ -438,7 +419,7 @@ class Imagick extends AbstractAdapter
                 throw new CompositeFailed();
             }
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $current->nextImage()) {
                 break;
             }
         }
@@ -450,9 +431,6 @@ class Imagick extends AbstractAdapter
     /**
      * Pixelate image
      *
-     * @param int $amount amount to pixelate
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processPixelate(int $amount): void
@@ -460,13 +438,16 @@ class Imagick extends AbstractAdapter
         $width  = (int) ($this->width / $amount);
         $height = (int) ($this->height / $amount);
 
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         while (true) {
-            $this->image->scaleImage($width, $height);
-            $this->image->scaleImage($this->width, $this->height);
+            $image->scaleImage($width, $height);
+            $image->scaleImage($this->width, $this->height);
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
@@ -475,11 +456,6 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a reflection.
      *
-     * @param int  $height
-     * @param int  $opacity
-     * @param bool $fadeIn
-     *
-     * @return void
      * @throws Exception
      * @throws ImagickException
      */
@@ -488,10 +464,13 @@ class Imagick extends AbstractAdapter
         int $opacity,
         bool $fadeIn
     ): void {
+        /** @var ImagickNative $current */
+        $current = $this->image;
+
         if ($this->version >= 30100) {
-            $reflection = clone $this->image;
+            $reflection = clone $current;
         } else {
-            $reflection = clone $this->image->clone();
+            $reflection = clone $current->clone();
         }
 
         $reflection->setIteratorIndex(0);
@@ -513,7 +492,14 @@ class Imagick extends AbstractAdapter
                 0
             );
 
-            if (true !== $this->image->nextImage()) {
+            /**
+             * The result is kept in a local because PHPStan carries the
+             * narrowing of a repeated call expression past the loop, and it
+             * cannot know that nextImage() moves an internal cursor.
+             */
+            $hasNext = $reflection->nextImage();
+
+            if (true !== $hasNext) {
                 break;
             }
         }
@@ -527,13 +513,13 @@ class Imagick extends AbstractAdapter
             $pseudo
         );
 
-        $opacity /= 100;
+        $fadeOpacity = (float)$opacity / 100;
         $reflection->setIteratorIndex(0);
 
         while (true) {
             $return = $reflection->compositeImage(
                 $fade,
-                self::COMPOSITE_DSTOUT,
+                ImagickNative::COMPOSITE_DSTOUT,
                 0,
                 0
             );
@@ -543,33 +529,36 @@ class Imagick extends AbstractAdapter
             }
 
             $reflection->evaluateImage(
-                self::EVALUATE_MULTIPLY,
-                $opacity,
-                self::CHANNEL_ALPHA
+                ImagickNative::EVALUATE_MULTIPLY,
+                $fadeOpacity,
+                ImagickNative::CHANNEL_ALPHA
             );
 
-            if (true !== $this->image->nextImage()) {
+            $hasNext = $reflection->nextImage();
+
+            if (true !== $hasNext) {
                 break;
             }
         }
 
         $fade->destroy();
 
-        $image  = new ImagickNative();
-        $pixel  = new ImagickPixel();
-        $height = $this->image->getImageHeight() + $height;
+        $image = new ImagickNative();
+        $pixel = new ImagickPixel();
 
-        $this->image->setIteratorIndex(0);
+        $current->setIteratorIndex(0);
+
+        $height = $current->getImageHeight() + $height;
 
         while (true) {
             $image->newImage($this->width, $height, $pixel);
-            $image->setImageAlphaChannel(self::ALPHACHANNEL_SET);
+            $image->setImageAlphaChannel(ImagickNative::ALPHACHANNEL_SET);
 
-            $image->setColorspace($this->image->getColorspace());
-            $image->setImageDelay($this->image->getImageDelay());
+            $image->setColorspace($current->getColorspace());
+            $image->setImageDelay($current->getImageDelay());
             $return = $image->compositeImage(
-                $this->image,
-                self::COMPOSITE_SRC,
+                $current,
+                ImagickNative::COMPOSITE_SRC,
                 0,
                 0
             );
@@ -578,7 +567,7 @@ class Imagick extends AbstractAdapter
                 throw new CompositeFailed();
             }
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $current->nextImage()) {
                 break;
             }
         }
@@ -589,7 +578,7 @@ class Imagick extends AbstractAdapter
         while (true) {
             $return = $image->compositeImage(
                 $reflection,
-                self::COMPOSITE_OVER,
+                ImagickNative::COMPOSITE_OVER,
                 0,
                 $this->height
             );
@@ -605,25 +594,22 @@ class Imagick extends AbstractAdapter
 
         $reflection->destroy();
 
-        $this->image->clear();
-        $this->image->destroy();
+        $current->clear();
+        $current->destroy();
 
         $this->image  = $image;
-        $this->width  = $this->image->getImageWidth();
-        $this->height = $this->image->getImageHeight();
+        $this->width  = $image->getImageWidth();
+        $this->height = $image->getImageHeight();
     }
 
     /**
      * Execute a render.
      *
-     * @param string $extension
-     * @param int    $quality
-     *
-     * @return string
      * @throws ImagickException
      */
     protected function processRender(string $extension, int $quality): string
     {
+        /** @var ImagickNative $image */
         $image = $this->image;
 
         $image->setFormat($extension);
@@ -636,11 +622,17 @@ class Imagick extends AbstractAdapter
         $extension = strtolower($extension);
         switch ($extension) {
             case "gif":
+                $this->setFramesFormat($image, $extension);
+
                 $image->optimizeImageLayers();
-                break;
+
+                /**
+                 * A blob of the current frame alone loses the animation
+                 */
+                return $image->getImagesBlob();
             case "jpg":
             case "jpeg":
-                $image->setImageCompression(self::COMPRESSION_JPEG);
+                $image->setImageCompression(ImagickNative::COMPRESSION_JPEG);
                 $image->setImageCompressionQuality($quality);
         }
 
@@ -650,15 +642,13 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a resize.
      *
-     * @param int $width
-     * @param int $height
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processResize(int $width, int $height): void
     {
+        /** @var ImagickNative $image */
         $image = $this->image;
+
         $image->setIteratorIndex(0);
 
         while (true) {
@@ -676,78 +666,81 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a rotation.
      *
-     * @param int $degrees
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processRotate(int $degrees): void
     {
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         $pixel = new ImagickPixel();
 
         while (true) {
-            $this->image->rotateImage($pixel, $degrees);
+            $image->rotateImage($pixel, $degrees);
 
-            $this->image->setImagePage(
+            $image->setImagePage(
                 $this->width,
                 $this->height,
                 0,
                 0
             );
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
 
-        $this->width  = $this->image->getImageWidth();
-        $this->height = $this->image->getImageHeight();
+        $this->width  = $image->getImageWidth();
+        $this->height = $image->getImageHeight();
     }
 
     /**
      * Execute a save.
      *
-     * @param string $file
-     * @param int    $quality
-     *
-     * @return bool
      * @throws ImagickException
      */
     protected function processSave(string $file, int $quality): bool
     {
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
         /** @var string $extension */
         $extension = pathinfo($file, PATHINFO_EXTENSION);
 
-        $this->image->setFormat($extension);
-        $this->image->setImageFormat($extension);
+        $image->setFormat($extension);
+        $image->setImageFormat($extension);
 
-        $this->type = $this->image->getImageType();
-        $this->mime = "image/" . $this->image->getImageFormat();
+        $this->type = $image->getImageType();
+        $this->mime = "image/" . $image->getImageFormat();
 
         $extension = strtolower($extension);
         switch ($extension) {
             case "gif":
-                $this->image->optimizeImageLayers();
-                $fp = fopen($file, "w");
+                $this->setFramesFormat($image, $extension);
 
-                $this->image->writeImagesFile($fp);
+                $image->optimizeImageLayers();
 
-                fclose($fp);
+                /** @var resource $fp */
+                $fp = $this->phpFopen($file, "w");
+
+                $image->writeImagesFile($fp);
+
+                $this->phpFclose($fp);
 
                 return true;
             case "jpg":
             case "jpeg":
-                $this->image->setImageCompression(self::COMPRESSION_JPEG);
+                $image->setImageCompression(ImagickNative::COMPRESSION_JPEG);
         }
 
         if ($quality >= 0) {
             $quality = $this->checkHighLow($quality, 1);
-            $this->image->setImageCompressionQuality($quality);
+            $image->setImageCompressionQuality($quality);
         }
 
-        $this->image->writeImage($file);
+        $image->writeImage($file);
 
         return true;
     }
@@ -755,22 +748,22 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a sharpen.
      *
-     * @param int $amount
-     *
-     * @return void
      * @throws ImagickException
      */
     protected function processSharpen(int $amount): void
     {
         $amount = ($amount < 5) ? 5 : $amount;
-        $amount = ($amount * 3.0) / 100;
+        $sigma  = (float)$amount * 3.0 / 100;
 
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         while (true) {
-            $this->image->sharpenImage(0, $amount);
+            $image->sharpenImage(0, $sigma);
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
@@ -779,17 +772,6 @@ class Imagick extends AbstractAdapter
     /**
      * Execute a text
      *
-     * @param string      $text
-     * @param mixed       $offsetX
-     * @param mixed       $offsetY
-     * @param int         $opacity
-     * @param int         $red
-     * @param int         $green
-     * @param int         $blue
-     * @param int         $size
-     * @param string|null $fontFile
-     *
-     * @return void
      * @throws ImagickDrawException
      * @throws ImagickException
      * @throws ImagickPixelException
@@ -805,9 +787,9 @@ class Imagick extends AbstractAdapter
         int $size,
         string | null $fontFile = null
     ): void {
-        $opacity = $opacity / 100;
-        $draw    = new ImagickDraw();
-        $color   = sprintf("rgb(%d, %d, %d)", $red, $green, $blue);
+        $textOpacity = (float)$opacity / 100;
+        $draw        = new ImagickDraw();
+        $color       = sprintf("rgb(%d, %d, %d)", $red, $green, $blue);
 
         $draw->setFillColor(new ImagickPixel($color));
 
@@ -819,8 +801,8 @@ class Imagick extends AbstractAdapter
             $draw->setFontSize($size);
         }
 
-        if ($opacity) {
-            $draw->setfillopacity($opacity);
+        if ($textOpacity) {
+            $draw->setfillopacity($textOpacity);
         }
 
         $gravity = null;
@@ -828,14 +810,14 @@ class Imagick extends AbstractAdapter
             if (is_bool($offsetY)) {
                 $offsetX = 0;
                 $offsetY = 0;
-                $gravity = self::GRAVITY_CENTER;
+                $gravity = ImagickNative::GRAVITY_CENTER;
             } elseif (is_int($offsetY)) {
                 $y = $offsetY;
 
-                $gravity = (true === $offsetX && $y < 0) ? self::GRAVITY_SOUTHEAST : $gravity;
-                $gravity = (true === $offsetX && $y >= 0) ? self::GRAVITY_NORTHEAST : $gravity;
-                $gravity = (true !== $offsetX && $y < 0) ? self::GRAVITY_SOUTH : $gravity;
-                $gravity = (true !== $offsetX && $y >= 0) ? self::GRAVITY_NORTH : $gravity;
+                $gravity = (true === $offsetX && $y < 0) ? ImagickNative::GRAVITY_SOUTHEAST : $gravity;
+                $gravity = (true === $offsetX && $y >= 0) ? ImagickNative::GRAVITY_NORTHEAST : $gravity;
+                $gravity = (true !== $offsetX && $y < 0) ? ImagickNative::GRAVITY_SOUTH : $gravity;
+                $gravity = (true !== $offsetX && $y >= 0) ? ImagickNative::GRAVITY_NORTH : $gravity;
 
                 $offsetX = 0;
                 $offsetY = ($y < 0) ? $y * -1 : $offsetY;
@@ -845,10 +827,10 @@ class Imagick extends AbstractAdapter
 
             if ($offsetX) {
                 if (is_bool($offsetY)) {
-                    $gravity = (true === $offsetY && $x < 0) ? self::GRAVITY_SOUTHEAST : $gravity;
-                    $gravity = (true === $offsetY && $x >= 0) ? self::GRAVITY_SOUTH : $gravity;
-                    $gravity = (true !== $offsetY && $x < 0) ? self::GRAVITY_EAST : $gravity;
-                    $gravity = (true !== $offsetY && $x >= 0) ? self::GRAVITY_WEST : $gravity;
+                    $gravity = (true === $offsetY && $x < 0) ? ImagickNative::GRAVITY_SOUTHEAST : $gravity;
+                    $gravity = (true === $offsetY && $x >= 0) ? ImagickNative::GRAVITY_SOUTH : $gravity;
+                    $gravity = (true !== $offsetY && $x < 0) ? ImagickNative::GRAVITY_EAST : $gravity;
+                    $gravity = (true !== $offsetY && $x >= 0) ? ImagickNative::GRAVITY_WEST : $gravity;
 
                     $offsetY = 0;
                     $offsetX = ($x < 0) ? $x * -1 : $offsetX;
@@ -858,8 +840,8 @@ class Imagick extends AbstractAdapter
                     $offsetX = ($x < 0) ? $x * -1 : 0;
                     $offsetY = ($y < 0) ? $y * -1 : $offsetY;
 
-                    $gravity = ($y < 0) ? self::GRAVITY_SOUTHEAST : $gravity;
-                    $gravity = ($y >= 0) ? self::GRAVITY_NORTHEAST : $gravity;
+                    $gravity = ($y < 0) ? ImagickNative::GRAVITY_SOUTHEAST : $gravity;
+                    $gravity = ($y >= 0) ? ImagickNative::GRAVITY_NORTHEAST : $gravity;
                 }
             }
         }
@@ -868,12 +850,22 @@ class Imagick extends AbstractAdapter
             $draw->setGravity($gravity);
         }
 
-        $this->image->setIteratorIndex(0);
+        /**
+         * The branches above leave the offsets untouched when offsetX is the
+         * integer 0, so normalize them to the integers annotateImage() needs.
+         */
+        $offsetX = (int)$offsetX;
+        $offsetY = (int)$offsetY;
+
+        /** @var ImagickNative $image */
+        $image = $this->image;
+
+        $image->setIteratorIndex(0);
 
         while (true) {
-            $this->image->annotateImage($draw, $offsetX, $offsetY, 0, $text);
+            $image->annotateImage($draw, $offsetX, $offsetY, 0, $text);
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $image->nextImage()) {
                 break;
             }
         }
@@ -884,12 +876,6 @@ class Imagick extends AbstractAdapter
     /**
      * Add Watermark
      *
-     * @param AdapterInterface $watermark
-     * @param int              $offsetX
-     * @param int              $offsetY
-     * @param int              $opacity
-     *
-     * @return void
      * @throws Exception
      * @throws ImagickException
      */
@@ -899,22 +885,25 @@ class Imagick extends AbstractAdapter
         int $offsetY,
         int $opacity
     ): void {
-        $opacity = $opacity / 100;
-        $image   = new ImagickNative();
+        $watermarkOpacity = (float)$opacity / 100;
+        $image            = new ImagickNative();
 
         $image->readImageBlob($watermark->render());
         $image->evaluateImage(
-            self::EVALUATE_MULTIPLY,
-            $opacity,
-            self::CHANNEL_ALPHA
+            ImagickNative::EVALUATE_MULTIPLY,
+            $watermarkOpacity,
+            ImagickNative::CHANNEL_ALPHA
         );
 
-        $this->image->setIteratorIndex(0);
+        /** @var ImagickNative $current */
+        $current = $this->image;
+
+        $current->setIteratorIndex(0);
 
         while (true) {
-            $return = $this->image->compositeImage(
+            $return = $current->compositeImage(
                 $image,
-                self::COMPOSITE_OVER,
+                ImagickNative::COMPOSITE_OVER,
                 $offsetX,
                 $offsetY
             );
@@ -923,7 +912,7 @@ class Imagick extends AbstractAdapter
                 throw new CompositeFailed();
             }
 
-            if (true !== $this->image->nextImage()) {
+            if (true !== $current->nextImage()) {
                 break;
             }
         }
@@ -935,7 +924,6 @@ class Imagick extends AbstractAdapter
     /**
      * Checks if Imagick is enabled
      *
-     * @return void
      * @throws Exception
      */
     private function check(): void
@@ -945,7 +933,30 @@ class Imagick extends AbstractAdapter
         }
 
         if (defined("Imagick::IMAGICK_EXTNUM")) {
-            $this->version = self::IMAGICK_EXTNUM;
+            $this->version = ImagickNative::IMAGICK_EXTNUM;
         }
+    }
+
+    /**
+     * Marks every frame with the format.
+     *
+     * setImageFormat() marks the current frame only, and a wand built with
+     * newImage() carries no format at all, which stops a multi frame write.
+     *
+     * @throws ImagickException
+     */
+    private function setFramesFormat(ImagickNative $image, string $extension): void
+    {
+        $image->setIteratorIndex(0);
+
+        while (true) {
+            $image->setImageFormat($extension);
+
+            if (true !== $image->nextImage()) {
+                break;
+            }
+        }
+
+        $image->setFormat($extension);
     }
 }

@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -27,6 +27,23 @@ final class GetMethodTest extends AbstractHttpBase
     public function testHttpRequestGetMethodDefault(): void
     {
         // Default
+        $request = $this->getRequestObject();
+
+        $expected = Http::METHOD_GET;
+        $actual   = $request->getMethod();
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * An empty $_SERVER gives the default method.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-06
+     */
+    public function testHttpRequestGetMethodEmptyServer(): void
+    {
+        $_SERVER = [];
+
         $request = $this->getRequestObject();
 
         $expected = Http::METHOD_GET;
@@ -78,6 +95,23 @@ final class GetMethodTest extends AbstractHttpBase
         $request->setHttpMethodParameterOverride(true);
 
         $expected = Http::METHOD_CONNECT;
+        $actual   = $request->getMethod();
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * A lowercase method is returned in uppercase.
+     *
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-10-06
+     */
+    public function testHttpRequestGetMethodLowercase(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'put';
+
+        $request = $this->getRequestObject();
+
+        $expected = Http::METHOD_PUT;
         $actual   = $request->getMethod();
         $this->assertSame($expected, $actual);
     }

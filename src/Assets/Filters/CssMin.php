@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  *
  * Minifying logic supported by Minify by Mathias Mullie
@@ -24,20 +24,11 @@ use Phalcon\Assets\FilterInterface;
 /**
  * Minify the CSS - removes comments removes newlines and line feeds keeping
  * removes last semicolon from last property
- *
- * Class CssMin
- *
- * @package Phalcon\Assets\Filters
  */
 class CssMin implements FilterInterface
 {
     /**
      * Filters the content using CSSMIN
-     * NOTE: This functionality is not currently available
-     *
-     * @param string $content
-     *
-     * @return string
      */
     public function filter(string $content): string
     {

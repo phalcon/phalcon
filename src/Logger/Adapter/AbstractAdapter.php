@@ -5,7 +5,7 @@
  *
  * (c) Phalcon Team <team@phalcon.io>
  *
- * For the full copyright and license information, please view the LICENSE.txt
+ * For the full copyright and license information, please view the LICENSE
  * file that was distributed with this source code.
  */
 
@@ -13,7 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Logger\Adapter;
 
-use Phalcon\Logger\Exception;
+use Phalcon\Contracts\Logger\LoggerTypes;
 use Phalcon\Logger\Exceptions\DeserializationFailed;
 use Phalcon\Logger\Exceptions\SerializationFailed;
 use Phalcon\Logger\Exceptions\TransactionAlreadyActive;
@@ -25,39 +25,31 @@ use Phalcon\Logger\Item;
 /**
  * Class AbstractAdapter
  *
- * @property string             $defaultFormatter
- * @property FormatterInterface $formatter
- * @property bool               $inTransaction
- * @property array              $queue
- * @property int                $queueLimit
+ * @phpstan-import-type logger_queue from LoggerTypes
  */
 abstract class AbstractAdapter implements AdapterInterface
 {
     /**
      * Name of the default formatter class
      *
-     * @var string
+     * @var class-string<FormatterInterface>
      */
     protected string $defaultFormatter = Line::class;
 
     /**
      * Formatter
-     *
-     * @var FormatterInterface|null
      */
     protected FormatterInterface | null $formatter = null;
 
     /**
      * Tells if there is an active transaction or not
-     *
-     * @var bool
      */
     protected bool $inTransaction = false;
 
     /**
      * Array with messages queued in the transaction
      *
-     * @var array
+     * @phpstan-var logger_queue
      */
     protected array $queue = [];
 
@@ -66,8 +58,6 @@ abstract class AbstractAdapter implements AdapterInterface
      * 0 (default) keeps the original unbounded behavior; a positive
      * value drops the oldest queued item FIFO before a new one is
      * appended in add().
-     *
-     * @var int
      */
     protected int $queueLimit = 0;
 
@@ -89,9 +79,9 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Prevent serialization
-     *
-     * @return array
-     * @throws Exception
+     */
+    /**
+     * @return array<array-key, mixed>
      */
     public function __serialize(): array
     {
@@ -100,11 +90,9 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Prevent unserialization
-     *
-     * @param array $data
-     *
-     * @return void
-     * @throws Exception
+     */
+    /**
+     * @param array<array-key, mixed> $data
      */
     public function __unserialize(array $data): void
     {
@@ -112,19 +100,18 @@ abstract class AbstractAdapter implements AdapterInterface
     }
 
     /**
-     * Add a message to the queue
-     *
-     * @param Item $item
-     *
-     * @return AdapterInterface
+     * Adds a message to the queue
      */
     public function add(Item $item): AdapterInterface
     {
+        /**
+         * A positive limit that the queue has already reached means the
+         * queue is non-empty, so array_key_first() always yields a key.
+         */
         if ($this->queueLimit > 0 && count($this->queue) >= $this->queueLimit) {
             $firstKey = array_key_first($this->queue);
-            if ($firstKey !== null) {
-                unset($this->queue[$firstKey]);
-            }
+
+            unset($this->queue[$firstKey]);
         }
 
         $this->queue[] = $item;
@@ -133,9 +120,8 @@ abstract class AbstractAdapter implements AdapterInterface
     }
 
     /**
-     * Start a transaction
+     * Starts a transaction
      *
-     * @return AdapterInterface
      * @throws TransactionAlreadyActive
      */
     public function begin(): AdapterInterface
@@ -151,16 +137,13 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Closes the logger
-     *
-     * @return bool
      */
     abstract public function close(): bool;
 
     /**
-     * Commit the internal transaction
+     * Commits the internal transaction
      *
-     * @return AdapterInterface
-     * @throws Exception
+     * @throws TransactionNotActive
      */
     public function commit(): AdapterInterface
     {
@@ -181,8 +164,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Return the formatter used
-     *
-     * @return FormatterInterface
      */
     public function getFormatter(): FormatterInterface
     {
@@ -197,8 +178,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Returns the configured transaction-queue cap (0 = unlimited)
-     *
-     * @return int
      */
     public function getQueueLimit(): int
     {
@@ -208,8 +187,6 @@ abstract class AbstractAdapter implements AdapterInterface
     /**
      * Returns the whether the logger is currently in an active transaction or
      * not
-     *
-     * @return bool
      */
     public function inTransaction(): bool
     {
@@ -218,18 +195,13 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Processes the message in the adapter
-     *
-     * @param Item $item
-     *
-     * @return void
      */
     abstract public function process(Item $item): void;
 
     /**
      * Rollbacks the internal transaction
      *
-     * @return AdapterInterface
-     * @throws Exception
+     * @throws TransactionNotActive
      */
     public function rollback(): AdapterInterface
     {
@@ -241,10 +213,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Sets the message formatter
-     *
-     * @param FormatterInterface $formatter
-     *
-     * @return AdapterInterface
      */
     public function setFormatter(FormatterInterface $formatter): AdapterInterface
     {
@@ -257,10 +225,6 @@ abstract class AbstractAdapter implements AdapterInterface
      * Sets the maximum number of items retained in the transaction
      * queue. 0 disables the cap (the default; preserves the original
      * unbounded behavior).
-     *
-     * @param int $queueLimit
-     *
-     * @return AdapterInterface
      */
     public function setQueueLimit(int $queueLimit): AdapterInterface
     {
@@ -271,10 +235,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Returns the formatted item
-     *
-     * @param Item $item
-     *
-     * @return string
      */
     protected function getFormattedItem(Item $item): string
     {
@@ -284,8 +244,7 @@ abstract class AbstractAdapter implements AdapterInterface
     /**
      * Checks if the transaction is active
      *
-     * @return void
-     * @throws Exception
+     * @throws TransactionNotActive
      */
     private function checkTransaction(): void
     {
@@ -296,8 +255,6 @@ abstract class AbstractAdapter implements AdapterInterface
 
     /**
      * Resets the transaction flag and queue array
-     *
-     * @return void
      */
     private function resetTransaction(): void
     {
