@@ -23,6 +23,7 @@ use function array_intersect_key;
 use function array_merge;
 use function is_numeric;
 use function is_string;
+use function str_contains;
 use function strtolower;
 
 /**
@@ -160,20 +161,24 @@ abstract class AbstractChecked extends AbstractInput
 
     /**
      * Returns the markup for the optional hidden companion input that lets
-     * a checkbox/radio submit a value when unchecked.
-     * It follows the `disabled` and `form` attributes of the checkbox/radio.
+     * a checkbox submit a value when unchecked.
+     * It follows the `disabled` and `form` attributes of the checkbox.
+     *
+     * An array name (`emails[]`) has no hidden input, because each one would
+     * add an item to the submitted array.
      */
     protected function processUnchecked(): string
     {
         $attributes = $this->attributes;
         $unchecked  = $attributes['unchecked'] ?? '';
         $hidden     = '';
+        $isArray    = str_contains((string) ($attributes['name'] ?? ''), '[]');
         unset($attributes['unchecked']);
 
         /**
          * `0` and `"0"` are valid values for an unchecked input
          */
-        if (!empty($unchecked) || is_numeric($unchecked)) {
+        if (!$isArray && (!empty($unchecked) || is_numeric($unchecked))) {
             $this->attributes = array_merge(
                 [
                     'type'  => 'hidden',

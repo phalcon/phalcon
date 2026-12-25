@@ -18,10 +18,22 @@ declare(strict_types=1);
 namespace Phalcon\Html\Helper\Input;
 
 /**
- * Renders an `<input type="radio">`. Behavior (label wrapping, `unchecked`
- * companion, loose-by-default `checked` match) lives in `AbstractChecked`.
+ * Renders an `<input type="radio">`. Behavior (label wrapping,
+ * loose-by-default `checked` match) lives in `AbstractChecked`.
  */
 class Radio extends AbstractChecked
 {
     protected string $type = 'radio';
+
+    /**
+     * Radios of a group share one name, so a hidden input rendered after the
+     * selected radio would replace its value. The `unchecked` attribute is
+     * ignored.
+     */
+    protected function processUnchecked(): string
+    {
+        unset($this->attributes['unchecked']);
+
+        return '';
+    }
 }
