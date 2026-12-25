@@ -19,7 +19,9 @@ namespace Phalcon\Html\Helper\Input;
 
 use Phalcon\Contracts\Html\HtmlTypes;
 
+use function array_intersect_key;
 use function array_merge;
+use function is_numeric;
 use function is_string;
 use function strtolower;
 
@@ -159,25 +161,39 @@ abstract class AbstractChecked extends AbstractInput
     /**
      * Returns the markup for the optional hidden companion input that lets
      * a checkbox/radio submit a value when unchecked.
+     * It follows the `disabled` and `form` attributes of the checkbox/radio.
      */
     protected function processUnchecked(): string
     {
         $attributes = $this->attributes;
         $unchecked  = $attributes['unchecked'] ?? '';
+        $hidden     = '';
         unset($attributes['unchecked']);
+
+        /**
+         * `0` and `"0"` are valid values for an unchecked input
+         */
+        if (!empty($unchecked) || is_numeric($unchecked)) {
+            $this->attributes = array_merge(
+                [
+                    'type'  => 'hidden',
+                    'name'  => $attributes['name'],
+                    'value' => $unchecked,
+                ],
+                array_intersect_key(
+                    $attributes,
+                    [
+                        'disabled' => true,
+                        'form'     => true,
+                    ]
+                )
+            );
+
+            $hidden = parent::__toString();
+        }
 
         $this->attributes = $attributes;
 
-        if (!empty($unchecked)) {
-            return $this->renderTag(
-                'hidden',
-                [
-                    'name'  => $this->attributes['name'],
-                    'value' => $unchecked,
-                ]
-            );
-        }
-
-        return '';
+        return $hidden;
     }
 }
