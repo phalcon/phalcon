@@ -116,12 +116,6 @@ parameters:
             message: "#Unreachable statement - code above always terminates#"
             path: ../src/Queue/Adapter/AbstractConsumer.php
             reportUnmatched: false
-        # On PHP 8.3 and later, `modify()` throws on an invalid modifier. The
-        # stubs for the analysed PHP version do not declare it.
-        -
-            message: "#Dead catch - Throwable is never thrown in the try block#"
-            path: ../src/Time/Clock/FrozenClock.php
-            reportUnmatched: false
         # `imagecopy()` and `imagecopyresampled()` return bool before PHP 8.5
         # and true from 8.5 on. The check is kept, as in the Zephir
         # implementation.
@@ -129,9 +123,8 @@ parameters:
             message: "#Strict comparison using \\!== between false and true will always evaluate to true#"
             path: ../src/Image/Adapter/Gd.php
             reportUnmatched: false
-        # Before PHP 8.3, `modify()` returns false on an invalid modifier. From
-        # 8.3 on it throws, so the check can only be true on older versions.
-        # It is kept, as in the Zephir implementation.
+        # `modify()` throws on an invalid modifier, so the check is always
+        # false. It is kept, as in the Zephir implementation.
         -
             message: "#Strict comparison using === between false and DateTimeImmutable will always evaluate to false#"
             path: ../src/Time/Clock/FrozenClock.php
@@ -272,14 +265,6 @@ parameters:
         -
             message: "#Instanceof between Phalcon\\\\Filter\\\\Validation\\\\ValidatorInterface and Phalcon\\\\Filter\\\\Validation\\\\ValidatorInterface will always evaluate to true#"
             path: ../src/Filter/Validation.php
-            reportUnmatched: false
-        # The sanitizer keeps the pre-8.1 behavior of `filter_var()`. PHPStan
-        # resolves `PHP_MAJOR_VERSION` and `PHP_MINOR_VERSION` to the version
-        # it runs on, so the version guard looks dead to it while it is live
-        # on every other version.
-        -
-            message: "#(Comparison operation \"<\" between 8 and 8 is always false|Result of (\\|\\||&&) is always false|Strict comparison using === between (8 and 8|int<1, 5> and 0) will always evaluate to (true|false))#"
-            path: ../src/Filter/Sanitize/StringValLegacy.php
             reportUnmatched: false
         # `isUniquenessModel()` reaches the branch inside a `foreach` over the
         # field list, so PHPStan knows the list is not empty and reads the
