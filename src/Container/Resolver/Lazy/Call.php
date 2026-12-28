@@ -13,7 +13,7 @@
  * Composer dependency, and from service-interop and resolver-interop. The
  * latter two are copied and re-implemented here: service-interop is not yet
  * published on Packagist, and resolver-interop requires PHP 8.4 (this project
- * targets PHP 8.1). Once both packages become available and compatible, the
+ * targets PHP 8.3). Once both packages become available and compatible, the
  * copies will be replaced with the actual Composer dependencies.
  *
  * @link    https://github.com/capsulephp/di
@@ -40,11 +40,13 @@ class Call extends Lazy
     use WeakTypesTrait;
 
     /**
-     * @param callable $callableObject
+     * @var callable
      */
-    public function __construct(
-        protected mixed $callableObject
-    ) {
+    protected mixed $callableObject;
+
+    public function __construct(callable $callableObject)
+    {
+        $this->callableObject = $callableObject;
     }
 
     /**

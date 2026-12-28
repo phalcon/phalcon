@@ -24,11 +24,6 @@ use Phalcon\Time\Clock\Exceptions\InvalidModifier;
 use Throwable;
 
 use function date_default_timezone_get;
-use function restore_error_handler;
-use function set_error_handler;
-
-use const E_WARNING;
-use const PHP_VERSION_ID;
 
 final class FrozenClock implements ClockInterface
 {
@@ -69,32 +64,10 @@ final class FrozenClock implements ClockInterface
      */
     public function adjust(string $modifier): static
     {
-        if (PHP_VERSION_ID >= 80300) {
-            try {
-                $modified = $this->now->modify($modifier);
-            } catch (Throwable $ex) {
-                throw new InvalidModifier($modifier, $ex);
-            }
-        } else {
-            $failed = false;
-            set_error_handler(
-                static function () use (&$failed): bool {
-                    $failed = true;
-
-                    return true;
-                },
-                E_WARNING
-            );
-
-            try {
-                $modified = $this->now->modify($modifier);
-            } finally {
-                restore_error_handler();
-            }
-
-            if ($failed) {
-                throw new InvalidModifier($modifier);
-            }
+        try {
+            $modified = $this->now->modify($modifier);
+        } catch (Throwable $ex) {
+            throw new InvalidModifier($modifier, $ex);
         }
 
         if (false === $modified) {

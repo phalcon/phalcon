@@ -42,7 +42,7 @@ interface ResultsetInterface
      *
      * @return ModelInterface[]
      */
-    public function filter(mixed $filter): array;
+    public function filter(callable $filter): array;
 
     /**
      * Returns the associated cache for the resultset

@@ -162,7 +162,7 @@ interface GroupInterface
      * The developer can implement any arbitrary conditions here
      * If the callback returns false the route is treated as not matched
      */
-    public function beforeMatch(mixed $beforeMatch): GroupInterface;
+    public function beforeMatch(callable $beforeMatch): GroupInterface;
 
     /**
      * Removes all the pre-defined routes

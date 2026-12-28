@@ -13,7 +13,7 @@
  * Composer dependency, and from service-interop and resolver-interop. The
  * latter two are copied and re-implemented here: service-interop is not yet
  * published on Packagist, and resolver-interop requires PHP 8.4 (this project
- * targets PHP 8.1). Once both packages become available and compatible, the
+ * targets PHP 8.3). Once both packages become available and compatible, the
  * copies will be replaced with the actual Composer dependencies.
  *
  * @link    https://github.com/capsulephp/di
@@ -102,14 +102,9 @@ class ServiceDefinition
     /**
      * Adds an extender
      *
-     * A value that cannot be called fails when the service is built, the
-     * same as cphalcon.
-     *
-     * @phpstan-param callable $extender
-     *
      * @throws FrozenDefinition
      */
-    public function addExtender(mixed $extender): static
+    public function addExtender(callable $extender): static
     {
         if ($this->frozen) {
             $this->checkFrozen();
@@ -410,14 +405,9 @@ class ServiceDefinition
     /**
      * Set a factory
      *
-     * A value that cannot be called fails when the service is built, the
-     * same as cphalcon.
-     *
-     * @phpstan-param callable $factory
-     *
      * @throws FrozenDefinition
      */
-    public function setFactory(mixed $factory): static
+    public function setFactory(callable $factory): static
     {
         if ($this->frozen) {
             $this->checkFrozen();

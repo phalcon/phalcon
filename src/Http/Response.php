@@ -108,18 +108,11 @@ class Response implements ResponseInterface, InjectionAwareInterface, EventsAwar
         }
 
         /**
-         * As in cphalcon: the code is given to setStatusCode() in weak mode,
-         * and a status that is not null is cast to string
+         * As in cphalcon: the code and the status are given to
+         * setStatusCode() in weak mode
          */
         if (null !== $code) {
-            /** @var scalar|Stringable|null $message */
-            $message = $status;
-
-            self::weakCallMethod(
-                $this,
-                'setStatusCode',
-                [$code, null === $message ? null : (string) $message]
-            );
+            self::weakCallMethod($this, 'setStatusCode', [$code, $status]);
         }
     }
 

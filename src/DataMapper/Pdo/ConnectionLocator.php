@@ -102,8 +102,7 @@ class ConnectionLocator implements ConnectionLocatorInterface, EventsAware
     /**
      * Returns a read connection by name; if no name is given, picks a
      * random connection; if no read connections are present, returns the
-     * default connection. A factory that cannot be called gives a warning
-     * and null, the same as cphalcon.
+     * default connection.
      */
     public function getRead(string $name = ""): ConnectionInterface | null
     {
@@ -113,8 +112,7 @@ class ConnectionLocator implements ConnectionLocatorInterface, EventsAware
     /**
      * Returns a write connection by name; if no name is given, picks a
      * random connection; if no write connections are present, returns the
-     * default connection. A factory that cannot be called gives a warning
-     * and null, the same as cphalcon.
+     * default connection.
      */
     public function getWrite(string $name = ""): ConnectionInterface | null
     {
@@ -138,7 +136,7 @@ class ConnectionLocator implements ConnectionLocatorInterface, EventsAware
      */
     public function setRead(
         string $name,
-        mixed $callableObject
+        callable $callableObject
     ): static {
         $this->read[$name] = $callableObject;
 
@@ -152,7 +150,7 @@ class ConnectionLocator implements ConnectionLocatorInterface, EventsAware
      */
     public function setWrite(
         string $name,
-        mixed $callableObject
+        callable $callableObject
     ): static {
         $this->write[$name] = $callableObject;
 

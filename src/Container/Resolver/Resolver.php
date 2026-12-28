@@ -13,7 +13,7 @@
  * Composer dependency, and from service-interop and resolver-interop. The
  * latter two are copied and re-implemented here: service-interop is not yet
  * published on Packagist, and resolver-interop requires PHP 8.4 (this project
- * targets PHP 8.1). Once both packages become available and compatible, the
+ * targets PHP 8.3). Once both packages become available and compatible, the
  * copies will be replaced with the actual Composer dependencies.
  *
  * @link    https://github.com/capsulephp/di
@@ -74,17 +74,15 @@ class Resolver implements ResolverService
     }
 
     /**
-     * Resolve a call. For a value that cannot be called,
-     * Closure::fromCallable() throws the same TypeError as cphalcon.
+     * Resolve a call
      *
-     * @phpstan-param callable            $callableObject
      * @phpstan-param container_arguments $arguments
      *
      * @throws ReflectionException
      */
     public function resolveCall(
         object $ioc,
-        mixed $callableObject,
+        callable $callableObject,
         array $arguments
     ): mixed {
         $closure    = $callableObject instanceof Closure

@@ -13,7 +13,7 @@
  * Composer dependency, and from service-interop and resolver-interop. The
  * latter two are copied and re-implemented here: service-interop is not yet
  * published on Packagist, and resolver-interop requires PHP 8.4 (this project
- * targets PHP 8.1). Once both packages become available and compatible, the
+ * targets PHP 8.3). Once both packages become available and compatible, the
  * copies will be replaced with the actual Composer dependencies.
  *
  * @link    https://github.com/capsulephp/di
@@ -157,15 +157,10 @@ class Container implements Collection, Enumerable
     /**
      * Extends the definition
      *
-     * A value that cannot be called fails when the service is built, the
-     * same as cphalcon.
-     *
-     * @phpstan-param callable $callableObject
-     *
      * @throws CannotExtendResolved
      * @throws ServiceNotFound
      */
-    public function extend(string $name, mixed $callableObject): void
+    public function extend(string $name, callable $callableObject): void
     {
         if (array_key_exists($name, $this->aliases)) {
             $name = $this->resolveAlias($name);

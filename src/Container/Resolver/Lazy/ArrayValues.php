@@ -13,7 +13,7 @@
  * Composer dependency, and from service-interop and resolver-interop. The
  * latter two are copied and re-implemented here: service-interop is not yet
  * published on Packagist, and resolver-interop requires PHP 8.4 (this project
- * targets PHP 8.1). Once both packages become available and compatible, the
+ * targets PHP 8.3). Once both packages become available and compatible, the
  * copies will be replaced with the actual Composer dependencies.
  *
  * @link    https://github.com/capsulephp/di
@@ -71,15 +71,10 @@ class ArrayValues extends Lazy implements ArrayAccess, Countable, IteratorAggreg
     public function merge(mixed $values): void
     {
         /**
-         * As the cphalcon loop: a string gives its characters, and a value
-         * that cannot be iterated gives the cphalcon exception
+         * As the cphalcon loop: a string gives its characters
          */
         if (is_string($values)) {
-            $values = '' === $values ? [] : str_split($values);
-        }
-
-        if (!is_iterable($values)) {
-            throw new \Exception('The argument is not initialized or iterable()');
+            $values = str_split($values);
         }
 
         /** @var iterable<array-key, mixed> $values */
