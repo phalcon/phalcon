@@ -16,6 +16,7 @@ namespace Phalcon\Mvc\View\Engine;
 use Countable;
 use Error;
 use Iterator;
+use IteratorAggregate;
 use Phalcon\Events\EventsAwareInterface;
 use Phalcon\Events\Exception as EventsException;
 use Phalcon\Html\Link\Link;
@@ -27,6 +28,7 @@ use Phalcon\Mvc\View\Engine\Volt\Exceptions\MacroNotFound;
 use Phalcon\Mvc\View\Engine\Volt\Exceptions\MbstringRequired;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\InfoTrait;
+use Traversable;
 
 use function array_key_exists;
 use function array_slice;
@@ -317,7 +319,7 @@ class Volt extends AbstractEngine implements EventsAwareInterface
     /**
      * Extracts a slice from a string/array/traversable object value
      *
-     * @phpstan-param array<array-key, mixed>|string|(Countable&Iterator<array-key, mixed>) $value
+     * @phpstan-param array<array-key, mixed>|string|(Countable&Traversable<array-key, mixed>) $value
      * @phpstan-param int|null $end
      *
      * @return array|string
@@ -336,6 +338,11 @@ class Volt extends AbstractEngine implements EventsAwareInterface
             $position = 0;
             $slice    = [];
 
+            while ($value instanceof IteratorAggregate) {
+                $value = $value->getIterator();
+            }
+
+            /** @var Iterator<array-key, mixed> $value */
             $value->rewind();
 
             while ($value->valid()) {
