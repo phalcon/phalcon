@@ -34,7 +34,7 @@ Windows.
 
 ## Requirements
 
-* PHP `>= 8.1 < 9.0`
+* PHP `>= 8.3 < 9.0`
 * `ext-fileinfo`, `ext-json`, `ext-mbstring`, `ext-pdo`, `ext-xml`
 
 Optional extensions enable additional adapters and features:

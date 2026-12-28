@@ -7,7 +7,7 @@
   ],
   "license": "BSD-3-Clause",
   "require": {
-    "php": ">=8.1 <9.0",
+    "php": ">=8.3 <9.0",
     "ext-fileinfo": "*",
     "ext-json": "*",
     "ext-mbstring": "*",
@@ -22,18 +22,19 @@
     "ext-gettext": "*",
     "ext-yaml": "*",
     "friendsofphp/php-cs-fixer": "^3.95",
+    "infection/infection": "^0.35.16",
     "pds/composer-script-names": "^1.0",
     "pds/skeleton": "^1.0",
     "phalcon/annotations": "^1.0",
+    "phalcon/code-quality": "^1.0",
     "phalcon/quill": "^0.6.0",
     "phalcon/talon": "^2.0.0",
-    "phalcon/code-quality": "^1.0",
-    "phpbench/phpbench": "^1.4",
-    "phpstan/phpstan": "^2.2",
-    "phpunit/phpunit": "^10.5",
-    "predis/predis": "^3.4",
+    "phpbench/phpbench": "^1.7",
+    "phpstan/phpstan": "^2.4",
+    "phpunit/phpunit": "^12.5",
+    "predis/predis": "^3.8",
     "squizlabs/php_codesniffer": "^4.0",
-    "vlucas/phpdotenv": "^5.6"
+    "vlucas/phpdotenv": "^5.8"
   },
   "config": {
     "optimize-autoloader": true,
@@ -44,7 +45,7 @@
       "dealerdirect/phpcodesniffer-composer-installer": true
     },
     "platform": {
-      "php": "8.1.99"
+      "php": "8.3.99"
     }
   },
   "autoload": {

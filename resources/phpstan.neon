@@ -2,11 +2,11 @@ parameters:
     paths:
         - ../src
     level: max
-    # The project supports PHP 8.1 to 8.5 (the CI matrix). Analyse for the
+    # The project supports PHP 8.3 to 8.5 (the CI matrix). Analyse for the
     # whole range, so the result does not depend on the PHP version that runs
-    # PHPStan (8.1 in the containers, 8.5 in the CI analyze job).
+    # PHPStan (8.3 in the containers, 8.5 in the CI analyze job).
     phpVersion:
-        min: 80100
+        min: 80300
         max: 80599
     tmpDir: ../tests/_output
     ignoreErrors:
