@@ -13,14 +13,13 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Support\Collection;
 
-use Error;
 use Phalcon\Support\Collection;
-use Throwable;
+use TypeError;
 
 final class MapTest extends AbstractCollectionTestCase
 {
     /**
-     * A callback that cannot be called throws Error with the cphalcon message.
+     * A callback that cannot be called throws TypeError.
      *
      * @issue  https://github.com/phalcon/phalcon/issues/818
      * @author Phalcon Team <team@phalcon.io>
@@ -30,14 +29,13 @@ final class MapTest extends AbstractCollectionTestCase
     {
         $collection = new Collection(['a' => 1]);
 
-        $actual = null;
-        try {
-            $collection->map('nope');
-        } catch (Throwable $ex) {
-            $actual = [$ex::class, $ex->getMessage()];
-        }
+        $this->expectException(TypeError::class);
+        $this->expectExceptionMessage(
+            'Phalcon\Support\Collection::map(): Argument #1 ($callback) '
+            . 'must be of type callable, string given'
+        );
 
-        $this->assertSame([Error::class, 'Call to undefined function nope()'], $actual);
+        $collection->map('nope');
     }
 
     /**

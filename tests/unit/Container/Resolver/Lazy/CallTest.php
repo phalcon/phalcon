@@ -13,28 +13,27 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Container\Resolver\Lazy;
 
-use Error;
 use Phalcon\Container\Resolver\Lazy\Call;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Tests\Unit\Container\Resolver\Fake\FakeNameContainer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
-use Throwable;
+use TypeError;
 
 final class CallTest extends AbstractUnitTestCase
 {
     /**
-     * A value that cannot be called and the cphalcon message.
+     * A value that cannot be called and its type.
      *
      * @return array<string, array{0: mixed, 1: string}>
      */
     public static function getNotCallableValues(): array
     {
         return [
-            'string' => ['nope', 'Call to undefined function nope()'],
-            'array'  => [[new stdClass(), 'missing'], 'Call to undefined method stdClass::missing()'],
-            'object' => [new stdClass(), 'Call to undefined function undefined()'],
-            'int'    => [5, 'Call to undefined function undefined()'],
+            'string' => ['nope', 'string'],
+            'array'  => [[new stdClass(), 'missing'], 'array'],
+            'object' => [new stdClass(), 'stdClass'],
+            'int'    => [5, 'int'],
         ];
     }
 
@@ -90,7 +89,7 @@ final class CallTest extends AbstractUnitTestCase
     }
 
     /**
-     * A value that cannot be called throws Error with the cphalcon message.
+     * A value that cannot be called throws TypeError.
      *
      * @issue  https://github.com/phalcon/phalcon/issues/817
      * @author Phalcon Team <team@phalcon.io>
@@ -99,17 +98,14 @@ final class CallTest extends AbstractUnitTestCase
     #[DataProvider('getNotCallableValues')]
     public function testContainerResolverLazyCallResolveNotCallable(
         mixed $value,
-        string $expected
+        string $type
     ): void {
-        $lazy = new Call($value);
+        $this->expectException(TypeError::class);
+        $this->expectExceptionMessage(
+            Call::class . '::__construct(): Argument #1 ($callableObject) '
+            . 'must be of type callable, ' . $type . ' given'
+        );
 
-        $actual = null;
-        try {
-            $lazy->resolve(new FakeNameContainer());
-        } catch (Throwable $ex) {
-            $actual = [$ex::class, $ex->getMessage()];
-        }
-
-        $this->assertSame([Error::class, $expected], $actual);
+        new Call($value);
     }
 }

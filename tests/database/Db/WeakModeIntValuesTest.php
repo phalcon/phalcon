@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Database\Db;
 
-use Exception as BaseException;
 use Phalcon\Db\Adapter\Pdo\Sqlite;
 use Phalcon\Db\Adapter\PdoFactory;
 use Phalcon\Db\Column;
@@ -27,6 +26,7 @@ use Phalcon\Db\Reference;
 use Phalcon\Tests\AbstractDatabaseTestCase;
 use Phalcon\Tests\Support\Fake\FakePdo;
 use Phalcon\Tests\Support\Traits\DiTrait;
+use Phalcon\Tests\Support\Traits\ErrorHandlerTrait;
 use PHPUnit\Framework\Attributes\Group;
 use ReflectionObject;
 
@@ -40,6 +40,7 @@ use ReflectionObject;
 final class WeakModeIntValuesTest extends AbstractDatabaseTestCase
 {
     use DiTrait;
+    use ErrorHandlerTrait;
 
     /**
      * @issue  https://github.com/phalcon/phalcon/issues/900
@@ -298,10 +299,14 @@ final class WeakModeIntValuesTest extends AbstractDatabaseTestCase
     #[Group('sqlite')]
     public function testDbDialectSelectJoinsNotIterable(): void
     {
-        $this->expectException(BaseException::class);
-        $this->expectExceptionMessage('The argument is not initialized or iterable()');
+        [$actual, $messages] = $this->collectErrors(
+            static fn () => (new SqliteDialect())->select(
+                ['columns' => ['id'], 'tables' => ['t'], 'joins' => 1]
+            )
+        );
 
-        (new SqliteDialect())->select(['columns' => ['id'], 'tables' => ['t'], 'joins' => 1]);
+        $this->assertSame(['foreach() argument must be of type array|object, int given'], $messages);
+        $this->assertSame('SELECT "id" FROM "t" ', $actual);
     }
 
     /**

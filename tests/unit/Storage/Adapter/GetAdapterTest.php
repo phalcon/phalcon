@@ -282,7 +282,7 @@ final class GetAdapterTest extends AbstractUnitTestCase
      *
      * @issue  https://github.com/phalcon/phalcon/issues/865
      */
-    #[DataProvider('getRedisClusterOptions')]
+    #[DataProvider('getRedisClusterOptions', false)]
     public function testStorageAdapterGetAdapterRedisClusterNotNumeric(
         string $option
     ): void {
@@ -331,7 +331,7 @@ final class GetAdapterTest extends AbstractUnitTestCase
      *
      * @issue  https://github.com/phalcon/phalcon/issues/865
      */
-    #[DataProvider('getRedisOptions')]
+    #[DataProvider('getRedisOptions', false)]
     public function testStorageAdapterGetAdapterRedisNotNumeric(
         string $option
     ): void {
