@@ -346,7 +346,7 @@ abstract class Resultset implements
      *
      * @phpstan-return list<array<array-key, mixed>|object>
      */
-    public function filter(mixed $filter): array
+    public function filter(callable $filter): array
     {
         $records = [];
 
@@ -355,11 +355,6 @@ abstract class Resultset implements
         while ($this->valid()) {
             $record = $this->current();
 
-            /**
-             * The caller passes a callable that takes one record.
-             *
-             * @var callable(mixed): mixed $filter
-             */
             $processedRecord = call_user_func_array(
                 $filter,
                 [

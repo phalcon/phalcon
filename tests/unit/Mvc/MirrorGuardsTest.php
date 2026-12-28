@@ -77,7 +77,7 @@ final class MirrorGuardsTest extends AbstractUnitTestCase
      */
     public function testMvcViewEngineVoltIsIncludedArray(): void
     {
-        $volt = new Volt($this->createMock(\Phalcon\Mvc\ViewBaseInterface::class));
+        $volt = new Volt($this->createStub(\Phalcon\Mvc\ViewBaseInterface::class));
 
         $this->assertTrue($volt->isIncluded('a', ['a', 'b']));
         $this->assertFalse($volt->isIncluded('c', ['a', 'b']));
@@ -93,7 +93,7 @@ final class MirrorGuardsTest extends AbstractUnitTestCase
     #[DataProvider('invalidHaystackProvider')]
     public function testMvcViewEngineVoltIsIncludedRejectsInvalidHaystack(mixed $haystack): void
     {
-        $volt = new Volt($this->createMock(\Phalcon\Mvc\ViewBaseInterface::class));
+        $volt = new Volt($this->createStub(\Phalcon\Mvc\ViewBaseInterface::class));
 
         $this->expectException(InvalidHaystack::class);
 
@@ -108,7 +108,7 @@ final class MirrorGuardsTest extends AbstractUnitTestCase
      */
     public function testMvcViewEngineVoltIsIncludedString(): void
     {
-        $volt = new Volt($this->createMock(\Phalcon\Mvc\ViewBaseInterface::class));
+        $volt = new Volt($this->createStub(\Phalcon\Mvc\ViewBaseInterface::class));
 
         $this->assertTrue($volt->isIncluded('ee', 'needle'));
         $this->assertFalse($volt->isIncluded('zz', 'needle'));

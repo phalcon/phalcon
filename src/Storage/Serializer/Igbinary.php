@@ -63,10 +63,12 @@ class Igbinary extends AbstractSerializer
                 E_WARNING
             );
 
-            /** @var string $data */
-            $result = $this->doUnserialize($data);
-
-            restore_error_handler();
+            try {
+                /** @var string $data */
+                $result = $this->doUnserialize($data);
+            } finally {
+                restore_error_handler();
+            }
 
             if (true === $warning || false === $result) {
                 $this->isSuccess = false;

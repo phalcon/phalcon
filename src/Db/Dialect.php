@@ -34,7 +34,6 @@ use function explode;
 use function implode;
 use function in_array;
 use function is_array;
-use function is_iterable;
 use function is_string;
 use function range;
 use function str_contains;
@@ -733,16 +732,13 @@ abstract class Dialect implements DialectInterface
     }
 
     /**
-     * Registers custom SQL functions. A value that cannot be called fails
-     * when the SQL is made, the same as cphalcon.
+     * Registers custom SQL functions
      *
      * @return $this
-     *
-     * @phpstan-param callable $customFunction
      */
     public function registerCustomFunction(
         string $name,
-        mixed $customFunction
+        callable $customFunction
     ): static {
         $this->customFunctions[$name] = $customFunction;
 
@@ -1435,13 +1431,6 @@ abstract class Dialect implements DialectInterface
         string | null $escapeChar = null,
         array $bindCounts = []
     ): string {
-        /**
-         * The same exception as the loop of cphalcon
-         */
-        if (!is_iterable($expression)) {
-            throw new \Exception('The argument is not initialized or iterable()');
-        }
-
         $sql = "";
 
         /** @var db_joins $joins */

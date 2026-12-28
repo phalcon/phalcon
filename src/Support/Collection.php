@@ -189,7 +189,7 @@ class Collection implements
      *
      * @phpstan-param callable(T, array-key): mixed $callback
      */
-    public function each(mixed $callback): static
+    public function each(callable $callback): static
     {
         foreach ($this->data as $key => $value) {
             self::weakInvoke($callback, [$value, $key]);
@@ -205,7 +205,7 @@ class Collection implements
      * @phpstan-param  callable(T, array-key): bool $callback
      * @phpstan-return static<T>
      */
-    public function filter(mixed $callback): static
+    public function filter(callable $callback): static
     {
         $result = [];
 
@@ -405,7 +405,7 @@ class Collection implements
      * @phpstan-param  callable(T, array-key): mixed $callback
      * @phpstan-return static<mixed>
      */
-    public function map(mixed $callback): static
+    public function map(callable $callback): static
     {
         $result = [];
 
@@ -422,7 +422,7 @@ class Collection implements
      *
      * @phpstan-param callable(mixed, T, array-key): mixed $callback
      */
-    public function reduce(mixed $callback, mixed $initial = null): mixed
+    public function reduce(callable $callback, mixed $initial = null): mixed
     {
         $accumulator = $initial;
 
