@@ -1492,19 +1492,17 @@ class Request extends AbstractInjectionAware implements RequestInterface, Reques
         $selectedName = '';
 
         foreach ($qualityParts as $accept) {
+            if (!isset($accept[$name])) {
+                continue;
+            }
+
             /** @var string $acceptName */
-            $acceptName = $accept[$name];
+            $acceptName    = $accept[$name];
+            $acceptQuality = (float)($accept['quality'] ?? 0.0);
 
-            if (0 === $counter) {
-                $quality      = (float)$accept['quality'];
+            if (0 === $counter || $acceptQuality > $quality) {
+                $quality      = $acceptQuality;
                 $selectedName = $acceptName;
-            } else {
-                $acceptQuality = (float)$accept['quality'];
-
-                if ($acceptQuality > $quality) {
-                    $quality      = $acceptQuality;
-                    $selectedName = $acceptName;
-                }
             }
 
             $counter++;
