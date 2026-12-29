@@ -697,8 +697,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             return true;
         }
         $whitelist = empty($whitelist) ? $this->whitelist : $whitelist;
-        $data      = empty($data) ? $this->data : $data;
-        $entity    = null === $entity ? $this->entity : $entity;
+        $data      = is_array($data) ? $data : $this->data;
+        $entity    = !is_object($entity) && is_object($this->entity) ? $this->entity : $entity;
 
         $this->bind($data, $entity, $whitelist);
 
