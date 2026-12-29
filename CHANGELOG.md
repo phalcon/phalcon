@@ -21,7 +21,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Upgrade Notes
 
-- `Phalcon\Html\Helper\Input\Checkbox` with the `unchecked` attribute now renders `<input type="hidden">`, so browsers send this value. Code that checks only if the field is present (`isset()`, `hasPost()`, `PresenceOf`) must now check its value. An array name (`emails[]`) renders no hidden input, because it would add an item to the array. `Phalcon\Html\Helper\Input\Radio` ignores `unchecked`, because the hidden input would replace the selected value of the group. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
+- `Phalcon\Html\Helper\Input\Checkbox` with the `unchecked` attribute now renders `<input type="hidden">`, so browsers send this value. Code that checks only if the field is present (`isset()`, `hasPost()`, `PresenceOf`) must now check its value. If a `Phalcon\Forms\Element\Check` has `unchecked` and also `setUncheckedValue()`, `Phalcon\Forms\Form::bind()` now uses the value of `unchecked`. An array name (`emails[]`) renders no hidden input, because it would add an item to the array. `Phalcon\Html\Helper\Input\Radio` ignores `unchecked`, because the hidden input would replace the selected value of the group. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
 
 ## [6.1.0](https://github.com/phalcon/phalcon/releases/tag/v6.1.0) (2026-12-25)
 
