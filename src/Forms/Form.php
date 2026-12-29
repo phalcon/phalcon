@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Phalcon\Forms;
 
 use Countable;
-use Error;
 use Iterator;
 use Phalcon\Contracts\Forms\FormsTypes;
 use Phalcon\Contracts\Forms\Schema;
@@ -38,7 +37,6 @@ use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function array_key_exists;
-use function get_debug_type;
 use function is_object;
 use function is_string;
 use function strtolower;
@@ -301,20 +299,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $filteredData[$key] = $filteredValue;
 
             if (null !== $entity) {
-                /**
-                 * As in cphalcon: a value that is not an object has no setter
-                 * and no property. A property write on it gives an Error,
-                 * unless the strict property check is on
-                 */
                 if (!is_object($entity)) {
-                    if (!Settings::get("form.strict_entity_property_check")) {
-                        throw new Error(
-                            'Attempt to assign property "' . $key . '" on '
-                            . get_debug_type($entity)
-                        );
-                    }
-
-                    continue;
+                    throw new InvalidEntity();
                 }
 
                 /**

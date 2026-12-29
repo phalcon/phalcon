@@ -34,7 +34,7 @@ class SliceTest extends AbstractUnitTestCase
         /**
          * The iterator of this object is an aggregate too
          */
-        $nested = new class implements Countable, IteratorAggregate {
+        $nested = new class () implements Countable, IteratorAggregate {
             public function count(): int
             {
                 return 4;
@@ -49,7 +49,7 @@ class SliceTest extends AbstractUnitTestCase
         /**
          * The object is countable but its iterator is not
          */
-        $generator = new class implements Countable, IteratorAggregate {
+        $generator = new class () implements Countable, IteratorAggregate {
             public function count(): int
             {
                 return 4;
