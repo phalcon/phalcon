@@ -19,15 +19,18 @@ namespace Phalcon\Html\Helper\Input;
 
 use Phalcon\Contracts\Html\HtmlTypes;
 
+use function array_intersect_key;
 use function array_merge;
+use function is_numeric;
 use function is_string;
+use function str_contains;
 use function strtolower;
 
 /**
  * Shared base for inputs that can be checked: `<input type="checkbox">` and
  * `<input type="radio">`. Holds the optional surrounding `<label>` markup,
- * the `unchecked` companion hidden input, and the rule that decides whether
- * the rendered tag carries `checked="checked"`.
+ * the hidden input that a checkbox renders for `unchecked`, and the rule that
+ * decides whether the rendered tag carries `checked="checked"`.
  *
  * The match between `checked` and `value` is loose (`==`) by default so that
  * mixed int/string form input round-trips correctly (e.g. `value=0` against
@@ -51,8 +54,8 @@ abstract class AbstractChecked extends AbstractInput
 
     /**
      * Returns the HTML for the input, optionally surrounded by the label
-     * fragment configured via `label()` and preceded by the hidden companion
-     * input emitted when an `unchecked` attribute is supplied.
+     * fragment configured via `label()`. A checkbox with an `unchecked`
+     * attribute is preceded by its hidden input, unless it has an array name.
      */
     public function __toString()
     {
@@ -158,26 +161,44 @@ abstract class AbstractChecked extends AbstractInput
 
     /**
      * Returns the markup for the optional hidden companion input that lets
-     * a checkbox/radio submit a value when unchecked.
+     * a checkbox submit a value when unchecked.
+     * It follows the `disabled` and `form` attributes of the checkbox.
+     *
+     * An array name (`emails[]`) has no hidden input, because each one would
+     * add an item to the submitted array.
      */
     protected function processUnchecked(): string
     {
         $attributes = $this->attributes;
         $unchecked  = $attributes['unchecked'] ?? '';
+        $hidden     = '';
+        $isArray    = str_contains((string) ($attributes['name'] ?? ''), '[]');
         unset($attributes['unchecked']);
+
+        /**
+         * `0` and `"0"` are valid values for an unchecked input
+         */
+        if (!$isArray && (!empty($unchecked) || is_numeric($unchecked))) {
+            $this->attributes = array_merge(
+                [
+                    'type'  => 'hidden',
+                    'name'  => $attributes['name'],
+                    'value' => $unchecked,
+                ],
+                array_intersect_key(
+                    $attributes,
+                    [
+                        'disabled' => true,
+                        'form'     => true,
+                    ]
+                )
+            );
+
+            $hidden = parent::__toString();
+        }
 
         $this->attributes = $attributes;
 
-        if (!empty($unchecked)) {
-            return $this->renderTag(
-                'hidden',
-                [
-                    'name'  => $this->attributes['name'],
-                    'value' => $unchecked,
-                ]
-            );
-        }
-
-        return '';
+        return $hidden;
     }
 }
