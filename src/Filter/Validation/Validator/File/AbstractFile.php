@@ -223,7 +223,7 @@ abstract class AbstractFile extends AbstractValidator
     }
 
     /**
-     * Convert a string like "2.5MB" in bytes
+     * Convert a string like "2.5MB" in bytes. The unit is case-insensitive.
      */
     public function getFileSizeInBytes(string $size): float
     {
@@ -250,7 +250,7 @@ abstract class AbstractFile extends AbstractValidator
         );
 
         if (isset($matches[2])) {
-            $unit = $matches[2];
+            $unit = strtoupper($matches[2]);
         }
 
         return floatval($matches[1] ?? 0) * pow(2, $byteUnits[$unit]);
