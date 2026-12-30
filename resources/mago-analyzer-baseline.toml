@@ -898,7 +898,7 @@ count = 2
 file = "src/Config/Config.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
-count = 4
+count = 5
 
 [[issues]]
 file = "src/Config/Config.php"
@@ -6892,7 +6892,7 @@ count = 1
 file = "src/Session/Bag.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
-count = 1
+count = 2
 
 [[issues]]
 file = "src/Session/Manager.php"
