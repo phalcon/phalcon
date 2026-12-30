@@ -29,11 +29,11 @@ use Phalcon\Contracts\Auth\AuthUser;
 use Phalcon\Contracts\Auth\Guard\BasicAuth;
 use Phalcon\Contracts\Auth\Guard\GuardStateful;
 use Phalcon\Contracts\Auth\RememberToken;
+use Phalcon\Contracts\Time\Clock\Clock;
 use Phalcon\Http\RequestInterface;
 use Phalcon\Http\Response\CookiesInterface;
 use Phalcon\Session\ManagerInterface as SessionManagerInterface;
 use Phalcon\Support\Helper\Json\Encode;
-use Phalcon\Time\Clock\ClockInterface;
 use Phalcon\Time\Clock\SystemClock;
 
 /**
@@ -43,7 +43,7 @@ use Phalcon\Time\Clock\SystemClock;
  */
 class Session extends AbstractGuard implements GuardStateful, BasicAuth
 {
-    protected ClockInterface $clock;
+    protected Clock $clock;
 
     protected bool $viaRemember = false;
 
@@ -53,7 +53,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
         protected CookiesInterface $cookies,
         protected SessionManagerInterface $session,
         SessionGuardConfig | null $config = null,
-        ClockInterface | null $clock = null,
+        Clock | null $clock = null,
     ) {
         if (null === $config) {
             $config = new SessionGuardConfig();

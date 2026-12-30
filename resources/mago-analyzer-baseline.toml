@@ -7561,18 +7561,6 @@ message = "This member selector uses a non-literal string type (`string`); its s
 count = 2
 
 [[issues]]
-file = "src/Time/Clock/FrozenClock.php"
-code = "impossible-condition"
-message = "This condition (type `false`) will always evaluate to false."
-count = 1
-
-[[issues]]
-file = "src/Time/Clock/FrozenClock.php"
-code = "redundant-comparison"
-message = "Redundant `===` comparison: left-hand side is never identical to right-hand side."
-count = 1
-
-[[issues]]
 file = "src/Translate/Adapter/AbstractAdapter.php"
 code = "redundant-cast"
 message = "Redundant cast to `(bool)`: the expression already has this type."
