@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Contracts\Logger;
 
 use DateTimeZone;
+use Phalcon\Contracts\Time\Clock\Clock;
 use Phalcon\Logger\Adapter\AdapterInterface;
 use Phalcon\Logger\Item;
 
@@ -42,6 +43,7 @@ use Phalcon\Logger\Item;
  * @phpstan-type logger_factory_config array{
  *     name: string,
  *     timezone?: DateTimeZone,
+ *     clock?: Clock,
  *     options?: array{
  *         adapters?: array<array-key, logger_adapter_config>,
  *     },

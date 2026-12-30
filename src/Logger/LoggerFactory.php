@@ -17,6 +17,7 @@ use DateTimeZone;
 use Exception as BaseException;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Logger\LoggerTypes;
+use Phalcon\Contracts\Time\Clock\Clock;
 use Phalcon\Factory\AbstractConfigFactory;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
@@ -44,7 +45,9 @@ class LoggerFactory extends AbstractConfigFactory
     /**
      * Factory to create an instance from a Config object
      *
-     * The adapter list lives under `options`, not at the top level.
+     * The adapter list lives under `options`, not at the top level. The
+     * optional `timezone` and `clock` keys are at the top level, see
+     * `newInstance()`.
      *
      * @phpstan-param ConfigInterface|logger_factory_config $config
      *
@@ -75,7 +78,8 @@ class LoggerFactory extends AbstractConfigFactory
 
         $name     = $config["name"];
         $timezone = $config["timezone"] ?? null;
-        $options  = $config["options"] ?? [];
+        $clock    = $config["clock"] ?? null;
+        $options = $config["options"] ?? [];
         $adapters = $options["adapters"] ?? [];
 
         foreach ($adapters as $adapterName => $adapter) {
@@ -91,11 +95,14 @@ class LoggerFactory extends AbstractConfigFactory
         }
 
         /** @var Logger */
-        return self::weakCallMethod($this, 'newInstance', [$name, $data, $timezone]);
+        return self::weakCallMethod($this, 'newInstance', [$name, $data, $timezone, $clock]);
     }
 
     /**
      * Returns a Logger object
+     *
+     * The time zone is for the default clock. When a clock is given, the clock
+     * sets the time zone.
      *
      * @phpstan-param logger_adapters $adapters
      *
@@ -104,9 +111,10 @@ class LoggerFactory extends AbstractConfigFactory
     public function newInstance(
         string $name,
         array $adapters = [],
-        DateTimeZone | null $timezone = null
+        DateTimeZone | null $timezone = null,
+        Clock | null $clock = null
     ): Logger {
-        return new Logger($name, $adapters, $timezone);
+        return new Logger($name, $adapters, $timezone, $clock);
     }
 
     /**
