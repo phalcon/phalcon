@@ -73,6 +73,16 @@ jobs:
       - name: "PHPStan"
         run: composer analyze
 
+      # The first Mago command downloads the binary from GitHub. The token
+      # prevents a failure from the limit for anonymous downloads.
+      - name: "Mago guard"
+        run: composer mago-guard
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: "Mago analyze"
+        run: composer mago-analyze
+
   unit-tests:
     name: Unit tests
 

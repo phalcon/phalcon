@@ -1,0 +1,78 @@
+# Run from the project root with "composer mago-guard" and
+# "composer mago-analyze". composer.json has the exact version.
+version     = "1"
+php-version = "8.3"
+
+[source]
+paths    = ["src"]
+includes = ["vendor"]
+
+[analyzer]
+baseline                 = "resources/mago-analyzer-baseline.toml"
+check-missing-type-hints = true
+# Zephir constants cannot have a type, and this repository is the mirror of
+# the Zephir source.
+ignore                   = ["missing-constant-type"]
+# The default is "error". With "note", each new finding stops the CI.
+minimum-fail-level       = "note"
+
+[guard]
+minimum-fail-level = "note"
+
+# The guard denies all dependencies of a namespace that has no rule. Only the
+# most specific rule applies, so each rule must have the full list. Do not use
+# "@self": it permits all of Phalcon.
+[guard.perimeter.layers]
+core = ["@native", "Phalcon\\Contracts\\**"]
+
+# The namespaces that have no rule yet. The rules below it are for the current
+# dependencies. Make a rule stricter when its namespace is finished.
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\"
+permit    = ["@all"]
+
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\Config\\"
+permit    = [
+    "@layer:core",
+    "Phalcon\\Config\\**",
+    "Phalcon\\Factory\\**",
+    "Phalcon\\Support\\**",
+    "Phalcon\\Traits\\**",
+]
+
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\Domain\\"
+permit    = ["@layer:core", "Phalcon\\Domain\\**"]
+
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\Events\\"
+permit    = ["@layer:core", "Phalcon\\Events\\**", "Phalcon\\Support\\**"]
+
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\Factory\\"
+permit    = ["@layer:core", "Phalcon\\Config\\**", "Phalcon\\Factory\\**"]
+
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\Messages\\"
+permit    = ["@layer:core", "Phalcon\\Messages\\**", "Phalcon\\Support\\**"]
+
+[[guard.perimeter.rules]]
+namespace = "Phalcon\\Time\\"
+permit    = ["@native", "Phalcon\\Time\\**"]
+
+[[guard.structural.rules]]
+on      = "Phalcon\\Contracts\\**"
+must-be = ["interface"]
+reason  = "Contracts contains only interfaces."
+
+[[guard.structural.rules]]
+on      = "Phalcon\\**\\Traits\\**"
+must-be = ["trait"]
+reason  = "A Traits namespace contains only traits."
+
+[[guard.structural.rules]]
+on               = "Phalcon\\**\\Abstract*"
+target           = "class"
+must-be-abstract = true
+reason           = "A class with the Abstract prefix must be abstract."
