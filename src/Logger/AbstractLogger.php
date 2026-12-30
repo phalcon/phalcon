@@ -42,7 +42,6 @@ use function strtolower;
  * @property array<array-key, bool> $excluded
  * @property int                    $logLevel
  * @property string                 $name
- * @property DateTimeZone           $timezone
  *
  * @phpstan-import-type logger_adapters from LoggerTypes
  * @phpstan-import-type logger_context from LoggerTypes
@@ -92,10 +91,11 @@ abstract class AbstractLogger
 
     protected int $logLevel   = Enum::CUSTOM;
 
-    protected DateTimeZone $timezone;
-
     /**
      * Constructor.
+     *
+     * The time zone is for the default clock. When a clock is given, the clock
+     * sets the time zone.
      *
      * @phpstan-param logger_adapters $adapters
      */
@@ -112,8 +112,6 @@ abstract class AbstractLogger
             }
             $timezone = new DateTimeZone($defaultTimezone);
         }
-
-        $this->timezone = $timezone;
 
         if (null === $clock) {
             $clock = new SystemClock($timezone);
