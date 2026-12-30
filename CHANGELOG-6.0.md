@@ -10,12 +10,15 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\Config\Config::filter()`, `map()`, `sort()` and `where()` throwing `InvalidValueType` for a config with a type and nested items. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
 - `Phalcon\Forms\Form::bind()` failing with a PHP error for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Forms\Form::isValid()` using the earlier data for an empty array, and not using the entity of the form for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Http\Request::getBestAccept()`, `getBestCharset()` and `getBestLanguage()` throwing a `TypeError` for a header with no name. [#17864](https://github.com/phalcon/cphalcon/issues/17864)
 - `Phalcon\Messages\Messages::appendMessages()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
 - `Phalcon\Mvc\View\Engine\Volt::slice()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
+- `Phalcon\Session\Bag::filter()`, `map()`, `sort()` and `where()` throwing a `TypeError`. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
 - `Phalcon\Storage\Serializer\Igbinary::unserialize()` and `Phalcon\Storage\Serializer\Php::unserialize()` not restoring the error handler when the data throws an exception. [#17883](https://github.com/phalcon/cphalcon/issues/17883)
+- `Phalcon\Support\Collection::column()` and `where()`, also in `Phalcon\Config\Config`, not finding the keys of nested collections. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
 - `Phalcon\Support\Registry::filter()`, `map()`, `sort()` and `where()` losing the case-sensitive keys of an unserialized registry. [#17867](https://github.com/phalcon/cphalcon/issues/17867)
 - `Phalcon\Html\Helper\Input\Checkbox` rendering the `unchecked` value in a `<hidden>` tag, which browsers do not send, and ignoring an `unchecked` value of `0`. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
 - `Phalcon\Html\Helper\Breadcrumbs::add()` overwriting an existing item after a call to `remove()`. [#17876](https://github.com/phalcon/cphalcon/issues/17876)
@@ -27,6 +30,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Forms\Form::bind()` now throws `Phalcon\Forms\Exceptions\InvalidEntity` for an entity that is not an object. Before, it gave a PHP `Error`. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Forms\Form::isValid()` now validates an empty array, and uses the entity of the form if the given entity is not an object. Before, it used the data of the earlier `bind()` for an empty array, and gave a PHP `Error` for such an entity. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Html\Helper\Input\Checkbox` with the `unchecked` attribute now renders `<input type="hidden">`, so browsers send this value. Code that checks only if the field is present (`isset()`, `hasPost()`, `PresenceOf`) must now check its value. If a `Phalcon\Forms\Element\Check` has `unchecked` and also `setUncheckedValue()`, `Phalcon\Forms\Form::bind()` now uses the value of `unchecked`. An array name (`emails[]`) renders no hidden input, because it would add an item to the array. `Phalcon\Html\Helper\Input\Radio` ignores `unchecked`, because the hidden input would replace the selected value of the group. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
+- `Phalcon\Support\Collection::column()` and `where()` now use a key of a nested collection before a method or property with the same name. Before, `column('count')` gave the number of items of each nested collection, also if it had the key `count`. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
 - `Phalcon\Support\Helper\Json\Decode` now has the default `options` value `77`, without `JSON_BIGINT_AS_STRING`. Without `options`, a large integer is now a float. Before, it was text. This also applies to the classes that use the helper, for example `Phalcon\Http\Request::getJsonRawBody()` and `Phalcon\Config\Adapter\Json`. Pass `79` to the helper to get text. [#17866](https://github.com/phalcon/cphalcon/issues/17866)
 - `Phalcon\Container\Resolver\Lazy\ArrayValues::merge()` and the `joins` of `Phalcon\Db\Dialect::select()` now give a PHP warning for a value that is not iterable, such as `null`, and skip it, as with `foreach`. Before, they threw an `Exception` with the message "The argument is not initialized or iterable()". [#17866](https://github.com/phalcon/cphalcon/issues/17866)
 
