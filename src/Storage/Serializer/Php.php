@@ -94,12 +94,14 @@ class Php extends AbstractSerializer
                 E_NOTICE | E_WARNING
             );
 
-            $result = $this->phpUnserialize(
-                $data,
-                ['allowed_classes' => $this->allowedClasses]
-            );
-
-            restore_error_handler();
+            try {
+                $result = $this->phpUnserialize(
+                    $data,
+                    ['allowed_classes' => $this->allowedClasses]
+                );
+            } finally {
+                restore_error_handler();
+            }
 
             /**
              * A class outside the allow-list comes back as
