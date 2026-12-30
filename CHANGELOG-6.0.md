@@ -16,6 +16,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Messages\Messages::appendMessages()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
 - `Phalcon\Mvc\View\Engine\Volt::slice()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
 - `Phalcon\Storage\Serializer\Igbinary::unserialize()` and `Phalcon\Storage\Serializer\Php::unserialize()` not restoring the error handler when the data throws an exception. [#17883](https://github.com/phalcon/cphalcon/issues/17883)
+- `Phalcon\Support\Registry::filter()`, `map()`, `sort()` and `where()` losing the case-sensitive keys of an unserialized registry. [#17867](https://github.com/phalcon/cphalcon/issues/17867)
 - `Phalcon\Html\Helper\Input\Checkbox` rendering the `unchecked` value in a `<hidden>` tag, which browsers do not send, and ignoring an `unchecked` value of `0`. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
 - `Phalcon\Html\Helper\Breadcrumbs::add()` overwriting an existing item after a call to `remove()`. [#17876](https://github.com/phalcon/cphalcon/issues/17876)
 
