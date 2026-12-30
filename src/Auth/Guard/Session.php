@@ -86,6 +86,15 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
             (bool) ($options['rememberSecure'] ?? true),
         );
 
+        /** @var Clock | null $clock */
+        $clock = ContainerResolver::resolveOptional(
+            $container,
+            $options,
+            'clock',
+            Clock::class,
+            'Session guard'
+        );
+
         return new static(
             $adapter,
             ContainerResolver::resolveCandidate(
@@ -113,6 +122,7 @@ class Session extends AbstractGuard implements GuardStateful, BasicAuth
                 'Session guard'
             ),
             $config,
+            $clock,
         );
     }
 
