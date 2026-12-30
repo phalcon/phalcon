@@ -20,10 +20,11 @@ namespace Phalcon\Time\Clock;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Phalcon\Contracts\Time\Clock\Clock;
 
 use function date_default_timezone_get;
 
-final class SystemClock implements ClockInterface
+final class SystemClock implements Clock
 {
     private DateTimeZone $timezone;
 

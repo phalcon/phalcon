@@ -37,8 +37,10 @@ summary:
   if: true
 diff:
   datastores:
-    - artifact://${GITHUB_REPOSITORY}
+    - artifact://${GITHUB_REPOSITORY}/octocov-report-v8
 report:
-  if: is_default_branch
+  # v8.0.x is not the default branch of the repository. The artifact has its own
+  # name, so that v8 is never compared with v6.
+  if: env.GITHUB_REF == 'refs/heads/v8.0.x'
   datastores:
-    - artifact://${GITHUB_REPOSITORY}
+    - artifact://${GITHUB_REPOSITORY}/octocov-report-v8

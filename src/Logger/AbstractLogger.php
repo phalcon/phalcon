@@ -16,10 +16,10 @@ namespace Phalcon\Logger;
 use DateTimeZone;
 use Exception;
 use Phalcon\Contracts\Logger\LoggerTypes;
+use Phalcon\Contracts\Time\Clock\Clock;
 use Phalcon\Logger\Adapter\AdapterInterface;
 use Phalcon\Logger\Exceptions\AdapterNotFound;
 use Phalcon\Logger\Exceptions\NoAdaptersConfigured;
-use Phalcon\Time\Clock\ClockInterface;
 use Phalcon\Time\Clock\SystemClock;
 
 use function array_diff_key;
@@ -81,7 +81,7 @@ abstract class AbstractLogger
     /**
      * Clock used to timestamp log items
      */
-    protected ClockInterface $clock;
+    protected Clock $clock;
 
     /**
      * The excluded adapters for this log process
@@ -103,7 +103,7 @@ abstract class AbstractLogger
         protected string $name,
         array $adapters = [],
         DateTimeZone | null $timezone = null,
-        ClockInterface | null $clock = null
+        Clock | null $clock = null
     ) {
         if (null === $timezone) {
             $defaultTimezone = date_default_timezone_get();

@@ -20,12 +20,13 @@ namespace Phalcon\Time\Clock;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Phalcon\Contracts\Time\Clock\Clock;
 use Phalcon\Time\Clock\Exceptions\InvalidModifier;
 use Throwable;
 
 use function date_default_timezone_get;
 
-final class FrozenClock implements ClockInterface
+final class FrozenClock implements Clock
 {
     private DateTimeImmutable $now;
 
@@ -68,10 +69,6 @@ final class FrozenClock implements ClockInterface
             $modified = $this->now->modify($modifier);
         } catch (Throwable $ex) {
             throw new InvalidModifier($modifier, $ex);
-        }
-
-        if (false === $modified) {
-            throw new InvalidModifier($modifier);
         }
 
         $this->now = $modified;

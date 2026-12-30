@@ -59,7 +59,7 @@ permit    = ["@layer:core", "Phalcon\\Messages\\**", "Phalcon\\Support\\**"]
 
 [[guard.perimeter.rules]]
 namespace = "Phalcon\\Time\\"
-permit    = ["@native", "Phalcon\\Time\\**"]
+permit    = ["@layer:core", "Phalcon\\Time\\**"]
 
 [[guard.structural.rules]]
 on      = "Phalcon\\Contracts\\**"

@@ -1,6 +1,6 @@
 {
     "$schema": "../vendor/infection/infection/resources/schema.json",
-    "source": { "directories": ["src"] },
+    "source": { "directories": ["../src"] },
     "tmpDir": "../tests/_output/infection",
     "logs": { "text": "../tests/_output/infection/infection.log" },
     "mutators": { "@default": true },
