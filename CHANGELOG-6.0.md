@@ -15,6 +15,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Http\Request::getBestAccept()`, `getBestCharset()` and `getBestLanguage()` throwing a `TypeError` for a header with no name. [#17864](https://github.com/phalcon/cphalcon/issues/17864)
 - `Phalcon\Messages\Messages::appendMessages()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
 - `Phalcon\Mvc\View\Engine\Volt::slice()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
+- `Phalcon\Storage\Serializer\Igbinary::unserialize()` and `Phalcon\Storage\Serializer\Php::unserialize()` not restoring the error handler when the data throws an exception. [#17883](https://github.com/phalcon/cphalcon/issues/17883)
 - `Phalcon\Html\Helper\Input\Checkbox` rendering the `unchecked` value in a `<hidden>` tag, which browsers do not send, and ignoring an `unchecked` value of `0`. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
 
 ### Removed
