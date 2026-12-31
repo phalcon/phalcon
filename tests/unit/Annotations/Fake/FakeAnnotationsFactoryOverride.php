@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Tests\Unit\Annotations\Fake;
 
+use Phalcon\Annotations\Adapter\AdapterInterface;
 use Phalcon\Annotations\AnnotationsFactory;
 
 /**
@@ -20,7 +21,7 @@ use Phalcon\Annotations\AnnotationsFactory;
  */
 class FakeAnnotationsFactoryOverride extends AnnotationsFactory
 {
-    public function load($config)
+    public function load($config): AdapterInterface
     {
         return parent::load($config);
     }
