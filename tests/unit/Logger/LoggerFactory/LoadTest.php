@@ -16,6 +16,7 @@ namespace Phalcon\Tests\Unit\Logger\LoggerFactory;
 use DateTimeImmutable;
 use DateTimeZone;
 use Phalcon\Config\Config;
+use Phalcon\Logger\Adapter\Exceptions\InvalidStreamMode;
 use Phalcon\Logger\Adapter\Stream;
 use Phalcon\Logger\AdapterFactory;
 use Phalcon\Logger\Exception as LoggerException;
@@ -71,6 +72,20 @@ final class LoadTest extends AbstractUnitTestCase
         );
 
         $factory->load(1234);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-30
+     */
+    public function testLoggerFactoryLoadExceptionsInvalidOptions(): void
+    {
+        $this->expectException(LoggerException::class);
+        $this->expectExceptionMessage(
+            "The 'options' element of the factory config parameter must be an array."
+        );
+
+        (new LoggerFactory(new AdapterFactory()))->load(['name' => 'my-logger', 'options' => 'abc']);
     }
 
     /**
@@ -135,6 +150,31 @@ final class LoadTest extends AbstractUnitTestCase
                         'main' => [
                             'adapter' => 1,
                             'name'    => 'php://memory',
+                        ],
+                    ],
+                ],
+            ]
+        );
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-30
+     */
+    public function testLoggerLoggerFactoryLoadAdapterOptions(): void
+    {
+        $this->expectException(InvalidStreamMode::class);
+
+        $factory = new LoggerFactory(new AdapterFactory());
+        $factory->load(
+            [
+                'name'    => 'my-logger',
+                'options' => [
+                    'adapters' => [
+                        'main' => [
+                            'adapter' => 'stream',
+                            'name'    => 'php://memory',
+                            'options' => ['mode' => 'rb'],
                         ],
                     ],
                 ],

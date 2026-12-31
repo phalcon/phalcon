@@ -18,7 +18,7 @@ use Exception as BaseException;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Logger\LoggerTypes;
 use Phalcon\Contracts\Time\Clock\Clock;
-use Phalcon\Factory\AbstractConfigFactory;
+use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
@@ -28,8 +28,9 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  * @phpstan-import-type logger_adapters from LoggerTypes
  * @phpstan-import-type logger_factory_config from LoggerTypes
  */
-class LoggerFactory extends AbstractConfigFactory
+class LoggerFactory
 {
+    use ConfigTrait;
     use WeakTypesTrait;
 
     private AdapterFactory $adapterFactory;
@@ -73,13 +74,12 @@ class LoggerFactory extends AbstractConfigFactory
         $data   = [];
         $config = $this->checkConfig($config);
 
-        /** @phpstan-var logger_factory_config $config */
-        $config = $this->checkConfigElement($config, "name");
+        [$name, $options] = $this->getNameAndOptions($config, "name");
 
-        $name     = $config["name"];
         $timezone = $config["timezone"] ?? null;
         $clock    = $config["clock"] ?? null;
-        $options = $config["options"] ?? [];
+
+        /** @phpstan-var array<string, logger_adapter_config> $adapters */
         $adapters = $options["adapters"] ?? [];
 
         foreach ($adapters as $adapterName => $adapter) {

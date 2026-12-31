@@ -20,6 +20,7 @@ use Phalcon\Annotations\Adapter\Stream;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Annotations\AnnotationsTypes;
 use Phalcon\Factory\AbstractFactory;
+use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
@@ -29,6 +30,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  */
 class AnnotationsFactory extends AbstractFactory
 {
+    use ConfigTrait;
     use WeakTypesTrait;
 
     /**
@@ -61,19 +63,8 @@ class AnnotationsFactory extends AbstractFactory
      */
     public function load(mixed $config)
     {
-        $config = $this->checkConfig($config);
-        $config = $this->checkConfigElement($config, "adapter");
-
-        /** @var string $name */
-        $name = $config["adapter"];
-
-        unset($config["adapter"]);
-
-        /** @var annotations_options $options */
-        $options = $config["options"] ?? [];
-
         /** @var AdapterInterface */
-        return self::weakCallMethod($this, 'newInstance', [$name, $options]);
+        return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
     /**

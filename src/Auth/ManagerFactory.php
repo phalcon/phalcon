@@ -30,7 +30,6 @@ use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Di\DiInterface;
 use Phalcon\Encryption\Security;
 use Phalcon\Support\Traits\ConfigTrait;
-use Throwable;
 
 /**
  * Single entry-point factory that builds a fully wired Phalcon\Auth\Manager
@@ -182,7 +181,7 @@ class ManagerFactory
     }
 
     /**
-     * @return class-string<Throwable>
+     * @return class-string<\Exception>
      */
     protected function getExceptionClass(): string
     {

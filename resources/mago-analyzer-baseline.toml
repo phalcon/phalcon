@@ -739,12 +739,6 @@ message = 'Potentially unsafe instantiation: `class-string<Phalcon\Cache\Adapter
 count = 1
 
 [[issues]]
-file = "src/Cache/CacheFactory.php"
-code = "mixed-assignment"
-message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
-count = 1
-
-[[issues]]
 file = "src/Cli/Console.php"
 code = "deprecated-method"
 message = 'Call to deprecated method: `Phalcon\Dispatcher\AbstractDispatcher::setParams`.'
@@ -1570,12 +1564,6 @@ count = 1
 file = "src/Db/Adapter/PdoFactory.php"
 code = "deprecated-class"
 message = 'Class `Phalcon\Db\Adapter\AdapterInterface` is deprecated and should no longer be used.'
-count = 1
-
-[[issues]]
-file = "src/Db/Adapter/PdoFactory.php"
-code = "redundant-null-coalesce"
-message = "Redundant null coalesce: left-hand side can never be `null` or undefined."
 count = 1
 
 [[issues]]
@@ -2419,19 +2407,7 @@ message = "Attempting to call method `set()` on a non-object type (`nonnull`)."
 count = 1
 
 [[issues]]
-file = "src/Factory/AbstractConfigFactory.php"
-code = "docblock-type-contradiction"
-message = "This condition (type `false`) will always evaluate to false."
-count = 1
-
-[[issues]]
-file = "src/Factory/AbstractConfigFactory.php"
-code = "redundant-condition-given-docblock-type"
-message = "Redundant type assertion: `$config` is already `array<string, mixed>`."
-count = 1
-
-[[issues]]
-file = "src/Factory/AbstractConfigFactory.php"
+file = "src/Factory/AbstractFactory.php"
 code = "unsafe-instantiation"
 message = "Unsafe `new $class_name`: constructor of `Exception` is not final and its signature might change in child classes, potentially leading to runtime errors."
 count = 1
@@ -3779,6 +3755,12 @@ file = "src/Logger/Formatter/AbstractFormatter.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
 count = 1
+
+[[issues]]
+file = "src/Logger/LoggerFactory.php"
+code = "mixed-assignment"
+message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
+count = 3
 
 [[issues]]
 file = "src/Mvc/Application.php"
@@ -6086,20 +6068,8 @@ count = 1
 
 [[issues]]
 file = "src/Mvc/Router/RouterFactory.php"
-code = "docblock-type-contradiction"
-message = "This condition (type `false`) will always evaluate to false."
-count = 2
-
-[[issues]]
-file = "src/Mvc/Router/RouterFactory.php"
 code = "mixed-operand"
 message = "Casting `mixed` to `bool`."
-count = 1
-
-[[issues]]
-file = "src/Mvc/Router/RouterFactory.php"
-code = "redundant-condition-given-docblock-type"
-message = "Redundant type assertion: `$config` is already `array<array-key, mixed>`."
 count = 1
 
 [[issues]]
@@ -6841,18 +6811,6 @@ message = "Possible argument type mismatch for argument #1 of `usleep`: expected
 count = 1
 
 [[issues]]
-file = "src/Queue/QueueFactory.php"
-code = "mixed-assignment"
-message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
-count = 1
-
-[[issues]]
-file = "src/Queue/QueueFactory.php"
-code = "mixed-assignment"
-message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
-count = 1
-
-[[issues]]
 file = "src/Session/Adapter/Redis.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
@@ -7412,15 +7370,15 @@ count = 1
 
 [[issues]]
 file = "src/Support/Traits/ConfigTrait.php"
-code = "too-many-arguments"
-message = "Class `Throwable` has no `__construct` method, but arguments were provided to `new`."
-count = 2
+code = "mixed-assignment"
+message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
+count = 1
 
 [[issues]]
 file = "src/Support/Traits/ConfigTrait.php"
 code = "unsafe-instantiation"
-message = "Potentially unsafe instantiation: `class-string<Throwable>` may contain the interface `Throwable` itself, which cannot be instantiated."
-count = 2
+message = "Unsafe `new $class_name`: constructor of `Exception` is not final and its signature might change in child classes, potentially leading to runtime errors."
+count = 3
 
 [[issues]]
 file = "src/Support/Traits/WeakTypesTrait.php"
@@ -7600,24 +7558,6 @@ count = 1
 file = "src/Translate/InterpolatorFactory.php"
 code = "unsafe-instantiation"
 message = 'Potentially unsafe instantiation: `class-string<Phalcon\Translate\Interpolator\InterpolatorInterface>` may contain the interface `Phalcon\Translate\Interpolator\InterpolatorInterface` itself, which cannot be instantiated.'
-count = 1
-
-[[issues]]
-file = "src/Translate/TranslateFactory.php"
-code = "redundant-cast"
-message = "Redundant cast to `(array)`: the expression already has this type."
-count = 1
-
-[[issues]]
-file = "src/Translate/TranslateFactory.php"
-code = "redundant-cast"
-message = "Redundant cast to `(string)`: the expression already has this type."
-count = 1
-
-[[issues]]
-file = "src/Translate/TranslateFactory.php"
-code = "redundant-docblock-type"
-message = "Redundant docblock type for variable `$options`."
 count = 1
 
 [[issues]]

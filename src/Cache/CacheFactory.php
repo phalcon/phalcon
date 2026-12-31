@@ -16,7 +16,7 @@ namespace Phalcon\Cache;
 use Phalcon\Cache\Exception\Exception;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Storage\StorageTypes;
-use Phalcon\Factory\AbstractConfigFactory;
+use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
@@ -24,8 +24,9 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  *
  * @phpstan-import-type storage_adapter_options from StorageTypes
  */
-class CacheFactory extends AbstractConfigFactory
+class CacheFactory
 {
+    use ConfigTrait;
     use WeakTypesTrait;
 
     protected AdapterFactory $adapterFactory;
@@ -69,21 +70,8 @@ class CacheFactory extends AbstractConfigFactory
      */
     public function load(mixed $config): CacheInterface
     {
-        $config = $this->checkConfig($config);
-        $this->checkConfigElement($config, 'adapter');
-
-        /** @var string $name */
-        $name    = $config['adapter'];
-        $options = $config['options'] ?? [];
-
-        if (!is_array($options)) {
-            $options = [];
-        }
-
-        /** @phpstan-var storage_adapter_options $options */
-
         /** @var CacheInterface */
-        return self::weakCallMethod($this, 'newInstance', [$name, $options]);
+        return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
     /**
