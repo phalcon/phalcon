@@ -16,7 +16,6 @@ namespace Phalcon\Tests\Unit\Support;
 use Phalcon\Auth\Adapter\AdapterLocator;
 use Phalcon\Auth\Exception;
 use Phalcon\Contracts\Auth\Adapter\Adapter;
-use Phalcon\Di\Di;
 use Phalcon\Support\Debug;
 use Phalcon\Support\Debug\Dump;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
@@ -40,7 +39,7 @@ final class WeakModeIntValuesTest extends AbstractUnitTestCase
             'Definition 123 must implement ' . Adapter::class
         );
 
-        new AdapterLocator(new Di(), ['x' => 123]);
+        new AdapterLocator(['x' => 123]);
     }
 
     /**

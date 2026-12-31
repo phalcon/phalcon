@@ -21,14 +21,14 @@ use Phalcon\Tests\Unit\Auth\Fake\FakeManagerRedeclared;
 final class RedeclaredPropertiesTest extends AbstractUnitTestCase
 {
     /**
-     * A manager can declare the access factory with the cphalcon type.
+     * A manager can declare the access locator with the cphalcon type.
      *
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-11-19
      *
      * @issue  https://github.com/phalcon/phalcon/issues/840
      */
-    public function testAuthManagerRedeclaredAccessFactory(): void
+    public function testAuthManagerRedeclaredAccessLocator(): void
     {
         $manager = new FakeManagerRedeclared(new AccessLocator(new Di()));
 

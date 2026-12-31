@@ -19,6 +19,8 @@ namespace Phalcon\Auth\Access;
 use Phalcon\Auth\Exception;
 use Phalcon\Auth\Internal\ContainerResolver;
 use Phalcon\Contracts\Auth\Access\Access;
+use Phalcon\Contracts\Container\Service\Collection;
+use Phalcon\Di\DiInterface;
 use Phalcon\Support\AbstractLocator;
 
 /**
@@ -32,6 +34,16 @@ use Phalcon\Support\AbstractLocator;
  */
 class AccessLocator extends AbstractLocator
 {
+    /**
+     * @phpstan-param array<string, class-string<Access>> $services
+     */
+    public function __construct(
+        protected readonly Collection | DiInterface $container,
+        array $services = []
+    ) {
+        parent::__construct($services);
+    }
+
     /**
      * Resolve a fresh gate instance from the container.
      *

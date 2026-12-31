@@ -92,8 +92,8 @@ class ManagerFactory
         ?GuardLocator $guardLocator = null,
         ?AccessLocator $accessLocator = null,
     ) {
-        $this->adapterLocator = $adapterLocator ?? new AdapterLocator($container);
-        $this->guardLocator   = $guardLocator ?? new GuardLocator($container);
+        $this->adapterLocator = $adapterLocator ?? new AdapterLocator();
+        $this->guardLocator   = $guardLocator ?? new GuardLocator();
         $this->accessLocator  = $accessLocator ?? new AccessLocator($container);
     }
 
