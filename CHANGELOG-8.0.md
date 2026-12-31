@@ -12,6 +12,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Container\Provider\Cli`, `Phalcon\Container\Provider\Web` and `Phalcon\ADR\Container\AdrProvider` now register the tag locator with `Phalcon\Contracts\Html\TagLocator`. [#17906](https://github.com/phalcon/cphalcon/issues/17906)
 - `Phalcon\Factory\AbstractFactory::getExceptionClass()` is now abstract. [#17894](https://github.com/phalcon/cphalcon/issues/17894)
 - `Phalcon\Support\AbstractLocator`, `Phalcon\Auth\Adapter\AdapterLocator` and `Phalcon\Auth\Guard\GuardLocator` no longer accept a container. [#17895](https://github.com/phalcon/cphalcon/issues/17895)
+- `Phalcon\Translate\Adapter\Gettext::setLocale()` now also accepts the locale as a string. [#17912](https://github.com/phalcon/cphalcon/issues/17912)
 - The `load()` method of the factories now throws the exception of the factory when `options` is not an array. [#17894](https://github.com/phalcon/cphalcon/issues/17894)
 - Changed the message of `Phalcon\Mvc\Router\Exceptions\InvalidRouterFactoryConfig`. [#17894](https://github.com/phalcon/cphalcon/issues/17894)
 - Moved `Phalcon\Support\Traits\ConfigTrait` to `Phalcon\Factory\Traits\ConfigTrait`. [#17895](https://github.com/phalcon/cphalcon/issues/17895)
@@ -61,6 +62,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - If your class extends `Phalcon\Annotations\AnnotationsFactory` and replaces `load()`, add the return type `Phalcon\Annotations\Adapter\AdapterInterface`. Without it, PHP stops with a fatal error. `phalcon/rector` makes this change. [#17896](https://github.com/phalcon/cphalcon/issues/17896)
 - If `Phalcon\Container\Container` creates your logger from its class name, for example `$container->set("log", Logger::class)`, and you use `Phalcon\Container\Provider\Cli`, `Phalcon\Container\Provider\Web` or `Phalcon\ADR\Container\AdrProvider`, the logger now gets the clock of the provider: the time of the messages is in UTC, and the logger ignores its `timezone` argument. To keep the time zone, add `->setArgument("clock", null)` to the definition of the logger. A logger that your code creates with `new` or with `Phalcon\Logger\LoggerFactory` does not change. This change is manual. [#17906](https://github.com/phalcon/cphalcon/issues/17906)
 - `getServiceNames()` of a container with one of these providers now gives `Phalcon\Contracts\Html\TagLocator` and not `Phalcon\Html\TagLocator`. The name of the class and the name `tag` still give the same object. [#17906](https://github.com/phalcon/cphalcon/issues/17906)
+- If your class extends `Phalcon\Translate\Adapter\Gettext` and replaces `setLocale()`, change the type of `$localeArray` to `array | string`. Without it, PHP stops with a fatal error. [#17912](https://github.com/phalcon/cphalcon/issues/17912)
 
 [keep_a_changelog]: https://keepachangelog.com/en/1.1.0/
 [semantic_versioning]: https://semver.org/spec/v2.0.0.html
