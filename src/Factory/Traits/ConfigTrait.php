@@ -11,7 +11,7 @@
 
 declare(strict_types=1);
 
-namespace Phalcon\Support\Traits;
+namespace Phalcon\Factory\Traits;
 
 use Exception;
 use Phalcon\Config\ConfigInterface;

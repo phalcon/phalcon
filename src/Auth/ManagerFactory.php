@@ -29,7 +29,7 @@ use Phalcon\Contracts\Auth\Guard\Guard;
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Di\DiInterface;
 use Phalcon\Encryption\Security;
-use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Factory\Traits\ConfigTrait;
 
 /**
  * Single entry-point factory that builds a fully wired Phalcon\Auth\Manager
@@ -92,8 +92,8 @@ class ManagerFactory
         ?GuardLocator $guardLocator = null,
         ?AccessLocator $accessLocator = null,
     ) {
-        $this->adapterLocator = $adapterLocator ?? new AdapterLocator($container);
-        $this->guardLocator   = $guardLocator ?? new GuardLocator($container);
+        $this->adapterLocator = $adapterLocator ?? new AdapterLocator();
+        $this->guardLocator   = $guardLocator ?? new GuardLocator();
         $this->accessLocator  = $accessLocator ?? new AccessLocator($container);
     }
 

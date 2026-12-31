@@ -20,7 +20,7 @@ use Phalcon\Annotations\Adapter\Stream;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Annotations\AnnotationsTypes;
 use Phalcon\Factory\AbstractFactory;
-use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**

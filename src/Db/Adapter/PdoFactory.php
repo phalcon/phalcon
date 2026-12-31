@@ -21,8 +21,8 @@ use Phalcon\Db\Adapter\Pdo\Postgresql;
 use Phalcon\Db\Adapter\Pdo\Sqlite;
 use Phalcon\Db\Exception;
 use Phalcon\Factory\AbstractFactory;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Support\Exception as SupportException;
-use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**

@@ -16,27 +16,23 @@ declare(strict_types=1);
 
 namespace Phalcon\Support;
 
-use Phalcon\Contracts\Container\Service\Collection;
-use Phalcon\Di\DiInterface;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Throwable;
-use TypeError;
 
 use function is_subclass_of;
 
 /**
  * Abstract base class for service locators.
  *
- * Provides a unified way to register, validate, and resolve services
- * from a DI container, with support for both legacy Di and new Container.
+ * Keeps a map of names and class names, and validates each class name. It does
+ * not create objects: a locator that does, adds its own method for that. See
+ * `Auth\Access\AccessLocator`.
  *
  * @template T of object
  */
 abstract class AbstractLocator
 {
     use WeakTypesTrait;
-
-    protected readonly Collection | DiInterface $container;
 
     /**
      * @phpstan-var array<string, class-string<T>>
@@ -46,16 +42,9 @@ abstract class AbstractLocator
     /**
      * @phpstan-param array<string, class-string<T>> $services
      */
-    public function __construct(
-        mixed $container,
-        array $services = []
-    ) {
-        if (!($container instanceof Collection) && !($container instanceof DiInterface)) {
-            throw new TypeError("The parameter must be an instance of Collection or DiInterface");
-        }
-
-        $this->container = $container;
-        $this->services  = $this->getServices();
+    public function __construct(array $services = [])
+    {
+        $this->services = $this->getServices();
 
         foreach ($services as $name => $definition) {
             self::weakCallMethod($this, 'register', [$name, $definition]);
@@ -91,37 +80,6 @@ abstract class AbstractLocator
     public function has(string $name): bool
     {
         return isset($this->services[$name]);
-    }
-
-    /**
-     * Retrieve a service instance from the container.
-     *
-     * On the `DiInterface` path this returns the container's **shared**
-     * instance (`getShared()`) - despite the name, it is not a fresh build.
-     * Locators whose services carry per-activation state should override this
-     * method to resolve a fresh instance; see `Auth\Access\AccessLocator`, which uses
-     * `ContainerResolver::resolveFresh` for exactly that reason.
-     *
-     * @return T
-     */
-    public function newInstance(string $name): object
-    {
-        $definition = $this->getService($name);
-
-        if (true !== $this->container->has($definition)) {
-            $exceptionClass = $this->getExceptionClass();
-            throw new $exceptionClass(
-                'Service ' . $name . ' was not found in the DI container'
-            );
-        }
-
-        if ($this->container instanceof DiInterface) {
-            /** @var T */
-            return $this->container->getShared($definition);
-        }
-
-        /** @var T */
-        return $this->container->get($definition);
     }
 
     /**

@@ -25,8 +25,8 @@ namespace Phalcon\Queue;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Queue\Context as ContextInterface;
 use Phalcon\Contracts\Queue\QueueTypes;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Queue\Exceptions\Exception;
-use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**

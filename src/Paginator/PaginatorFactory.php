@@ -16,12 +16,12 @@ namespace Phalcon\Paginator;
 use Phalcon\Config\Config;
 use Phalcon\Contracts\Paginator\PaginatorTypes;
 use Phalcon\Factory\AbstractFactory;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Paginator\Adapter\AdapterInterface;
 use Phalcon\Paginator\Adapter\Model;
 use Phalcon\Paginator\Adapter\NativeArray;
 use Phalcon\Paginator\Adapter\QueryBuilder;
 use Phalcon\Paginator\Adapter\QueryBuilderCursor;
-use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**

@@ -17,9 +17,9 @@ use Phalcon\Auth\Access\AccessLocator;
 use Phalcon\Auth\Manager;
 
 /**
- * A manager that declares the access factory with the cphalcon type
+ * A manager that declares the access locator with the cphalcon type
  */
 class FakeManagerRedeclared extends Manager
 {
-    protected ?AccessLocator $accessFactory;
+    protected ?AccessLocator $accessLocator;
 }
