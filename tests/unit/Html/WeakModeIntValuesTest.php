@@ -18,7 +18,7 @@ use Phalcon\Html\Helper\Input\Select\ResultsetData;
 use Phalcon\Html\Link\EvolvableLink;
 use Phalcon\Html\Link\Link;
 use Phalcon\Html\Link\LinkProvider;
-use Phalcon\Html\TagFactory;
+use Phalcon\Html\TagLocator;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Tests\Unit\Html\Helper\Input\Select\Fake\FakeResultset;
 use stdClass;
@@ -61,7 +61,7 @@ final class WeakModeIntValuesTest extends AbstractUnitTestCase
      */
     public function testHtmlHelperInputTextareaValueInt(): void
     {
-        $factory = new TagFactory(new Escaper());
+        $factory = new TagLocator(new Escaper());
 
         $this->assertSame(
             '<textarea id="bio" name="bio">123</textarea>',
@@ -96,9 +96,9 @@ final class WeakModeIntValuesTest extends AbstractUnitTestCase
      * @author Phalcon Team <team@phalcon.io>
      * @since  2026-11-20
      */
-    public function testHtmlTagFactoryServicesIntName(): void
+    public function testHtmlTagLocatorServicesIntName(): void
     {
-        $factory = new TagFactory(
+        $factory = new TagLocator(
             new Escaper(),
             [
                 '5' => function () {

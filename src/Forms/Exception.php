@@ -21,7 +21,7 @@ class Exception extends \Exception
     public static function tagFactoryNotFound(): self
     {
         return new self(
-            "A TagFactory must be provided via setTagFactory() or through a parent Form"
+            "A TagLocator must be provided via setTagFactory() or through a parent Form"
         );
     }
 

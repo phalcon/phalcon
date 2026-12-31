@@ -198,7 +198,7 @@ parameters:
         # signature. The 45 other entries carry their shapes.
         -
             message: "#PHPDoc tag @method for method input(Checkbox|Radio)Group\\(\\) parameter \\#\\d+ \\$\\w+ with no value type specified in iterable type array#"
-            path: ../src/Html/TagFactory.php
+            path: ../src/Html/TagLocator.php
             reportUnmatched: false
         # `invokeRule()` gets the rule that `allow()` or `deny()` stored, which
         # is any `callable`. `ReflectionFunction` takes only `Closure|string`,
@@ -218,12 +218,12 @@ parameters:
                 - ../src/ADR/Router/AttributeFilter.php
                 - ../src/ADR/Router/Router.php
             reportUnmatched: false
-        # `newInstance()` is a service locator returning `object`. Every helper
+        # `getInstance()` is a service locator returning `object`. Every helper
         # it builds is invokable, but the registry is keyed by service name, so
         # the `__invoke()` on the resolved instance cannot be proven statically.
         -
             message: "#Parameter \\#1 \\$callback of function call_user_func_array expects callable\\(\\): mixed, array\\{object, '__invoke'\\} given#"
-            path: ../src/Html/TagFactory.php
+            path: ../src/Html/TagLocator.php
             reportUnmatched: false
         # The loaders only prove that the decoded document is an array. The
         # per-entry shape is checked in `ArrayLoader::validateDefinition()`,

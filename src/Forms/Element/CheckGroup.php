@@ -80,7 +80,7 @@ class CheckGroup extends AbstractElement
         /** @var html_attributes $merged */
         $merged  = array_merge($this->attributes, $attributes);
         /** @var CheckboxGroup $helper */
-        $helper  = $this->getLocalTagFactory()->newInstance('inputCheckboxGroup');
+        $helper  = $this->getLocalTagFactory()->getInstance('inputCheckboxGroup');
 
         return (string) $helper($this->name, $this->optionsValues, $value, $merged);
     }
