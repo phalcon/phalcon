@@ -18,6 +18,7 @@ use Iterator;
 use Phalcon\Contracts\Forms\FormsTypes;
 use Phalcon\Contracts\Forms\Schema;
 use Phalcon\Contracts\Html\HtmlTypes;
+use Phalcon\Contracts\Html\TagLocator;
 use Phalcon\Di\DiInterface;
 use Phalcon\Di\Injectable;
 use Phalcon\Filter\FilterInterface;
@@ -30,7 +31,6 @@ use Phalcon\Forms\Exceptions\InvalidEntity;
 use Phalcon\Forms\Exceptions\NoFormElements;
 use Phalcon\Html\Attributes;
 use Phalcon\Html\Attributes\AttributesInterface;
-use Phalcon\Html\TagFactory;
 use Phalcon\Messages\Messages;
 use Phalcon\Support\Settings;
 use Phalcon\Support\Traits\WeakTypesTrait;
@@ -101,7 +101,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
     protected int $position                    = 0;
 
-    protected ?TagFactory $tagFactory          = null;
+    protected ?TagLocator $tagFactory          = null;
 
     protected ?ValidationInterface $validation = null;
 
@@ -537,7 +537,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Returns the tagFactory object
      */
-    public function getTagFactory(): TagFactory | null
+    public function getTagFactory(): TagLocator | null
     {
         return $this->tagFactory;
     }
@@ -941,7 +941,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     /**
      * Sets the tagFactory for the form
      */
-    public function setTagFactory(TagFactory $tagFactory): static
+    public function setTagFactory(TagLocator $tagFactory): static
     {
         $this->tagFactory = $tagFactory;
 

@@ -15,6 +15,7 @@ namespace Phalcon\Forms\Element;
 
 use Phalcon\Contracts\Forms\FormsTypes;
 use Phalcon\Contracts\Html\HtmlTypes;
+use Phalcon\Contracts\Html\TagLocator;
 use Phalcon\Di\Di;
 use Phalcon\Di\DiInterface;
 use Phalcon\Filter\Validation\ValidatorInterface;
@@ -22,9 +23,9 @@ use Phalcon\Forms\Exception;
 use Phalcon\Forms\Exceptions\FormElementNameRequired;
 use Phalcon\Forms\Exceptions\InvalidFilterType;
 use Phalcon\Forms\Form;
-use Phalcon\Html\TagFactory;
 use Phalcon\Messages\MessageInterface;
 use Phalcon\Messages\Messages;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Stringable;
 
 /**
@@ -38,6 +39,8 @@ use Stringable;
  */
 abstract class AbstractElement implements ElementInterface
 {
+    use WeakTypesTrait;
+
     /**
      * @var forms_attributes
      */
@@ -63,7 +66,7 @@ abstract class AbstractElement implements ElementInterface
      */
     protected array $options                = [];
 
-    protected TagFactory | null $tagFactory = null;
+    protected TagLocator | null $tagFactory = null;
 
     /**
      * @var forms_validators
@@ -238,7 +241,7 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Returns the tagFactory; throws exception if not present
      */
-    public function getTagFactory(): TagFactory | null
+    public function getTagFactory(): TagLocator | null
     {
         return $this->tagFactory;
     }
@@ -309,9 +312,9 @@ abstract class AbstractElement implements ElementInterface
         /**
          * Check if there is an "id" attribute defined
          */
-        $tagFactory = $this->getLocalTagFactory();
+        $helper = $this->getLocalTagFactory()->getInstance('label');
         /** @var string $name */
-        $name       = $this->attributes["id"] ?? $this->name;
+        $name   = $this->attributes["id"] ?? $this->name;
 
         if (!isset($attributes["for"])) {
             $attributes["for"] = $name;
@@ -326,7 +329,10 @@ abstract class AbstractElement implements ElementInterface
             $labelName = $name;
         }
 
-        return $tagFactory->label($labelName, $attributes);
+        /** @var string $result */
+        $result = self::weakCallArray([$helper, '__invoke'], [$labelName, $attributes]);
+
+        return $result;
     }
 
     /**
@@ -337,9 +343,8 @@ abstract class AbstractElement implements ElementInterface
     public function render(array $attributes = []): string
     {
         /** @var scalar|null $value */
-        $value      = $this->getValue();
-        $method     = $this->method;
-        $tagFactory = $this->getLocalTagFactory();
+        $value  = $this->getValue();
+        $helper = $this->getLocalTagFactory()->getInstance($this->method);
 
         if (isset($attributes["value"])) {
             $value = $attributes["value"];
@@ -353,7 +358,7 @@ abstract class AbstractElement implements ElementInterface
         $merged = array_merge($this->attributes, $attributes);
 
         /** @var string|Stringable $result */
-        $result = $tagFactory->{$method}($this->name, $value, $merged);
+        $result = self::weakCallArray([$helper, '__invoke'], [$this->name, $value, $merged]);
 
         return (string)$result;
     }
@@ -454,9 +459,9 @@ abstract class AbstractElement implements ElementInterface
     }
 
     /**
-     * Sets the TagFactory
+     * Sets the TagLocator
      */
-    public function setTagFactory(TagFactory $tagFactory): static
+    public function setTagFactory(TagLocator $tagFactory): static
     {
         $this->tagFactory = $tagFactory;
 
@@ -490,11 +495,11 @@ abstract class AbstractElement implements ElementInterface
     /**
      * Returns the tagFactory; throws exception if not present
      */
-    protected function getLocalTagFactory(): TagFactory
+    protected function getLocalTagFactory(): TagLocator
     {
         if (null === $this->tagFactory) {
             /**
-             * Check the form for the TagFactory
+             * Check the form for the TagLocator
              */
             $tagFactory = $this->form?->getTagFactory();
 
@@ -506,7 +511,7 @@ abstract class AbstractElement implements ElementInterface
                 $container = Di::getDefault();
 
                 if (null !== $container && true === $container->has("tag")) {
-                    /** @var TagFactory $tagFactory */
+                    /** @var TagLocator $tagFactory */
                     $tagFactory = $container->getShared("tag");
                 }
             }

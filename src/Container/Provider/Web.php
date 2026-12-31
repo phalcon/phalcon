@@ -51,7 +51,7 @@ use Phalcon\Flash\Direct;
 use Phalcon\Flash\Session;
 use Phalcon\Html\Escaper;
 use Phalcon\Html\Escaper\EscaperInterface;
-use Phalcon\Html\TagFactory;
+use Phalcon\Html\TagLocator;
 use Phalcon\Http\Request;
 use Phalcon\Http\RequestInterface;
 use Phalcon\Http\Response;
@@ -134,7 +134,7 @@ class Web implements Provider
         $services->setAlias(AnnotationsMemory::class, 'annotationsMemory');
 
         $services->set(AssetsManager::class, AssetsManager::class)
-                 ->setArgument(0, LazyFactory::get(TagFactory::class));
+                 ->setArgument(0, LazyFactory::get(TagLocator::class));
         $services->setAlias(AssetsManager::class, 'assets');
 
         $services->set(Direct::class, Direct::class);
@@ -155,7 +155,7 @@ class Web implements Provider
         $services->set(Settings::class, Settings::class);
         $services->setAlias(Settings::class, 'settings');
 
-        $services->set(TagFactory::class, TagFactory::class);
-        $services->setAlias(TagFactory::class, 'tag');
+        $services->set(TagLocator::class, TagLocator::class);
+        $services->setAlias(TagLocator::class, 'tag');
     }
 }

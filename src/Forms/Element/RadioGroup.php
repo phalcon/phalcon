@@ -73,7 +73,7 @@ class RadioGroup extends AbstractElement
         /** @var html_attributes $merged */
         $merged = array_merge($this->attributes, $attributes);
         /** @var RadioGroupHelper $helper */
-        $helper = $this->getLocalTagFactory()->newInstance('inputRadioGroup');
+        $helper = $this->getLocalTagFactory()->getInstance('inputRadioGroup');
 
         return (string) $helper($this->name, $this->optionsValues, $value, $merged);
     }

@@ -16,7 +16,7 @@ namespace Phalcon\Tests\Unit\Assets;
 use Phalcon\Assets\Filters\None;
 use Phalcon\Assets\Manager;
 use Phalcon\Html\Escaper;
-use Phalcon\Html\TagFactory;
+use Phalcon\Html\TagLocator;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 
 /**
@@ -33,7 +33,7 @@ final class WeakModeIntValuesTest extends AbstractUnitTestCase
      */
     public function testAssetsManagerHrefAttributeInt(): void
     {
-        $manager = new Manager(new TagFactory(new Escaper()));
+        $manager = new Manager(new TagLocator(new Escaper()));
         $manager->useImplicitOutput(false);
         $manager->addCss('a.css', true, false, ['href' => 123]);
 
@@ -50,7 +50,7 @@ final class WeakModeIntValuesTest extends AbstractUnitTestCase
     public function testAssetsManagerTargetBasePathInt(): void
     {
         $manager = new Manager(
-            new TagFactory(new Escaper()),
+            new TagLocator(new Escaper()),
             ['targetBasePath' => 123]
         );
         $manager->useImplicitOutput(false);

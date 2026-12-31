@@ -19,6 +19,7 @@ namespace Phalcon\Html;
 
 use Closure;
 use Phalcon\Contracts\Html\HtmlTypes;
+use Phalcon\Contracts\Html\TagLocator as TagLocatorContract;
 use Phalcon\Html\Escaper\EscaperInterface;
 use Phalcon\Html\Exceptions\ServiceNotRegistered;
 use Phalcon\Html\Helper\Anchor;
@@ -64,7 +65,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  *
  * `__call()` resolves the named helper and dispatches to its `__invoke()`,
  * so each entry in the @method block below describes the result of calling
- * `$factory->serviceName(...)` rather than `newInstance("serviceName")`.
+ * `$locator->serviceName(...)` rather than `getInstance("serviceName")`.
  *
  * @phpstan-import-type html_attributes from HtmlTypes
  * @phpstan-import-type html_group_options from HtmlTypes
@@ -126,7 +127,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  * @method Ul            ulRaw(string $indent = '    ', string $delimiter = null, html_attributes $attributes = [])
  * @method string        voidTag(string $name, html_attributes $attributes = [])
  */
-class TagFactory
+class TagLocator implements TagLocatorContract
 {
     use WeakTypesTrait;
 
@@ -143,7 +144,7 @@ class TagFactory
     private readonly Doctype $doctype;
 
     /**
-     * TagFactory constructor.
+     * TagLocator constructor.
      *
      * `$services` maps a service name to a zero-arg Closure that returns the
      * helper instance.
@@ -173,27 +174,21 @@ class TagFactory
      */
     public function __call(string $name, array $arguments): mixed
     {
-        $helper    = $this->newInstance($name);
+        $helper    = $this->getInstance($name);
         $invokable = [$helper, '__invoke'];
 
         return self::weakCallArray($invokable, $arguments);
     }
 
-    public function has(string $name): bool
-    {
-        return isset($this->factories[$name]);
-    }
-
     /**
-     * Create or return a cached instance of the helper. The value of the
-     * factory is returned as it is, also when it is not an object, the same
-     * as cphalcon.
+     * Returns the helper for a name. The first call creates the object, and
+     * the next calls return the same object.
      *
      * @throws \Phalcon\Html\Exception
      *
      * @phpstan-return ($name is 'doctype' ? Doctype : object)
      */
-    public function newInstance(string $name): mixed
+    public function getInstance(string $name): object
     {
         if (!isset($this->factories[$name])) {
             throw new ServiceNotRegistered($name);
@@ -206,11 +201,16 @@ class TagFactory
         return $this->instances[$name];
     }
 
+    public function has(string $name): bool
+    {
+        return isset($this->factories[$name]);
+    }
+
     /**
      * Register a helper via a zero-argument Closure. The Closure is invoked on
-     * the first matching `newInstance()` call and its return value is cached.
+     * the first matching `getInstance()` call and its return value is cached.
      * Passing a new definition clears any cached instance so the next call to
-     * `newInstance()` rebuilds it.
+     * `getInstance()` rebuilds it.
      */
     public function set(string $name, Closure $definition): void
     {
@@ -231,60 +231,60 @@ class TagFactory
         $url      = $this->url;
 
         return [
-            'a'                  => fn () => new Anchor($escaper, $this->newInstance('doctype')),
-            'aRaw'               => fn () => new Anchor($escaper, $this->newInstance('doctype'), true),
-            'base'               => fn () => new Base($escaper, $this->newInstance('doctype')),
-            'body'               => fn () => new Body($escaper, $this->newInstance('doctype')),
+            'a'                  => fn () => new Anchor($escaper, $this->getInstance('doctype')),
+            'aRaw'               => fn () => new Anchor($escaper, $this->getInstance('doctype'), true),
+            'base'               => fn () => new Base($escaper, $this->getInstance('doctype')),
+            'body'               => fn () => new Body($escaper, $this->getInstance('doctype')),
             'breadcrumbs'        => fn () => new Breadcrumbs($escaper, $url),
-            'button'             => fn () => new Button($escaper, $this->newInstance('doctype')),
-            'buttonRaw'          => fn () => new Button($escaper, $this->newInstance('doctype'), true),
-            'close'              => fn () => new Close($escaper, $this->newInstance('doctype')),
+            'button'             => fn () => new Button($escaper, $this->getInstance('doctype')),
+            'buttonRaw'          => fn () => new Button($escaper, $this->getInstance('doctype'), true),
+            'close'              => fn () => new Close($escaper, $this->getInstance('doctype')),
             'doctype'            => fn () => $this->doctype,
-            'element'            => fn () => new Element($escaper, $this->newInstance('doctype')),
-            'elementRaw'         => fn () => new Element($escaper, $this->newInstance('doctype'), true),
-            'form'               => fn () => new Form($escaper, $this->newInstance('doctype')),
+            'element'            => fn () => new Element($escaper, $this->getInstance('doctype')),
+            'elementRaw'         => fn () => new Element($escaper, $this->getInstance('doctype'), true),
+            'form'               => fn () => new Form($escaper, $this->getInstance('doctype')),
             'friendlyTitle'      => fn () => new FriendlyTitle($escaper),
-            'img'                => fn () => new Img($escaper, $this->newInstance('doctype')),
-            'inputCheckbox'      => fn () => new Checkbox($escaper, $this->newInstance('doctype')),
-            'inputCheckboxGroup' => fn () => new CheckboxGroup($escaper, $this->newInstance('doctype')),
-            'inputColor'         => fn () => new Generic($escaper, $this->newInstance('doctype'), 'color'),
-            'inputDate'          => fn () => new Generic($escaper, $this->newInstance('doctype'), 'date'),
-            'inputDateTime'      => fn () => new Generic($escaper, $this->newInstance('doctype'), 'datetime'),
-            'inputDateTimeLocal' => fn () => new Generic($escaper, $this->newInstance('doctype'), 'datetime-local'),
-            'inputEmail'         => fn () => new Generic($escaper, $this->newInstance('doctype'), 'email'),
-            'inputFile'          => fn () => new Generic($escaper, $this->newInstance('doctype'), 'file'),
-            'inputHidden'        => fn () => new Generic($escaper, $this->newInstance('doctype'), 'hidden'),
-            'inputImage'         => fn () => new Generic($escaper, $this->newInstance('doctype'), 'image'),
-            'inputInput'         => fn () => new Generic($escaper, $this->newInstance('doctype')),
-            'inputMonth'         => fn () => new Generic($escaper, $this->newInstance('doctype'), 'month'),
-            'inputNumeric'       => fn () => new Generic($escaper, $this->newInstance('doctype'), 'number'),
-            'inputPassword'      => fn () => new Generic($escaper, $this->newInstance('doctype'), 'password'),
-            'inputRadio'         => fn () => new Radio($escaper, $this->newInstance('doctype')),
-            'inputRadioGroup'    => fn () => new RadioGroup($escaper, $this->newInstance('doctype')),
-            'inputRange'         => fn () => new Generic($escaper, $this->newInstance('doctype'), 'range'),
-            'inputSearch'        => fn () => new Generic($escaper, $this->newInstance('doctype'), 'search'),
-            'inputSelect'        => fn () => new Select($escaper, $this->newInstance('doctype')),
-            'inputSubmit'        => fn () => new Generic($escaper, $this->newInstance('doctype'), 'submit'),
-            'inputTel'           => fn () => new Generic($escaper, $this->newInstance('doctype'), 'tel'),
-            'inputText'          => fn () => new Generic($escaper, $this->newInstance('doctype'), 'text'),
-            'inputTextarea'      => fn () => new Textarea($escaper, $this->newInstance('doctype')),
-            'inputTime'          => fn () => new Generic($escaper, $this->newInstance('doctype'), 'time'),
-            'inputUrl'           => fn () => new Generic($escaper, $this->newInstance('doctype'), 'url'),
-            'inputWeek'          => fn () => new Generic($escaper, $this->newInstance('doctype'), 'week'),
-            'label'              => fn () => new Label($escaper, $this->newInstance('doctype')),
-            'labelRaw'           => fn () => new Label($escaper, $this->newInstance('doctype'), true),
-            'link'               => fn () => new Link($escaper, $this->newInstance('doctype')),
-            'meta'               => fn () => new Meta($escaper, $this->newInstance('doctype')),
-            'ol'                 => fn () => new Ol($escaper, $this->newInstance('doctype')),
-            'olRaw'              => fn () => new Ol($escaper, $this->newInstance('doctype'), true),
+            'img'                => fn () => new Img($escaper, $this->getInstance('doctype')),
+            'inputCheckbox'      => fn () => new Checkbox($escaper, $this->getInstance('doctype')),
+            'inputCheckboxGroup' => fn () => new CheckboxGroup($escaper, $this->getInstance('doctype')),
+            'inputColor'         => fn () => new Generic($escaper, $this->getInstance('doctype'), 'color'),
+            'inputDate'          => fn () => new Generic($escaper, $this->getInstance('doctype'), 'date'),
+            'inputDateTime'      => fn () => new Generic($escaper, $this->getInstance('doctype'), 'datetime'),
+            'inputDateTimeLocal' => fn () => new Generic($escaper, $this->getInstance('doctype'), 'datetime-local'),
+            'inputEmail'         => fn () => new Generic($escaper, $this->getInstance('doctype'), 'email'),
+            'inputFile'          => fn () => new Generic($escaper, $this->getInstance('doctype'), 'file'),
+            'inputHidden'        => fn () => new Generic($escaper, $this->getInstance('doctype'), 'hidden'),
+            'inputImage'         => fn () => new Generic($escaper, $this->getInstance('doctype'), 'image'),
+            'inputInput'         => fn () => new Generic($escaper, $this->getInstance('doctype')),
+            'inputMonth'         => fn () => new Generic($escaper, $this->getInstance('doctype'), 'month'),
+            'inputNumeric'       => fn () => new Generic($escaper, $this->getInstance('doctype'), 'number'),
+            'inputPassword'      => fn () => new Generic($escaper, $this->getInstance('doctype'), 'password'),
+            'inputRadio'         => fn () => new Radio($escaper, $this->getInstance('doctype')),
+            'inputRadioGroup'    => fn () => new RadioGroup($escaper, $this->getInstance('doctype')),
+            'inputRange'         => fn () => new Generic($escaper, $this->getInstance('doctype'), 'range'),
+            'inputSearch'        => fn () => new Generic($escaper, $this->getInstance('doctype'), 'search'),
+            'inputSelect'        => fn () => new Select($escaper, $this->getInstance('doctype')),
+            'inputSubmit'        => fn () => new Generic($escaper, $this->getInstance('doctype'), 'submit'),
+            'inputTel'           => fn () => new Generic($escaper, $this->getInstance('doctype'), 'tel'),
+            'inputText'          => fn () => new Generic($escaper, $this->getInstance('doctype'), 'text'),
+            'inputTextarea'      => fn () => new Textarea($escaper, $this->getInstance('doctype')),
+            'inputTime'          => fn () => new Generic($escaper, $this->getInstance('doctype'), 'time'),
+            'inputUrl'           => fn () => new Generic($escaper, $this->getInstance('doctype'), 'url'),
+            'inputWeek'          => fn () => new Generic($escaper, $this->getInstance('doctype'), 'week'),
+            'label'              => fn () => new Label($escaper, $this->getInstance('doctype')),
+            'labelRaw'           => fn () => new Label($escaper, $this->getInstance('doctype'), true),
+            'link'               => fn () => new Link($escaper, $this->getInstance('doctype')),
+            'meta'               => fn () => new Meta($escaper, $this->getInstance('doctype')),
+            'ol'                 => fn () => new Ol($escaper, $this->getInstance('doctype')),
+            'olRaw'              => fn () => new Ol($escaper, $this->getInstance('doctype'), true),
             'preload'            => fn () => new Preload($escaper, $response),
-            'script'             => fn () => new Script($escaper, $this->newInstance('doctype')),
-            'style'              => fn () => new Style($escaper, $this->newInstance('doctype')),
-            'tag'                => fn () => new Tag($escaper, $this->newInstance('doctype')),
-            'title'              => fn () => new Title($escaper, $this->newInstance('doctype')),
-            'ul'                 => fn () => new Ul($escaper, $this->newInstance('doctype')),
-            'ulRaw'              => fn () => new Ul($escaper, $this->newInstance('doctype'), true),
-            'voidTag'            => fn () => new VoidTag($escaper, $this->newInstance('doctype')),
+            'script'             => fn () => new Script($escaper, $this->getInstance('doctype')),
+            'style'              => fn () => new Style($escaper, $this->getInstance('doctype')),
+            'tag'                => fn () => new Tag($escaper, $this->getInstance('doctype')),
+            'title'              => fn () => new Title($escaper, $this->getInstance('doctype')),
+            'ul'                 => fn () => new Ul($escaper, $this->getInstance('doctype')),
+            'ulRaw'              => fn () => new Ul($escaper, $this->getInstance('doctype'), true),
+            'voidTag'            => fn () => new VoidTag($escaper, $this->getInstance('doctype')),
         ];
     }
 }

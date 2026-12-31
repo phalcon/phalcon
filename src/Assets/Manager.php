@@ -25,10 +25,11 @@ use Phalcon\Assets\Exceptions\TargetPathIsDirectory;
 use Phalcon\Assets\Inline\Css as InlineCss;
 use Phalcon\Assets\Inline\Js as InlineJs;
 use Phalcon\Contracts\Assets\AssetsTypes;
+use Phalcon\Contracts\Html\TagLocator;
 use Phalcon\Di\AbstractInjectionAware;
+use Phalcon\Html\Helper\Element;
 use Phalcon\Html\Helper\Link;
 use Phalcon\Html\Helper\Script;
-use Phalcon\Html\TagFactory;
 use Phalcon\Mvc\Url;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
@@ -69,7 +70,7 @@ class Manager extends AbstractInjectionAware
      * @param assets_options $options
      */
     public function __construct(
-        protected TagFactory $tagFactory,
+        protected TagLocator $tagFactory,
         protected array $options = []
     ) {
     }
@@ -588,6 +589,9 @@ class Manager extends AbstractInjectionAware
         $join          = $collection->getJoin();
 
         if (!empty($codes)) {
+            /** @var Element $helper */
+            $helper = $this->tagFactory->getInstance('element');
+
             /** @var Inline $code */
             foreach ($codes as $code) {
                 $attributes = $code->getAttributes();
@@ -602,7 +606,7 @@ class Manager extends AbstractInjectionAware
                 if (true === $join) {
                     $joinedContent .= $content;
                 } else {
-                    $html .= $this->tagFactory->element(
+                    $html .= $helper(
                         $type,
                         $content,
                         $attributes,
@@ -612,7 +616,7 @@ class Manager extends AbstractInjectionAware
             }
 
             if (true === $join) {
-                $html .= $this->tagFactory->element(
+                $html .= $helper(
                     $type,
                     $joinedContent,
                     $attributes,
@@ -1020,7 +1024,7 @@ class Manager extends AbstractInjectionAware
         }
 
         /** @var Link|Script $helper */
-        $helper = $this->tagFactory->newInstance($helperClass);
+        $helper = $this->tagFactory->getInstance($helperClass);
 
         $helper->__invoke(""); // no indentation
         /** @var assets_parameters $params */
