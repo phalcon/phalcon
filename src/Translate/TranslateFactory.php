@@ -16,7 +16,7 @@ namespace Phalcon\Translate;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Translate\TranslateTypes;
 use Phalcon\Factory\AbstractFactory;
-use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Translate\Adapter\AdapterInterface;
 use Phalcon\Translate\Adapter\Csv;

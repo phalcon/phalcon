@@ -16,7 +16,7 @@ namespace Phalcon\Cache;
 use Phalcon\Cache\Exception\Exception;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Storage\StorageTypes;
-use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**

@@ -14,10 +14,10 @@ declare(strict_types=1);
 namespace Phalcon\Mvc\Router;
 
 use Phalcon\Config\ConfigInterface;
+use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Mvc\Router;
 use Phalcon\Mvc\Router\Exceptions\InvalidRouterFactoryConfig;
 use Phalcon\Mvc\RouterInterface;
-use Phalcon\Support\Traits\ConfigTrait;
 
 /**
  * Phalcon\Mvc\Router\RouterFactory
