@@ -2413,6 +2413,18 @@ message = "Unsafe `new $class_name`: constructor of `Exception` is not final and
 count = 1
 
 [[issues]]
+file = "src/Factory/Traits/ConfigTrait.php"
+code = "mixed-assignment"
+message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
+count = 1
+
+[[issues]]
+file = "src/Factory/Traits/ConfigTrait.php"
+code = "unsafe-instantiation"
+message = "Unsafe `new $class_name`: constructor of `Exception` is not final and its signature might change in child classes, potentially leading to runtime errors."
+count = 3
+
+[[issues]]
 file = "src/Filter/Filter.php"
 code = "missing-return-type"
 message = "Function `__call` is missing a return type hint."
@@ -7084,13 +7096,13 @@ count = 1
 file = "src/Support/AbstractLocator.php"
 code = "too-many-arguments"
 message = "Class `Throwable` has no `__construct` method, but arguments were provided to `new`."
-count = 3
+count = 2
 
 [[issues]]
 file = "src/Support/AbstractLocator.php"
 code = "unsafe-instantiation"
 message = "Potentially unsafe instantiation: `class-string<Throwable>` may contain the interface `Throwable` itself, which cannot be instantiated."
-count = 3
+count = 2
 
 [[issues]]
 file = "src/Support/Collection.php"
@@ -7367,18 +7379,6 @@ file = "src/Support/Registry.php"
 code = "incompatible-parameter-type"
 message = 'Parameter `$element` of `Phalcon\Support\Registry::offsetunset()` expects type `int|string` but parent `Phalcon\Support\Collection\Traits\ArrayAccessTrait::offsetunset()` expects type `mixed`'
 count = 1
-
-[[issues]]
-file = "src/Support/Traits/ConfigTrait.php"
-code = "mixed-assignment"
-message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
-count = 1
-
-[[issues]]
-file = "src/Support/Traits/ConfigTrait.php"
-code = "unsafe-instantiation"
-message = "Unsafe `new $class_name`: constructor of `Exception` is not final and its signature might change in child classes, potentially leading to runtime errors."
-count = 3
 
 [[issues]]
 file = "src/Support/Traits/WeakTypesTrait.php"
