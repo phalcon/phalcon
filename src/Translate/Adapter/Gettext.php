@@ -25,6 +25,7 @@ use function array_merge;
 use function dngettext;
 use function gettext;
 use function is_array;
+use function is_string;
 use function ngettext;
 use function putenv;
 use function setlocale;
@@ -37,8 +38,10 @@ use const LC_ALL;
  *
  * ```php
  * use Phalcon\Translate\Adapter\Gettext;
+ * use Phalcon\Translate\InterpolatorFactory;
  *
  * $adapter = new Gettext(
+ *     new InterpolatorFactory(),
  *     [
  *         "locale"        => "de_DE.UTF-8",
  *         "defaultDomain" => "translations",
@@ -304,11 +307,13 @@ class Gettext extends AbstractAdapter
 
         $options = array_merge($this->getOptionsDefault(), $options);
 
-        self::weakCallMethod(
-            $this,
-            'setLocale',
-            [$options['category'], $options['locale']]
-        );
+        $locale = $options['locale'];
+
+        if (is_string($locale)) {
+            $locale = [$locale];
+        }
+
+        self::weakCallMethod($this, 'setLocale', [$options['category'], $locale]);
         self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
         $this->setDirectory($options['directory']);
         self::weakCall($this, 'setDomain', $options['defaultDomain']);
