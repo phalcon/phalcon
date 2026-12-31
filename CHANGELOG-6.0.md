@@ -22,6 +22,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Support\Registry::filter()`, `map()`, `sort()` and `where()` losing the case-sensitive keys of an unserialized registry. [#17867](https://github.com/phalcon/cphalcon/issues/17867)
 - `Phalcon\Html\Helper\Input\Checkbox` rendering the `unchecked` value in a `<hidden>` tag, which browsers do not send, and ignoring an `unchecked` value of `0`. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
 - `Phalcon\Html\Helper\Breadcrumbs::add()` overwriting an existing item after a call to `remove()`. [#17876](https://github.com/phalcon/cphalcon/issues/17876)
+- `Phalcon\Filter\Validation\Validator\File\AbstractFile::getFileSizeInBytes()` ignoring a lowercase unit, such as `2mb`. [#17899](https://github.com/phalcon/cphalcon/issues/17899)
 
 ### Removed
 
