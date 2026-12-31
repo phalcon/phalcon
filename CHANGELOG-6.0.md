@@ -10,7 +10,10 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Fixed
 
+- `Phalcon\ADR\Container\AdrProvider`, `Phalcon\Container\Provider\Cli` and `Phalcon\Container\Provider\Web` giving a second object for the class name of a service. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
 - `Phalcon\Config\Config::filter()`, `map()`, `sort()` and `where()` throwing `InvalidValueType` for a config with a type and nested items. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
+- `Phalcon\Container\Container` not using the default value of an optional parameter when it cannot create the class. [#17905](https://github.com/phalcon/cphalcon/issues/17905)
+- `Phalcon\Container\Container::set()` and the other methods for definitions and instances ignoring an alias. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
 - `Phalcon\Filter\Validation\Validator\File\AbstractFile::getFileSizeInBytes()` ignoring a lowercase unit, such as `2mb`. [#17899](https://github.com/phalcon/cphalcon/issues/17899)
 - `Phalcon\Forms\Form::bind()` failing with a PHP error for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Forms\Form::isValid()` using the earlier data for an empty array, and not using the entity of the form for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
@@ -28,6 +31,8 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 
 ### Upgrade Notes
 
+- `Phalcon\Container\Container` with `Phalcon\ADR\Container\AdrProvider`, `Phalcon\Container\Provider\Cli` or `Phalcon\Container\Provider\Web` now gives the same object for the class name of a service, such as `Phalcon\Http\Response`, and for its interface. Before, the class name gave a second object. If you bind the interface to a class that does not extend the Phalcon class, a constructor that has the Phalcon class as the type now throws a `TypeError`: call `unsetAlias()` with the Phalcon class to get the second object again. If your code has `setAlias(Response::class, ResponseInterface::class)`, remove this line, because it now throws `CircularAliasFound`. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
+- `Phalcon\Container\Container::set()`, `setDefinition()` and `setInstance()` with the name of an alias now change the service that the alias names. Before, the container ignored the new service. The `get`, `has` and `unset` methods for definitions and instances now also follow an alias. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
 - `Phalcon\Container\Resolver\Lazy\ArrayValues::merge()` and the `joins` of `Phalcon\Db\Dialect::select()` now give a PHP warning for a value that is not iterable, such as `null`, and skip it, as with `foreach`. Before, they threw an `Exception` with the message "The argument is not initialized or iterable()". [#17866](https://github.com/phalcon/cphalcon/issues/17866)
 - `Phalcon\Forms\Form::bind()` now throws `Phalcon\Forms\Exceptions\InvalidEntity` for an entity that is not an object. Before, it gave a PHP `Error`. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Forms\Form::isValid()` now validates an empty array, and uses the entity of the form if the given entity is not an object. Before, it used the data of the earlier `bind()` for an empty array, and gave a PHP `Error` for such an entity. [#17868](https://github.com/phalcon/cphalcon/issues/17868)

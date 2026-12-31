@@ -138,7 +138,8 @@ class Resolver implements ResolverService
     }
 
     /**
-     * Resolve parameters
+     * Resolve a parameter. An optional parameter gets its default value when
+     * its class is not registered and the container cannot create it.
      *
      * @throws CannotResolveParameter
      * @throws ReflectionException
@@ -153,8 +154,23 @@ class Resolver implements ResolverService
             $typeName = $type->getName();
 
             if (method_exists($ioc, 'has') && $ioc->has($typeName)) {
-                /** @var Collection $ioc */
-                return $ioc->get($typeName);
+                try {
+                    /** @var Collection $ioc */
+                    return $ioc->get($typeName);
+                } catch (CannotResolveParameter $exception) {
+                    /**
+                     * Do not hide an error in a registered service
+                     *
+                     * @var object $ioc
+                     */
+                    if (
+                        !$parameter->isOptional()
+                        || !($ioc instanceof Collection)
+                        || $ioc->hasDefinition($typeName)
+                    ) {
+                        throw $exception;
+                    }
+                }
             }
         }
 
