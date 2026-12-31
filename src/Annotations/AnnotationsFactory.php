@@ -58,10 +58,8 @@ class AnnotationsFactory extends AbstractFactory
      * @throws \Exception
      *
      * @phpstan-param array<string, mixed>|ConfigInterface $config
-     *
-     * @return AdapterInterface
      */
-    public function load(mixed $config)
+    public function load(mixed $config): AdapterInterface
     {
         /** @var AdapterInterface */
         return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
