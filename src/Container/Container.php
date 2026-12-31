@@ -53,6 +53,7 @@ use Phalcon\Contracts\Container\ContainerTypes;
 use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Contracts\Container\Service\Enumerable;
 use ReflectionException;
+use Throwable;
 
 use function array_key_exists;
 use function class_exists;
@@ -227,10 +228,13 @@ class Container implements Collection, Enumerable
     /**
      * Return the service definition
      *
+     * @throws CircularAliasFound
      * @throws ServiceNotFound
      */
     public function getDefinition(string $name): ServiceDefinition
     {
+        $name = $this->resolveAlias($name);
+
         if (!array_key_exists($name, $this->services)) {
             throw new ServiceNotFound($name);
         }
@@ -241,10 +245,13 @@ class Container implements Collection, Enumerable
     /**
      * Return a stored instance
      *
+     * @throws CircularAliasFound
      * @throws InstanceNotFound
      */
     public function getInstance(string $name): object
     {
+        $name = $this->resolveAlias($name);
+
         if (!array_key_exists($name, $this->instances)) {
             throw new InstanceNotFound($name);
         }
@@ -335,17 +342,25 @@ class Container implements Collection, Enumerable
 
     /**
      * Does the service have a definition
+     *
+     * @throws CircularAliasFound
      */
     public function hasDefinition(string $name): bool
     {
+        $name = $this->resolveAlias($name);
+
         return array_key_exists($name, $this->services);
     }
 
     /**
      * Does the service have an instance
+     *
+     * @throws CircularAliasFound
      */
     public function hasInstance(string $name): bool
     {
+        $name = $this->resolveAlias($name);
+
         return array_key_exists($name, $this->instances);
     }
 
@@ -400,12 +415,18 @@ class Container implements Collection, Enumerable
     }
 
     /**
-     * Set a service
+     * Set a service. If the name is an alias, this replaces the service that
+     * the alias names.
      *
+     * @throws CircularAliasFound
      * @throws NoProcessorFound
      */
     public function set(string $name, mixed $definition): ServiceDefinition
     {
+        if (array_key_exists($name, $this->aliases)) {
+            $name = $this->resolveAlias($name);
+        }
+
         $processor = $this->findProcessor($definition);
         $def       = $processor->process($name, $definition, $this);
         $def->setContainer($this);
@@ -447,9 +468,13 @@ class Container implements Collection, Enumerable
 
     /**
      * Set a definition
+     *
+     * @throws CircularAliasFound
      */
     public function setDefinition(string $name, ServiceDefinition $definition): static
     {
+        $name = $this->resolveAlias($name);
+
         $this->services[$name] = $definition;
 
         return $this;
@@ -457,9 +482,13 @@ class Container implements Collection, Enumerable
 
     /**
      * Set an instance
+     *
+     * @throws CircularAliasFound
      */
     public function setInstance(string $name, object $instance, string $lifetime): static
     {
+        $name = $this->resolveAlias($name);
+
         $this->instances[$name]         = $instance;
         $this->instanceLifetimes[$name] = $lifetime;
 
@@ -500,17 +529,25 @@ class Container implements Collection, Enumerable
 
     /**
      * Remove a definition
+     *
+     * @throws CircularAliasFound
      */
     public function unsetDefinition(string $name): void
     {
+        $name = $this->resolveAlias($name);
+
         unset($this->services[$name]);
     }
 
     /**
      * Remove an instance
+     *
+     * @throws CircularAliasFound
      */
     public function unsetInstance(string $name): void
     {
+        $name = $this->resolveAlias($name);
+
         unset($this->instances[$name], $this->instanceLifetimes[$name]);
     }
 
@@ -595,6 +632,18 @@ class Container implements Collection, Enumerable
         if (!array_key_exists($name, $this->services)) {
             if ($this->autowire && class_exists($name)) {
                 $this->set($name, $name);
+
+                /**
+                 * Remove the definition when its parameters do not resolve.
+                 * If it stays, the class looks like a registered service.
+                 */
+                try {
+                    $this->services[$name]->freeze($this);
+                } catch (Throwable $exception) {
+                    unset($this->services[$name]);
+
+                    throw $exception;
+                }
             } else {
                 throw new ServiceNotFound($name);
             }
