@@ -17,7 +17,7 @@ use DateTimeZone;
 use Exception as BaseException;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Logger\LoggerTypes;
-use Phalcon\Contracts\Time\Clock\Clock;
+use Phalcon\Contracts\Time\Clock;
 use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 

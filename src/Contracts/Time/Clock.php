@@ -16,7 +16,7 @@
 
 declare(strict_types=1);
 
-namespace Phalcon\Contracts\Time\Clock;
+namespace Phalcon\Contracts\Time;
 
 use DateTimeImmutable;
 
