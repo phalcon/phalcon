@@ -57,7 +57,7 @@ use Phalcon\Mvc\Model\MetaDataInterface;
 use Phalcon\Mvc\Model\Transaction\Manager as TransactionManager;
 use Phalcon\Mvc\Model\Transaction\ManagerInterface as TransactionManagerInterface;
 use Phalcon\Storage\SerializerFactory;
-use Phalcon\Support\HelperFactory;
+use Phalcon\Support\HelperLocator;
 use Phalcon\Support\Settings;
 
 class Cli implements Provider
@@ -104,8 +104,8 @@ class Cli implements Provider
         $services->set(AnnotationsMemory::class, AnnotationsMemory::class);
         $services->setAlias(AnnotationsMemory::class, 'annotationsMemory');
 
-        $services->set(HelperFactory::class, HelperFactory::class);
-        $services->setAlias(HelperFactory::class, 'helper');
+        $services->set(HelperLocator::class, HelperLocator::class);
+        $services->setAlias(HelperLocator::class, 'helper');
 
         $services->bind(SecurityContract::class, Security::class);
         $services->setAlias(SecurityContract::class, 'security');

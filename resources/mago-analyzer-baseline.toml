@@ -7381,13 +7381,7 @@ message = "Reference created from a previously undefined variable `$matches`."
 count = 1
 
 [[issues]]
-file = "src/Support/HelperFactory.php"
-code = "missing-return-type"
-message = "Function `newInstance` is missing a return type hint."
-count = 1
-
-[[issues]]
-file = "src/Support/HelperFactory.php"
+file = "src/Support/HelperLocator.php"
 code = "unknown-class-instantiation"
 message = "Cannot determine the concrete class for instantiation."
 count = 1
