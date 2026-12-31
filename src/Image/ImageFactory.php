@@ -20,6 +20,7 @@ use Phalcon\Factory\AbstractFactory;
 use Phalcon\Image\Adapter\AdapterInterface;
 use Phalcon\Image\Adapter\Gd;
 use Phalcon\Image\Adapter\Imagick;
+use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
@@ -30,6 +31,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  */
 class ImageFactory extends AbstractFactory
 {
+    use ConfigTrait;
     use WeakTypesTrait;
 
     /**

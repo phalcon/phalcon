@@ -21,6 +21,7 @@ use Phalcon\Paginator\Adapter\Model;
 use Phalcon\Paginator\Adapter\NativeArray;
 use Phalcon\Paginator\Adapter\QueryBuilder;
 use Phalcon\Paginator\Adapter\QueryBuilderCursor;
+use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
@@ -30,6 +31,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  */
 class PaginatorFactory extends AbstractFactory
 {
+    use ConfigTrait;
     use WeakTypesTrait;
 
     /**
@@ -69,17 +71,8 @@ class PaginatorFactory extends AbstractFactory
      */
     public function load(mixed $config): AdapterInterface
     {
-        $config = $this->checkConfig($config);
-        $config = $this->checkConfigElement($config, "adapter");
-
-        /** @var string $name */
-        $name = $config["adapter"];
-
-        /** @var paginator_config $options */
-        $options = $config["options"] ?? [];
-
         /** @var AdapterInterface */
-        return self::weakCallMethod($this, 'newInstance', [$name, $options]);
+        return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
     /**

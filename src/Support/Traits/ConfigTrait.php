@@ -13,8 +13,8 @@ declare(strict_types=1);
 
 namespace Phalcon\Support\Traits;
 
+use Exception;
 use Phalcon\Config\ConfigInterface;
-use Throwable;
 
 use function is_array;
 
@@ -69,7 +69,28 @@ trait ConfigTrait
     /**
      * Returns the exception class for the factory
      *
-     * @return class-string<Throwable>
+     * @return class-string<Exception>
      */
     abstract protected function getExceptionClass(): string;
+
+    /**
+     * Returns the name and the options from the factory configuration. The
+     * options are optional, but they must be an array.
+     *
+     * @return array{mixed, array<array-key, mixed>}
+     */
+    protected function getNameAndOptions(mixed $config, string $element = 'adapter'): array
+    {
+        $config  = $this->checkConfigElement($this->checkConfig($config), $element);
+        $options = $config['options'] ?? [];
+
+        if (!is_array($options)) {
+            $exception = $this->getExceptionClass();
+            throw new $exception(
+                "The 'options' element of the factory config parameter must be an array."
+            );
+        }
+
+        return [$config[$element], $options];
+    }
 }

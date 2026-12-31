@@ -25,11 +25,9 @@ namespace Phalcon\Queue;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Queue\Context as ContextInterface;
 use Phalcon\Contracts\Queue\QueueTypes;
-use Phalcon\Factory\AbstractConfigFactory;
 use Phalcon\Queue\Exceptions\Exception;
-
-use function is_array;
-use function is_scalar;
+use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * Builds a queue Context from the standard Phalcon config shape. Mirrors
@@ -37,8 +35,11 @@ use function is_scalar;
  *
  * @phpstan-import-type queue_connection_options from QueueTypes
  */
-class QueueFactory extends AbstractConfigFactory
+class QueueFactory
 {
+    use ConfigTrait;
+    use WeakTypesTrait;
+
     protected AdapterFactory $adapterFactory;
 
     /**
@@ -60,21 +61,8 @@ class QueueFactory extends AbstractConfigFactory
      */
     public function load(mixed $config): ContextInterface
     {
-        $config  = $this->checkConfig($config);
-        $config  = $this->checkConfigElement($config, "adapter");
-        $name    = $config["adapter"];
-        $options = $config["options"] ?? [];
-
-        if (!is_array($options)) {
-            $options = [];
-        }
-
-        /** @phpstan-var queue_connection_options $options */
-
-        return $this->newInstance(
-            is_scalar($name) ? (string) $name : "",
-            $options
-        );
+        /** @var ContextInterface */
+        return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
     /**

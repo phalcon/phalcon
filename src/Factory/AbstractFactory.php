@@ -13,17 +13,16 @@ declare(strict_types=1);
 
 namespace Phalcon\Factory;
 
+use Exception;
 use Phalcon\Contracts\Factory\FactoryTypes;
 
-use function array_diff_key;
 use function array_merge;
 use function array_replace;
 
 /**
- * @phpstan-import-type factory_instances from FactoryTypes
  * @phpstan-import-type factory_services from FactoryTypes
  */
-abstract class AbstractFactory extends AbstractConfigFactory
+abstract class AbstractFactory
 {
     /**
      * @phpstan-var factory_services
@@ -31,9 +30,11 @@ abstract class AbstractFactory extends AbstractConfigFactory
     protected array $mapper = [];
 
     /**
-     * @phpstan-var factory_instances
+     * Returns the exception class for the factory
+     *
+     * @return class-string<Exception>
      */
-    protected array $services = [];
+    abstract protected function getExceptionClass(): string;
 
     /**
      * Checks if a service exists and throws an exception
@@ -41,7 +42,8 @@ abstract class AbstractFactory extends AbstractConfigFactory
     protected function getService(string $name): mixed
     {
         if (!isset($this->mapper[$name])) {
-            throw $this->getException(
+            $exception = $this->getExceptionClass();
+            throw new $exception(
                 "Service " . $name . " is not registered"
             );
         }
@@ -65,9 +67,5 @@ abstract class AbstractFactory extends AbstractConfigFactory
     {
         $adapters     = array_merge($this->getServices(), $services);
         $this->mapper = array_replace($this->mapper, $adapters);
-
-        if (!empty($this->services)) {
-            $this->services = array_diff_key($this->services, $adapters);
-        }
     }
 }

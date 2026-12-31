@@ -22,14 +22,15 @@ use Phalcon\Db\Adapter\Pdo\Sqlite;
 use Phalcon\Db\Exception;
 use Phalcon\Factory\AbstractFactory;
 use Phalcon\Support\Exception as SupportException;
+use Phalcon\Support\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
  * @phpstan-import-type db_descriptor from DbTypes
- * @phpstan-import-type db_factory_config from DbTypes
  */
 class PdoFactory extends AbstractFactory
 {
+    use ConfigTrait;
     use WeakTypesTrait;
 
     /**
@@ -65,18 +66,8 @@ class PdoFactory extends AbstractFactory
      */
     public function load(mixed $config): AdapterInterface
     {
-        $config = $this->checkConfig($config);
-
-        /** @phpstan-var db_factory_config $config */
-        $config = $this->checkConfigElement($config, "adapter");
-        $name   = $config["adapter"];
-
-        unset($config["adapter"]);
-
-        $options = $config["options"] ?? [];
-
         /** @var AdapterInterface */
-        return self::weakCallMethod($this, 'newInstance', [$name, $options]);
+        return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
     /**

@@ -16,6 +16,8 @@ namespace Phalcon\Translate;
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Translate\TranslateTypes;
 use Phalcon\Factory\AbstractFactory;
+use Phalcon\Support\Traits\ConfigTrait;
+use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Translate\Adapter\AdapterInterface;
 use Phalcon\Translate\Adapter\Csv;
 use Phalcon\Translate\Adapter\Gettext;
@@ -29,6 +31,9 @@ use Phalcon\Translate\Exceptions\TranslatorNotRegistered;
  */
 class TranslateFactory extends AbstractFactory
 {
+    use ConfigTrait;
+    use WeakTypesTrait;
+
     /**
      * @phpstan-param array<string, string> $services
      */
@@ -48,17 +53,8 @@ class TranslateFactory extends AbstractFactory
      */
     public function load(mixed $config): AdapterInterface
     {
-        $config = $this->checkConfig($config);
-
-        /** @phpstan-var translate_factory_config $config */
-        $config = $this->checkConfigElement($config, "adapter");
-
-        $name = (string)$config['adapter'];
-
-        /** @var array<string, mixed> $options */
-        $options = isset($config['options']) ? (array)$config['options'] : [];
-
-        return $this->newInstance($name, $options);
+        /** @var AdapterInterface */
+        return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
     /**
