@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Encryption\Security\JWT;
 
 use Phalcon\Contracts\Encryption\EncryptionTypes;
-use Phalcon\Contracts\Time\Clock\Clock;
+use Phalcon\Contracts\Time\Clock;
 use Phalcon\Encryption\Security\JWT\Exceptions\InvalidAudienceType;
 use Phalcon\Encryption\Security\JWT\Exceptions\ValidatorException;
 use Phalcon\Encryption\Security\JWT\Signer\SignerInterface;

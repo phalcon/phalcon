@@ -14,7 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Contracts\Logger;
 
 use DateTimeZone;
-use Phalcon\Contracts\Time\Clock\Clock;
+use Phalcon\Contracts\Time\Clock;
 use Phalcon\Logger\Adapter\AdapterInterface;
 use Phalcon\Logger\Item;
 
