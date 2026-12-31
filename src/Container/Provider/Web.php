@@ -71,7 +71,7 @@ use Phalcon\Mvc\RouterInterface;
 use Phalcon\Mvc\Url;
 use Phalcon\Mvc\Url\UrlInterface;
 use Phalcon\Storage\SerializerFactory;
-use Phalcon\Support\HelperFactory;
+use Phalcon\Support\HelperLocator;
 use Phalcon\Support\Settings;
 
 class Web implements Provider
@@ -140,8 +140,8 @@ class Web implements Provider
         $services->set(Direct::class, Direct::class);
         $services->setAlias(Direct::class, 'flash');
 
-        $services->set(HelperFactory::class, HelperFactory::class);
-        $services->setAlias(HelperFactory::class, 'helper');
+        $services->set(HelperLocator::class, HelperLocator::class);
+        $services->setAlias(HelperLocator::class, 'helper');
 
         $services->bind(SecurityContract::class, Security::class);
         $services->setAlias(SecurityContract::class, 'security');

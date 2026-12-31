@@ -44,7 +44,7 @@ use Phalcon\Mvc\Url\UrlInterface;
 use Phalcon\Session\Bag;
 use Phalcon\Session\BagInterface;
 use Phalcon\Session\ManagerInterface as SessionManager;
-use Phalcon\Support\HelperFactory;
+use Phalcon\Support\HelperLocator;
 use Phalcon\Support\Settings;
 use stdClass;
 
@@ -64,7 +64,7 @@ use stdClass;
  * @property Direct                                        $flash
  * @property Session                                       $flashSession
  * @property Filter|FilterInterface                        $filter
- * @property HelperFactory                                 $helper
+ * @property HelperLocator                                 $helper
  * @property Bag|BagInterface                              $persistent
  * @property Request|RequestInterface                      $request
  * @property Response|ResponseInterface                    $response

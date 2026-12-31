@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Phalcon\Support;
 
+use Phalcon\Contracts\Factory\FactoryTypes;
 use Phalcon\Contracts\Support\SupportTypes;
 use Phalcon\Factory\AbstractFactory;
 use Phalcon\Support\Helper\Arr\Blacklist;
@@ -77,8 +78,9 @@ use Phalcon\Support\Helper\Str\Upper;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 /**
- * ServiceLocator implementation for helpers
+ * Locator for the helpers. It gives the same object for the same name.
  *
+ * @phpstan-import-type factory_services from FactoryTypes
  * @phpstan-import-type support_collection from SupportTypes
  * @phpstan-import-type support_helper_services from SupportTypes
  * @phpstan-import-type support_group_return from SupportTypes
@@ -143,9 +145,14 @@ use Phalcon\Support\Traits\WeakTypesTrait;
  * @method string               upper(string $text, string $encoding = 'UTF-8')
  * @method support_collection   whitelist(support_collection $collection, support_collection $whiteList)
  */
-class HelperFactory extends AbstractFactory
+class HelperLocator extends AbstractFactory
 {
     use WeakTypesTrait;
+
+    /**
+     * @var array<string, object>
+     */
+    protected array $instances = [];
 
     /**
      * Constructor.
@@ -164,28 +171,28 @@ class HelperFactory extends AbstractFactory
      */
     public function __call(string $name, array $arguments): mixed
     {
-        $helper    = $this->newInstance($name);
+        $helper    = $this->getInstance($name);
         $invokable = [$helper, '__invoke'];
 
         return self::weakCallArray($invokable, $arguments);
     }
 
     /**
-     * @return object
+     * Returns the helper with this name. The first call makes the object, the
+     * next calls return the same object.
      *
      * @throws Exception
      */
-    public function newInstance(string $name)
+    public function getInstance(string $name): object
     {
-        if (!isset($this->services[$name])) {
+        if (!isset($this->instances[$name])) {
             /** @var class-string $definition */
             $definition = $this->getService($name);
 
-            $this->services[$name] = new $definition();
+            $this->instances[$name] = new $definition();
         }
 
-        /** @var object */
-        return $this->services[$name];
+        return $this->instances[$name];
     }
 
     /**
@@ -266,5 +273,18 @@ class HelperFactory extends AbstractFactory
             "underscore"    => Underscore::class,
             "upper"         => Upper::class,
         ];
+    }
+
+    /**
+     * Sets the helpers. The stored objects are removed, because a new
+     * definition must give a new object.
+     *
+     * @phpstan-param factory_services $services
+     */
+    protected function init(array $services = []): void
+    {
+        parent::init($services);
+
+        $this->instances = [];
     }
 }

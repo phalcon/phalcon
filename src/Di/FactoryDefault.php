@@ -33,7 +33,7 @@ use Phalcon\Mvc\Model\Transaction\Manager as TransactionManager;
 use Phalcon\Mvc\Router;
 use Phalcon\Mvc\Url;
 use Phalcon\Queue\QueueFactory;
-use Phalcon\Support\HelperFactory;
+use Phalcon\Support\HelperLocator;
 use Phalcon\Support\Settings;
 
 /**
@@ -52,7 +52,7 @@ use Phalcon\Support\Settings;
  * @property Direct             $flash
  * @property Session            $flashSession
  * @property Filter             $filter
- * @property HelperFactory      $helper
+ * @property HelperLocator      $helper
  * @property ModelsManager      $modelsManager
  * @property MetadataManager    $modelsMetadata
  * @property QueueFactory       $queueFactory
@@ -107,7 +107,7 @@ class FactoryDefault extends Di
                 ],
                 true
             ),
-            'helper'             => new Service(HelperFactory::class, true),
+            'helper'             => new Service(HelperLocator::class, true),
             'settings'           => new Service(Settings::class, true),
             'modelsManager'      => new Service(ModelsManager::class, true),
             'modelsMetadata'     => new Service(MetadataManager::class, true),
