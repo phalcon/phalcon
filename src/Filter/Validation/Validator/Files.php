@@ -99,6 +99,7 @@ class Files extends AbstractValidator
 
         foreach ($files as $single) {
             $inner = new Validation();
+            $inner->setLabels([$field => $validation->getLabel($field)]);
             $inner->add($field, $validator);
 
             /**

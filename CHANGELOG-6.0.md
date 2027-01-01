@@ -16,6 +16,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Container\Container::set()` and the other methods for definitions and instances ignoring an alias. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
 - `Phalcon\Filter\Validation\Validator\File\AbstractFile::getFileSizeInBytes()` ignoring a lowercase unit, such as `2mb`. [#17899](https://github.com/phalcon/cphalcon/issues/17899)
 - `Phalcon\Filter\Validation\Validator\File`, `Phalcon\Filter\Validation\Validator\Files` and `Phalcon\Filter\Validation\Validator\StringLength` ignoring the `code` and `label` options. [#17929](https://github.com/phalcon/cphalcon/issues/17929)
+- `Phalcon\Filter\Validation\Validator\Files` ignoring the labels of `Phalcon\Filter\Validation::setLabels()`. [#17945](https://github.com/phalcon/cphalcon/issues/17945)
 - `Phalcon\Forms\Form::bind()` failing with a PHP error for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Forms\Form::isValid()` using the earlier data for an empty array, and not using the entity of the form for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
 - `Phalcon\Html\Helper\Breadcrumbs::add()` overwriting an existing item after a call to `remove()`. [#17876](https://github.com/phalcon/cphalcon/issues/17876)
