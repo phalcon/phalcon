@@ -13,11 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate;
 
+use Phalcon\Contracts\Translate\Interpolator;
 use Phalcon\Factory\AbstractFactory;
 use Phalcon\Translate\Exceptions\InterpolatorNotRegistered;
 use Phalcon\Translate\Interpolator\AssociativeArray;
 use Phalcon\Translate\Interpolator\IndexedArray;
-use Phalcon\Translate\Interpolator\InterpolatorInterface;
 
 class InterpolatorFactory extends AbstractFactory
 {
@@ -32,11 +32,13 @@ class InterpolatorFactory extends AbstractFactory
     /**
      * Create a new instance of the adapter
      */
-    public function newInstance(string $name): InterpolatorInterface
+    public function newInstance(string $name): Interpolator
     {
-        /** @var class-string<InterpolatorInterface> $definition */
+        /** @var class-string<Interpolator> $definition */
         $definition = $this->getService($name);
 
+        // The services are class names. A name of an interface is an error of the application.
+        // @mago-expect analysis:unsafe-instantiation
         return new $definition();
     }
 

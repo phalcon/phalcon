@@ -11,17 +11,24 @@
 
 declare(strict_types=1);
 
-namespace Phalcon\Translate\Adapter;
+namespace Phalcon\Contracts\Translate;
 
 /**
- * Phalcon\Translate\Adapter\AdapterInterface
+ * Canonical contract for the adapters of Phalcon\Translate\Adapter.
  *
- * Interface for Phalcon\Translate adapters
+ * @phpstan-import-type translate_placeholders from TranslateTypes
  */
-interface AdapterInterface
+interface Translator
 {
     /**
-     * Check whether is defined a translation key in the internal array
+     * Returns the translation string of the given key (alias of method 't')
+     *
+     * @phpstan-param translate_placeholders $placeholders
+     */
+    public function _(string $translateKey, array $placeholders = []): string;
+
+    /**
+     * Checks if the translator has a translation for the key
      */
     public function has(string $index): bool;
 
@@ -32,14 +39,14 @@ interface AdapterInterface
      * mode enabled (the `triggerError` option) a missing key throws
      * `KeyNotFound`.
      *
-     * @phpstan-param array<string, string> $placeholders
+     * @phpstan-param translate_placeholders $placeholders
      */
     public function query(string $translateKey, array $placeholders = []): string;
 
     /**
      * Returns the translation string of the given key
      *
-     * @phpstan-param array<string, string> $placeholders
+     * @phpstan-param translate_placeholders $placeholders
      */
     public function t(string $translateKey, array $placeholders = []): string;
 }

@@ -15,10 +15,10 @@ namespace Phalcon\Translate;
 
 use Phalcon\Config\ConfigInterface;
 use Phalcon\Contracts\Translate\TranslateTypes;
+use Phalcon\Contracts\Translate\Translator;
 use Phalcon\Factory\AbstractFactory;
 use Phalcon\Factory\Traits\ConfigTrait;
 use Phalcon\Support\Traits\WeakTypesTrait;
-use Phalcon\Translate\Adapter\AdapterInterface;
 use Phalcon\Translate\Adapter\Csv;
 use Phalcon\Translate\Adapter\Gettext;
 use Phalcon\Translate\Adapter\NativeArray;
@@ -49,9 +49,9 @@ class TranslateFactory extends AbstractFactory
      *
      * @throws Exception
      */
-    public function load(mixed $config): AdapterInterface
+    public function load(mixed $config): Translator
     {
-        /** @var AdapterInterface */
+        /** @var Translator */
         return self::weakCallMethod($this, 'newInstance', $this->getNameAndOptions($config));
     }
 
@@ -60,11 +60,13 @@ class TranslateFactory extends AbstractFactory
      *
      * @phpstan-param array<string, mixed> $options
      */
-    public function newInstance(string $name, array $options = []): AdapterInterface
+    public function newInstance(string $name, array $options = []): Translator
     {
-        /** @var class-string<AdapterInterface> $definition */
+        /** @var class-string<Translator> $definition */
         $definition = $this->getService($name);
 
+        // The services are class names. A contract cannot tell what the constructor of an adapter accepts.
+        // @mago-expect analysis:unsafe-instantiation,too-many-arguments
         return new $definition($this->interpolator, $options);
     }
 
