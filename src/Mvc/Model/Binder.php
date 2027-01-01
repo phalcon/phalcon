@@ -31,6 +31,7 @@ use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionNamedType;
 
+use function array_key_exists;
 use function array_keys;
 use function get_class;
 use function is_array;
@@ -100,6 +101,10 @@ class Binder implements BinderInterface
 
         if (is_array($paramsCache)) {
             foreach ($paramsCache as $paramKey => $className) {
+                if (!array_key_exists($paramKey, $params)) {
+                    continue;
+                }
+
                 $paramValue = $params[$paramKey];
                 /** @var ModelInterface $boundModel */
                 $boundModel                      = $this->findBoundModel($paramValue, $className);
@@ -252,6 +257,7 @@ class Binder implements BinderInterface
         string $cacheKey,
         string $methodName
     ): array {
+        $isComplete  = true;
         $paramsCache = [];
         $realClasses = null;
 
@@ -277,14 +283,28 @@ class Binder implements BinderInterface
 
             $className = $reflectionClass->getName();
 
+            $isBaseModel = $className == "Phalcon\Mvc\Model";
+
+            if (!$isBaseModel && !is_subclass_of($className, "Phalcon\Mvc\Model")) {
+                continue;
+            }
+
             if (!isset($params[$paramKey])) {
+                /**
+                 * The request does not have this parameter, so its key is not
+                 * known. The cache must not get a list without it.
+                 */
+                if (!isset($paramsKeys[$paramKey])) {
+                    $isComplete = false;
+                    continue;
+                }
+
                 $paramKey = $paramsKeys[$paramKey];
             }
 
-            $boundModel = null;
             $paramValue = $params[$paramKey];
 
-            if ($className == "Phalcon\Mvc\Model") {
+            if ($isBaseModel) {
                 if (null === $realClasses) {
                     if ($handler instanceof BindModelInterface) {
                         $handlerClass = get_class($handler);
@@ -310,22 +330,26 @@ class Binder implements BinderInterface
                 } else {
                     throw new InvalidGetModelNameReturn();
                 }
-            } elseif (is_subclass_of($className, "Phalcon\Mvc\Model")) {
+            } else {
                 $boundModel = $this->findBoundModel($paramValue, $className);
             }
 
-            if (null !== $boundModel) {
-                /** @var ModelInterface $boundModel */
-                $this->originalValues[$paramKey] = $paramValue;
-                $params[$paramKey]               = $boundModel;
-                $this->boundModels[$paramKey]    = $boundModel;
-                $paramsCache[$paramKey]          = $className;
-            }
+            /**
+             * The cache gets the class also if there is no record for the
+             * value of this request
+             */
+            /** @var ModelInterface $boundModel */
+            $this->originalValues[$paramKey] = $paramValue;
+            $params[$paramKey]               = $boundModel;
+            $this->boundModels[$paramKey]    = $boundModel;
+            $paramsCache[$paramKey]          = $className;
         }
 
-        $this->cache?->set($cacheKey, $paramsCache);
+        if ($isComplete) {
+            $this->cache?->set($cacheKey, $paramsCache);
 
-        $this->internalCache[$cacheKey] = $paramsCache;
+            $this->internalCache[$cacheKey] = $paramsCache;
+        }
 
         return $params;
     }
