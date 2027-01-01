@@ -188,6 +188,6 @@ class Version
      */
     protected function getVersion(): array
     {
-        return [6, 1, 0, 4, 0];
+        return [6, 2, 0, 4, 0];
     }
 }
