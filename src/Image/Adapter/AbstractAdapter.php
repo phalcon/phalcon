@@ -340,16 +340,12 @@ abstract class AbstractAdapter implements AdapterInterface
      */
     public function rotate(int $degrees): AdapterInterface
     {
-        if ($degrees > 180) {
-            $degrees %= 360;
+        $degrees %= 360;
 
-            if ($degrees > 180) {
-                $degrees -= 360;
-            }
-        } else {
-            while ($degrees < -180) {
-                $degrees += 360;
-            }
+        if ($degrees > 180) {
+            $degrees -= 360;
+        } elseif ($degrees < -180) {
+            $degrees += 360;
         }
 
         $this->processRotate($degrees);
