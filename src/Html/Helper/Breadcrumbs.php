@@ -23,6 +23,7 @@ use Phalcon\Mvc\Url\UrlInterface;
 use Phalcon\Traits\Support\Helper\Str\InterpolateTrait;
 
 use function array_key_last;
+use function array_values;
 use function implode;
 use function rtrim;
 
@@ -126,12 +127,7 @@ class Breadcrumbs extends AbstractHelper
         string $icon = '',
         array $attributes = []
     ): static {
-        /**
-         * The keys can have gaps after `remove()`
-         */
-        $index = (int) array_key_last($this->data) + 1;
-
-        $this->data[$index] = [
+        $this->data[] = [
             'attributes' => $attributes,
             'icon'       => $icon,
             'link'       => $link,
@@ -200,16 +196,21 @@ class Breadcrumbs extends AbstractHelper
     }
 
     /**
-     * Removes a crumb by its index. The other crumbs keep their index.
+     * Removes a crumb by its index. The index of the first crumb is 0. The
+     * crumbs after the removed one move one place to the front.
      *
      * ```php
-     * // Remove the crumb with index 2
-     * $breadcrumbs->remove(2);
+     * // Remove the first crumb
+     * $breadcrumbs->remove(0);
      * ```
      */
     public function remove(int $index): void
     {
-        unset($this->data[$index]);
+        $data = $this->data;
+
+        unset($data[$index]);
+
+        $this->data = array_values($data);
     }
 
     /**
