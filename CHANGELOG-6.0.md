@@ -21,6 +21,8 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Html\Helper\Input\Checkbox` rendering the `unchecked` value in a `<hidden>` tag, which browsers do not send, and ignoring an `unchecked` value of `0`. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
 - `Phalcon\Http\Request::getBestAccept()`, `getBestCharset()` and `getBestLanguage()` throwing a `TypeError` for a header with no name. [#17864](https://github.com/phalcon/cphalcon/issues/17864)
 - `Phalcon\Messages\Messages::appendMessages()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
+- `Phalcon\Messages\Messages::appendMessages()` using all the memory when a collection appends itself. [#17940](https://github.com/phalcon/cphalcon/issues/17940)
+- `Phalcon\Messages\Messages::offsetUnset()` failing for a text key, and removing the wrong message when a message with a text key is before it. [#17940](https://github.com/phalcon/cphalcon/issues/17940)
 - `Phalcon\Mvc\Url::get()` and `getStatic()` removing a leading slash of a base URI with no scheme, such as `//cdn.example.com/`. [#17924](https://github.com/phalcon/cphalcon/issues/17924)
 - `Phalcon\Mvc\View\Engine\Volt::slice()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
 - `Phalcon\Session\Bag::filter()`, `map()`, `sort()` and `where()` throwing a `TypeError`. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
