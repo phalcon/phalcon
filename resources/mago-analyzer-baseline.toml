@@ -3271,12 +3271,6 @@ message = "Assigning `mixed` type to a variable may lead to unexpected behavior.
 count = 1
 
 [[issues]]
-file = "src/Html/Breadcrumbs.php"
-code = "redundant-cast"
-message = "Redundant cast to `(string)`: the expression already has this type."
-count = 5
-
-[[issues]]
 file = "src/Html/Helper/AbstractHelper.php"
 code = "less-specific-nested-argument-type"
 message = '''Argument type mismatch for argument #1 of `call_user_func_array`: expected `(callable(...mixed): ('R.call_user_func_array() extends mixed))|string`, but provided type `list{$this(Phalcon\Html\Helper\AbstractHelper), string}` is less specific.'''
