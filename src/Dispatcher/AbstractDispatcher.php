@@ -27,6 +27,7 @@ use Phalcon\Mvc\Model\Binder;
 use Phalcon\Mvc\Model\BinderInterface;
 use Phalcon\Support\Collection;
 use Phalcon\Support\Traits\WeakTypesTrait;
+use WeakMap;
 
 use function array_map;
 use function array_values;
@@ -37,7 +38,6 @@ use function is_object;
 use function lcfirst;
 use function method_exists;
 use function preg_split;
-use function spl_object_id;
 use function str_contains;
 use function str_ends_with;
 
@@ -75,7 +75,6 @@ use function str_ends_with;
  *
  * @phpstan-import-type dispatcher_bound_models from DispatcherTypes
  * @phpstan-import-type dispatcher_forward from DispatcherTypes
- * @phpstan-import-type dispatcher_handler_hashes from DispatcherTypes
  * @phpstan-import-type dispatcher_hook_cache from DispatcherTypes
  * @phpstan-import-type dispatcher_method_map from DispatcherTypes
  * @phpstan-import-type dispatcher_params from DispatcherTypes
@@ -115,11 +114,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     protected bool $forwarded          = false;
 
     /**
-     * @phpstan-var dispatcher_handler_hashes
-     */
-    protected array $handlerHashes = [];
-
-    /**
      * @phpstan-var dispatcher_hook_cache
      */
     protected array $handlerHookCache       = [];
@@ -155,6 +149,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
      * @todo fix the type in v7
      */
     protected mixed $returnedValue = null;
+
+    /**
+     * The handlers whose `initialize()` was called
+     *
+     * @phpstan-var WeakMap<object, bool>|null
+     */
+    private ?WeakMap $initializedHandlers = null;
 
     /**
      * @phpstan-param dispatcher_params $params
@@ -248,8 +249,11 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
             return false;
         }
 
-        $eventsManager  = $this->eventsManager;
-        $this->finished = true;
+        $this->initializedHandlers ??= new WeakMap();
+
+        $initializedHandlers = $this->initializedHandlers;
+        $eventsManager       = $this->eventsManager;
+        $this->finished      = true;
 
         if (null !== $eventsManager) {
             try {
@@ -382,14 +386,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 break;
             }
 
-            // Check if the handler is new (hasn't been initialized).
-            $handlerHash  = spl_object_id($handler);
-            $isNewHandler = !isset($this->handlerHashes[$handlerHash]);
-
-            if ($isNewHandler) {
-                $this->handlerHashes[$handlerHash] = true;
-            }
-
             $this->activeHandler = $handler;
 
             if (!isset($this->handlerHookCache[$handlerClass])) {
@@ -456,18 +452,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 break;
             }
 
-            /**
-             * In order to ensure that the `initialize()` gets called we'll
-             * destroy the current handlerClass from the DI container in the
-             * event that an error occurs and we continue out of this block.
-             * This is necessary because there is a disjoin between retrieval of
-             * the instance and the execution of the `initialize()` event. From
-             * a coding perspective, it would have made more sense to probably
-             * put the `initialize()` prior to the beforeExecuteRoute which
-             * would have solved this. However, for posterity, and to remain
-             * consistency, we'll ensure the default and documented behavior
-             * works correctly.
-             */
             if (null !== $eventsManager) {
                 try {
                     // Calling "dispatch:beforeExecuteRoute" event
@@ -475,7 +459,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                         $this->fireManagerEvent("dispatch:beforeExecuteRoute", null, true, true) === false ||
                         $this->finished === false
                     ) {
-                        $container->remove($handlerClass);
                         continue;
                     }
                 } catch (Exception $e) {
@@ -483,7 +466,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                         $this->handleException($e) === false ||
                         $this->finished === false
                     ) {
-                        $container->remove($handlerClass);
                         continue;
                     }
 
@@ -498,7 +480,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                         $handler->beforeExecuteRoute($this) === false ||
                         $this->finished === false
                     ) {
-                        $container->remove($handlerClass);
                         continue;
                     }
                 } catch (Exception $e) {
@@ -506,7 +487,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                         $this->handleException($e) === false ||
                         $this->finished === false
                     ) {
-                        $container->remove($handlerClass);
                         continue;
                     }
 
@@ -528,12 +508,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
              * original design that could not be changed due to widespread
              * implementation. The reordering was once slated for 4.0 but never
              * shipped; it remains deferred to a future major version, where the
-             * BC break is acceptable and the container-eviction workaround below
-             * can be removed along with it.
+             * BC break is acceptable.
              *
              * @see https://github.com/phalcon/cphalcon/pull/13112
              */
-            if ($isNewHandler) {
+            if (!$initializedHandlers->offsetExists($handler)) {
+                $initializedHandlers->offsetSet($handler, true);
+
                 if ($hookCache[1]) {
                     try {
                         $this->isControllerInitialize = true;
