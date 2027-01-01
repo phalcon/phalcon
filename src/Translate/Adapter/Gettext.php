@@ -134,7 +134,12 @@ class Gettext extends AbstractAdapter
      */
     public function has(string $index): bool
     {
-        return gettext($index) !== $index;
+        /**
+         * The translation can be the same as the key. ngettext() gives the
+         * second text only when the key is not in the file. The empty key has
+         * the header of the file.
+         */
+        return $index !== '' && ngettext($index, '', 2) !== '';
     }
 
     /**
@@ -173,9 +178,9 @@ class Gettext extends AbstractAdapter
      */
     public function query(string $translateKey, array $placeholders = []): string
     {
-        $translation = gettext($translateKey);
+        $translation = $translateKey === '' ? '' : gettext($translateKey);
 
-        if ($translation === $translateKey) {
+        if ($translation === $translateKey && !$this->has($translateKey)) {
             $translation = $this->notFound($translateKey);
         }
 
