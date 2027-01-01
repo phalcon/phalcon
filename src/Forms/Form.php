@@ -37,8 +37,10 @@ use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function array_key_exists;
+use function in_array;
 use function is_object;
 use function is_string;
+use function str_contains;
 use function strtolower;
 use function trigger_error;
 
@@ -245,6 +247,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             }
         }
 
+        $data         = $this->removeElementNames($data);
         $filter       = null;
         $assignData   = [];
         $filteredData = [];
@@ -490,7 +493,32 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      */
     public function getFilteredValue(string $name): mixed
     {
-        return $this->filteredData[$name] ?? $this->getValue($name);
+        $value = $this->filteredData[$this->getDataKey($name)] ?? $this->filteredData[$name] ?? null;
+
+        if (null !== $value) {
+            return $value;
+        }
+
+        $value   = $this->getValue($name);
+        $filters = isset($this->elements[$name]) ? $this->elements[$name]->getFilters() : [];
+
+        /**
+         * The value comes from the request and has no filters yet
+         */
+        if (
+            null !== $value &&
+            !empty($filters) &&
+            $value === ($this->data[$name] ?? $_POST[$name] ?? null)
+        ) {
+            /** @var DiInterface $container */
+            $container = $this->getDI();
+            /** @var FilterInterface $filter */
+            $filter    = $container->getShared("filter");
+
+            return $filter->sanitize($value, $filters);
+        }
+
+        return $value;
     }
 
     /**
@@ -704,6 +732,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         }
         $whitelist = empty($whitelist) ? $this->whitelist : $whitelist;
         $data      = is_array($data) ? $data : $this->data;
+        $data      = $this->removeElementNames($data);
         $entity    = !is_object($entity) && is_object($this->entity) ? $this->entity : $entity;
 
         $this->bind($data, $entity, $whitelist);
@@ -726,6 +755,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $validation = new Validation();
         }
 
+        $dataKeys = [];
         /** @var ElementInterface $element */
         foreach ($this->elements as $element) {
             $validators = $element->getValidators();
@@ -745,6 +775,14 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $name = $element->getName();
 
             /**
+             * The validators get the value of the "name" attribute
+             */
+            $dataKey = $this->getDataKey($name);
+            if ($dataKey !== $name && array_key_exists($dataKey, $data)) {
+                $dataKeys[$name] = $dataKey;
+            }
+
+            /**
              * Append (not overriding) element validators to validation class
              */
             foreach ($validators as $validator) {
@@ -757,6 +795,10 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             if (!empty($filters)) {
                 $validation->setFilters($name, $filters);
             }
+        }
+
+        if ($validation instanceof Validation) {
+            $validation->setDataKeys($dataKeys);
         }
 
         /**
@@ -1018,6 +1060,21 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     }
 
     /**
+     * Returns the key of an element in the request: its "name" attribute, or
+     * the name of the element. An attribute such as "roles[]" is not a key.
+     */
+    private function getDataKey(string $name): string
+    {
+        $key = isset($this->elements[$name]) ? $this->elements[$name]->getAttribute("name") : null;
+
+        if (!is_string($key) || "" === $key || str_contains($key, "[")) {
+            return $name;
+        }
+
+        return $key;
+    }
+
+    /**
      * Checks if the name of the field belongs to the entity itself. A model
      * has getters and setters for its own state, such as `setSource()`. They
      * are not for the data of the record.
@@ -1026,5 +1083,34 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     {
         return true === method_exists($entity, "isInternalSetter") &&
             true === $entity->isInternalSetter("set" . $this->toCamelize($field));
+    }
+
+    /**
+     * Removes the names of the elements from the data of a request that also
+     * has their "name" attributes. Only one of the two values gets a
+     * validation.
+     *
+     * @phpstan-param forms_data $data
+     *
+     * @phpstan-return forms_data
+     */
+    private function removeElementNames(array $data): array
+    {
+        $dataKeys = [];
+        foreach ($this->elements as $name => $element) {
+            $dataKeys[$name] = $this->getDataKey((string) $name);
+        }
+
+        foreach ($dataKeys as $name => $dataKey) {
+            if (
+                $dataKey !== (string) $name &&
+                array_key_exists($dataKey, $data) &&
+                !in_array((string) $name, $dataKeys, true)
+            ) {
+                unset($data[$name]);
+            }
+        }
+
+        return $data;
     }
 }

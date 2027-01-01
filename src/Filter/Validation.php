@@ -118,6 +118,13 @@ class Validation extends Injectable implements ValidationInterface
     protected array $whitelist = [];
 
     /**
+     * Keys of the data for the fields that have a different name
+     *
+     * @var array<array-key, string>
+     */
+    private array $dataKeys = [];
+
+    /**
      * Phalcon\Filter\Validation constructor
      *
      * @phpstan-param filter_validation_validators $validators
@@ -423,13 +430,14 @@ class Validation extends Injectable implements ValidationInterface
     public function getValue(string $field): mixed
     {
         $isRawFetched = false;
+        $key          = $this->dataKeys[$field] ?? $field;
 
         //  If the entity is an object use it to retrieve the values
         if (null !== $this->entity) {
-            $value = $this->getValueByEntity($this->entity, $field);
+            $value = $this->getValueByEntity($this->entity, $key);
             if (null === $value) {
                 $isRawFetched = true;
-                $value        = $this->getValueByData($this->data, $field);
+                $value        = $this->getValueByData($this->data, $key);
             }
         } else {
             if (
@@ -439,7 +447,7 @@ class Validation extends Injectable implements ValidationInterface
                 throw new NoDataToValidate();
             }
 
-            $value = $this->getValueByData($this->data, $field);
+            $value = $this->getValueByData($this->data, $key);
         }
 
         if (null === $value) {
@@ -480,17 +488,17 @@ class Validation extends Injectable implements ValidationInterface
              * Set filtered value in entity
              */
             if (null !== $this->entity && false === $isRawFetched) {
-                $method = "set" . $this->toCamelize($field);
+                $method = "set" . $this->toCamelize($key);
 
                 if (
                     true === method_exists($this->entity, $method) &&
-                    !$this->isInternalField($this->entity, $field)
+                    !$this->isInternalField($this->entity, $key)
                 ) {
                     self::weakCall($this->entity, $method, $value);
                 } elseif (true === method_exists($this->entity, "writeAttribute")) {
-                    $this->entity->writeAttribute($field, $value);
-                } elseif (true === property_exists($this->entity, $field)) {
-                    self::weakWrite($this->entity, $field, $value);
+                    $this->entity->writeAttribute($key, $value);
+                } elseif (true === property_exists($this->entity, $key)) {
+                    self::weakWrite($this->entity, $key, $value);
                 }
             }
 
@@ -499,7 +507,7 @@ class Validation extends Injectable implements ValidationInterface
 
         // Cache the calculated value only if it's not entity
         if (null === $this->entity) {
-            $this->values[$field] = $value;
+            $this->values[$key] = $value;
         }
 
         return $value;
@@ -584,6 +592,24 @@ class Validation extends Injectable implements ValidationInterface
                 $this->add($field, $validator);
             }
         }
+
+        return $this;
+    }
+
+    /**
+     * Sets the keys of the data for the fields that have a different name.
+     * The messages, the labels and the filters use the name of the field.
+     *
+     * ```php
+     * // The validators of "user_email" get the value of "email"
+     * $validation->setDataKeys(['user_email' => 'email']);
+     * ```
+     *
+     * @param array<array-key, string> $dataKeys
+     */
+    public function setDataKeys(array $dataKeys): static
+    {
+        $this->dataKeys = $dataKeys;
 
         return $this;
     }
