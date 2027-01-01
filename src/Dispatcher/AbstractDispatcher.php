@@ -238,7 +238,14 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
      */
     public function dispatch(): mixed
     {
-        return $this->runDispatchLoop();
+        $this->clearLastDispatch();
+
+        try {
+            return $this->runDispatchLoop();
+        } finally {
+            // Also after an exception: a forward() belongs to this dispatch.
+            $this->finished = true;
+        }
     }
 
     /**
@@ -797,6 +804,30 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
         }
 
         return $camelCaseInput;
+    }
+
+    /**
+     * Removes the data of the last dispatch. A process can serve more than one
+     * request with the same dispatcher.
+     */
+    private function clearLastDispatch(): void
+    {
+        $this->activeHandler          = null;
+        $this->activeMethodMap        = [];
+        $this->camelCaseMap           = [];
+        $this->isControllerInitialize = false;
+        $this->lastHandler            = null;
+        $this->returnedValue          = null;
+
+        /**
+         * A forward() after the last dispatch is for this dispatch
+         */
+        if ($this->finished) {
+            $this->forwarded             = false;
+            $this->previousActionName    = "";
+            $this->previousHandlerName   = "";
+            $this->previousNamespaceName = "";
+        }
     }
 
     /**
