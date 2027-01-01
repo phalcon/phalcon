@@ -51,6 +51,7 @@ class Settings
     private static array $defaults = [
         'db.escape_identifiers'                 => true,
         'db.force_casting'                      => false,
+        'form.bind_only_elements'               => false,
         'form.strict_entity_property_check'     => false,
         'orm.call_setters_on_hydration'         => false,
         'orm.case_insensitive_column_map'       => false,
@@ -127,6 +128,7 @@ class Settings
         switch ($key) {
             case 'db.escape_identifiers':
             case 'db.force_casting':
+            case 'form.bind_only_elements':
             case 'form.strict_entity_property_check':
             case 'orm.call_setters_on_hydration':
             case 'orm.case_insensitive_column_map':

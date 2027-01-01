@@ -760,9 +760,20 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         }
 
         /**
-         * Perform the validation
+         * Perform the validation. Without the setting, the validation writes
+         * all the data to the entity again, also the keys with no element.
          */
-        $validation->validate($data, $entity);
+        if (
+            is_object($entity) &&
+            $validation instanceof Validation &&
+            Settings::get("form.bind_only_elements")
+        ) {
+            $validation->setEntity($entity);
+            $validation->validate($data);
+        } else {
+            $validation->validate($data, $entity);
+        }
+
         $messages = $validation->getMessages();
         if ($messages->count() > 0) {
             // Add validation messages to relevant elements
