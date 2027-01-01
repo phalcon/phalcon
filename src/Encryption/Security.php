@@ -167,9 +167,10 @@ class Security extends AbstractInjectionAware implements SecurityContract
         $tokenKey = $this->processTokenKey($tokenKey);
 
         /**
-         * If tokenKey does not exist in session return false
+         * If tokenKey does not exist in session, or there is more than one
+         * value, return false
          */
-        if (!$tokenKey) {
+        if (!$tokenKey || is_array($tokenValue)) {
             return false;
         }
 
@@ -688,11 +689,12 @@ class Security extends AbstractInjectionAware implements SecurityContract
              * We always check if the value is correct in post
              */
             if (null !== $request) {
-                /** @var string|null $userToken */
+                /** @var array<mixed>|string|null $userToken */
                 $userToken = $request->getPost($tokenKey, "string");
             }
         }
 
-        return $userToken;
+        // A form can send more than one value
+        return is_array($userToken) ? null : $userToken;
     }
 }
