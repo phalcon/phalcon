@@ -112,7 +112,7 @@ class Model extends AbstractAdapter implements RememberAdapter
             ]
         );
 
-        if ($found === null) {
+        if ($found === null && array_key_exists('password', $credentials)) {
             $this->burnHash();
         }
 
