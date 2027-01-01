@@ -28,11 +28,8 @@ use function date_default_timezone_get;
 
 final class FrozenClock implements Clock
 {
-    private DateTimeImmutable $now;
-
-    public function __construct(DateTimeImmutable $now)
+    public function __construct(private DateTimeImmutable $now)
     {
-        $this->now = $now;
     }
 
     /**

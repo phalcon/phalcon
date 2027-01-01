@@ -17,11 +17,8 @@ use Phalcon\Translate\Exception;
 
 class MissingRequiredParameter extends Exception
 {
-    private string $parameter;
-
-    public function __construct(string $parameter)
+    public function __construct(private string $parameter)
     {
-        $this->parameter = $parameter;
         parent::__construct(
             "Parameter '" . $parameter . "' is required"
         );
