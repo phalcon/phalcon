@@ -17,6 +17,7 @@ use Closure;
 use Phalcon\Application\AbstractApplication;
 use Phalcon\Application\Exception as ApplicationException;
 use Phalcon\Di\DiInterface;
+use Phalcon\Dispatcher\AbstractDispatcher;
 use Phalcon\Events\Exception as EventsException;
 use Phalcon\Http\ResponseInterface;
 use Phalcon\Mvc\Application\Exception;
@@ -31,6 +32,7 @@ use function class_exists;
 use function is_array;
 use function is_object;
 use function is_string;
+use function ob_get_contents;
 
 /**
  * This component encapsulates all the complex operations behind instantiating
@@ -371,15 +373,13 @@ class Application extends AbstractApplication
                     is_object($controller)
                 ) {
                     /**
-                     * This allows to make a custom view render
+                     * The view belongs to an action that did not run. Keep
+                     * only the text that a listener printed. The event
+                     * allows to make a custom view render.
                      */
-                    $renderStatus = $this->fireManagerEvent("application:viewRender", $view);
-
-                    /**
-                     * Check if the view process has been treated by the
-                     * developer
-                     */
-                    if (false !== $renderStatus) {
+                    if (true === $this->isViewCanceled($dispatcher, $view)) {
+                        $view->setContent((string) ob_get_contents());
+                    } elseif (false !== $this->fireManagerEvent("application:viewRender", $view)) {
                         /**
                          * Automatic render based on the latest controller
                          * executed
@@ -488,5 +488,15 @@ class Application extends AbstractApplication
         $this->implicitView = $implicitView;
 
         return $this;
+    }
+
+    /**
+     * Checks if the action did not run, and nobody selected a different view
+     */
+    private function isViewCanceled(mixed $dispatcher, mixed $view): bool
+    {
+        return $dispatcher instanceof AbstractDispatcher &&
+            true === $dispatcher->wasCanceled() &&
+            !($view instanceof View && true === $view->isPicked());
     }
 }
