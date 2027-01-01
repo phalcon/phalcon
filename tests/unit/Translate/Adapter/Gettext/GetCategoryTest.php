@@ -41,6 +41,23 @@ final class GetCategoryTest extends AbstractUnitTestCase
 
     /**
      * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-31
+     *
+     * @link   https://github.com/phalcon/cphalcon/issues/17917
+     */
+    public function testTranslateAdapterGettextGetCategoryDefault(): void
+    {
+        $params = $this->getGettextConfig();
+        unset($params['category'], $params['defaultDomain']);
+
+        $translator = new Gettext(new InterpolatorFactory(), $params);
+
+        $this->assertSame(LC_MESSAGES, $translator->getCategory());
+        $this->assertSame('messages', $translator->getDefaultDomain());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
      * @since  2026-11-19
      *
      * @issue  https://github.com/phalcon/phalcon/issues/867

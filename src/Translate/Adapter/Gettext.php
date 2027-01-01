@@ -23,7 +23,9 @@ use Phalcon\Translate\Exceptions\MissingRequiredParameter;
 use Phalcon\Translate\InterpolatorFactory;
 
 use function array_merge;
+use function bind_textdomain_codeset;
 use function bindtextdomain;
+use function defined;
 use function dngettext;
 use function gettext;
 use function implode;
@@ -33,6 +35,7 @@ use function setlocale;
 use function textdomain;
 
 use const LC_ALL;
+use const LC_MESSAGES;
 
 /**
  * Phalcon\Translate\Adapter\Gettext
@@ -233,9 +236,11 @@ class Gettext extends AbstractAdapter
         if (is_array($directory)) {
             foreach ($directory as $index => $item) {
                 self::weakCallArray('bindtextdomain', [$index, $item]);
+                self::weakCallArray('bind_textdomain_codeset', [$index, 'UTF-8']);
             }
         } else {
             bindtextdomain($this->getDefaultDomain(), $directory);
+            bind_textdomain_codeset($this->getDefaultDomain(), 'UTF-8');
         }
     }
 
@@ -248,21 +253,23 @@ class Gettext extends AbstractAdapter
     }
 
     /**
-     * Sets locale information
+     * Sets the locale for one category
      *
-     * Note: this method has process-global side effects. Besides calling
-     * `setlocale()`, it exports the `LC_ALL`, `LANG` and `LANGUAGE`
-     * environment variables via `putenv()`. `LC_ALL` affects every
-     * locale-sensitive operation in the process - `(string)` casts of floats,
-     * `strtoupper()`/`strtolower()` tables, date formatting and more - not
-     * just translations.
+     * The locale belongs to the process and not to the object: if an
+     * application has two adapters, the last one wins. The method changes only
+     * the given category. The translations need `LC_MESSAGES` or `LC_ALL`. For
+     * these two, the method also sets the environment variable `LANGUAGE`,
+     * because gettext uses it before the locale.
+     *
+     * `LC_ALL` also changes numbers and dates. With a German locale,
+     * `sprintf("%.2f", 1.5)` gives `1,50`.
      *
      * ```php
-     * // Set locale to Dutch
-     * $gettext->setLocale(LC_ALL, "nl_NL");
+     * // Set the language of the messages to Dutch
+     * $gettext->setLocale(LC_MESSAGES, "nl_NL");
      *
      * // Try different possible locale names for German
-     * $gettext->setLocale(LC_ALL, ["de_DE@euro", "de_DE", "de", "ge"]);
+     * $gettext->setLocale(LC_MESSAGES, ["de_DE@euro", "de_DE", "de", "ge"]);
      * ```
      *
      * @phpstan-param array<array-key, string>|string $localeArray
@@ -285,10 +292,9 @@ class Gettext extends AbstractAdapter
         $this->locale   = $locale;
         $this->category = $category;
 
-        putenv("LC_ALL=" . $this->locale);
-        putenv("LANG=" . $this->locale);
-        putenv("LANGUAGE=" . $this->locale);
-        setlocale(LC_ALL, $this->locale);
+        if ($category === LC_ALL || $category === $this->getMessagesCategory()) {
+            putenv('LANGUAGE=' . $this->locale);
+        }
 
         return $this->locale;
     }
@@ -301,7 +307,7 @@ class Gettext extends AbstractAdapter
     protected function getOptionsDefault(): array
     {
         return [
-            'category'      => LC_ALL,
+            'category'      => $this->getMessagesCategory(),
             'defaultDomain' => 'messages',
         ];
     }
@@ -331,6 +337,14 @@ class Gettext extends AbstractAdapter
         self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
         self::weakCall($this, 'setDirectory', $options['directory']);
         self::weakCall($this, 'setDomain', $options['defaultDomain']);
+    }
+
+    /**
+     * PHP for Windows does not have LC_MESSAGES.
+     */
+    private function getMessagesCategory(): int
+    {
+        return defined('LC_MESSAGES') ? LC_MESSAGES : LC_ALL;
     }
 
     /**
