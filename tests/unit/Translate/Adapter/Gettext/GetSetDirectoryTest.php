@@ -17,7 +17,10 @@ use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
 use Phalcon\Tests\Unit\Translate\Fake\TranslateGettextTrait;
 use Phalcon\Translate\Adapter\Gettext;
+use Phalcon\Translate\Exceptions\MissingRequiredParameter;
 use Phalcon\Translate\InterpolatorFactory;
+
+use function bindtextdomain;
 
 final class GetSetDirectoryTest extends AbstractUnitTestCase
 {
@@ -69,5 +72,47 @@ final class GetSetDirectoryTest extends AbstractUnitTestCase
         $translator->setDirectory(['messages' => 123]);
 
         $this->assertInstanceOf(Gettext::class, $translator);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-31
+     *
+     * @link   https://github.com/phalcon/cphalcon/issues/17916
+     */
+    public function testTranslateAdapterGettextSetDirectoryBindsDomains(): void
+    {
+        $directory               = Talon::settings()->supportPath('assets/translation/gettext');
+        $params                  = $this->getGettextConfig();
+        $params['defaultDomain'] = 'bind-default';
+        $translator              = new Gettext(new InterpolatorFactory(), $params);
+
+        $this->assertSame($directory, bindtextdomain('bind-default', null));
+
+        $translator->setDirectory(
+            [
+                'bind-one' => $directory,
+                'bind-two' => $directory,
+            ]
+        );
+
+        $this->assertSame($directory, bindtextdomain('bind-one', null));
+        $this->assertSame($directory, bindtextdomain('bind-two', null));
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-31
+     *
+     * @link   https://github.com/phalcon/cphalcon/issues/17916
+     */
+    public function testTranslateAdapterGettextSetDirectoryEmpty(): void
+    {
+        $translator = new Gettext(new InterpolatorFactory(), $this->getGettextConfig());
+
+        $this->expectException(MissingRequiredParameter::class);
+        $this->expectExceptionMessage("Parameter 'directory' is required");
+
+        $translator->setDirectory('');
     }
 }
