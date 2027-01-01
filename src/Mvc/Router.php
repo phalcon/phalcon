@@ -45,6 +45,7 @@ use Phalcon\Mvc\Router\Exceptions\RequestServiceUnavailable;
 use Phalcon\Mvc\Router\Exceptions\UnknownHttpMethod;
 use Phalcon\Mvc\Router\Exceptions\WrongPathsKey;
 use Phalcon\Mvc\Router\Group;
+use Phalcon\Mvc\Router\GroupBeforeMatch;
 use Phalcon\Mvc\Router\GroupInterface;
 use Phalcon\Mvc\Router\Route;
 use Phalcon\Mvc\Router\RouteInterface;
@@ -633,7 +634,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     /**
      * Produces a pure-data array describing every piece of state needed
      * to reconstruct this router. The returned array is var_export-able
-     * (no objects, no closures). Used by dumpDispatcher() and by
+     * (no closures). Used by dumpDispatcher() and by
      * Phalcon\Cache integration via useCache().
      *
      * Throws when a route has a Closure beforeMatch or converter - those
@@ -656,7 +657,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             $routeToIdx[spl_object_id($route)] = $scalarIdx;
 
             $cb = $route->getBeforeMatch();
-            if ($cb !== null && $cb instanceof Closure) {
+            if ($cb instanceof Closure || ($cb instanceof GroupBeforeMatch && $cb->hasClosure())) {
                 throw new Exception(
                     "Cannot cache router: route id '" . $route->getRouteId()
                     . "' has a Closure beforeMatch - only string/array callables are cacheable"
@@ -1798,7 +1799,24 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
         if ($beforeMatch !== null) {
             foreach ($groupRoutes as $groupRoute) {
-                $groupRoute->beforeMatch($beforeMatch);
+                $routeCondition = $groupRoute->getBeforeMatch();
+
+                // The group is mounted again
+                if ($routeCondition instanceof GroupBeforeMatch) {
+                    // The type of a condition is checked when it runs.
+                    // @mago-expect analysis:mixed-assignment
+                    $routeCondition = $routeCondition->getRouteCondition();
+                }
+
+                /**
+                 * The condition of the group does not replace the one of the
+                 * route
+                 */
+                if (null !== $routeCondition && $beforeMatch !== $routeCondition) {
+                    $groupRoute->beforeMatch(new GroupBeforeMatch($beforeMatch, $routeCondition));
+                } else {
+                    $groupRoute->beforeMatch($beforeMatch);
+                }
             }
         }
 
@@ -1807,7 +1825,9 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
 
         if (null !== $hostname) {
             foreach ($groupRoutes as $groupRoute) {
-                $groupRoute->setHostName($hostname);
+                if (null === $groupRoute->getHostName()) {
+                    $groupRoute->setHostName($hostname);
+                }
             }
         }
 
