@@ -262,6 +262,14 @@ class File extends AbstractValidatorComposite
                 $validator->setMessageValid((string)$messageValid);
             }
 
+            if (isset($options["code"])) {
+                $validator->setOption("code", $options["code"]);
+            }
+
+            if (isset($options["label"])) {
+                $validator->setOption("label", $options["label"]);
+            }
+
             $this->validators[] = $validator;
         }
 
