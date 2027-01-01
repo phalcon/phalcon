@@ -313,7 +313,11 @@ class Gettext extends AbstractAdapter
             $locale = [$locale];
         }
 
-        self::weakCallMethod($this, 'setLocale', [$options['category'], $locale]);
+        self::weakCallMethod(
+            $this,
+            'setLocale',
+            [$options['category'], $locale]
+        );
         self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
         $this->setDirectory($options['directory']);
         self::weakCall($this, 'setDomain', $options['defaultDomain']);
