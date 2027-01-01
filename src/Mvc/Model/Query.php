@@ -173,6 +173,13 @@ class Query implements QueryInterface, InjectionAwareInterface
     protected static array | null $internalPhqlCache = null;
 
     /**
+     * The schema and the source of each model in the cached statements
+     *
+     * @phpstan-var array<array-key, array<string, array{string|null, string}>>
+     */
+    protected static array $internalPhqlSources = [];
+
+    /**
      * @var array
      *            TODO: Add default value, instead of null, also remove type check
      *
@@ -219,6 +226,13 @@ class Query implements QueryInterface, InjectionAwareInterface
      * @phpstan-var array<string, ModelInterface>
      */
     protected array $modelsInstances = [];
+
+    /**
+     * The schema and the source of each model in the prepared statement
+     *
+     * @phpstan-var array<string, array{string|null, string}>
+     */
+    protected array $modelsSources = [];
 
     protected int $nestingLevel = -1;
 
@@ -299,7 +313,8 @@ class Query implements QueryInterface, InjectionAwareInterface
      */
     public static function clean(): void
     {
-        self::$internalPhqlCache = [];
+        self::$internalPhqlCache   = [];
+        self::$internalPhqlSources = [];
         Lang::clean();
     }
 
@@ -698,7 +713,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                 $cacheKey = $ast['id'] . ':' . (int) $this->enableImplicitJoins;
                 if (isset(self::$internalPhqlCache[$cacheKey])) {
                     $irPhql = self::$internalPhqlCache[$cacheKey];
-                    if (is_array($irPhql)) {
+                    if (is_array($irPhql) && $this->hasSameSources($cacheKey)) {
                         /**
                          * A statement reaches the cache only after it was
                          * parsed, so it carries its opcode.
@@ -708,17 +723,9 @@ class Query implements QueryInterface, InjectionAwareInterface
                         // Assign the type to the query
                         $this->type = $ast["type"];
 
-                        /**
-                         * Refresh schema/source for every model referenced
-                         * in the cached intermediate representation. The
-                         * cache is keyed by the PHQL string only, so models
-                         * that change their schema/source at runtime would
-                         * otherwise keep producing SQL with the stale value
-                         * baked in at first parse. See issue #17020.
-                         */
-                        $this->intermediate = $this->refreshSchemasInIntermediate($irPhql);
+                        $this->intermediate = $irPhql;
 
-                        return $this->intermediate;
+                        return $irPhql;
                     }
                 }
             }
@@ -729,9 +736,10 @@ class Query implements QueryInterface, InjectionAwareInterface
              * @var mvc_query_ast $ast
              */
             if (isset($ast["type"])) {
-                $type       = $ast["type"];
-                $this->ast  = $ast;
-                $this->type = $type;
+                $type                = $ast["type"];
+                $this->ast           = $ast;
+                $this->modelsSources = [];
+                $this->type          = $type;
 
                 $irPhql = match ($type) {
                     Opcode::SELECT->value => $this->prepareSelect(),
@@ -751,7 +759,8 @@ class Query implements QueryInterface, InjectionAwareInterface
          * Store the prepared AST in the cache
          */
         if (null !== $cacheKey) {
-            self::$internalPhqlCache[$cacheKey] = $irPhql;
+            self::$internalPhqlCache[$cacheKey]   = $irPhql;
+            self::$internalPhqlSources[$cacheKey] = $this->modelsSources;
         }
 
         $this->intermediate = $irPhql;
@@ -2776,7 +2785,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             if ($qualified["type"] == Opcode::QUALIFIED->value) {
                 $modelName = $qualified["name"];
 
-                $model  = $manager->load($modelName);
+                $model  = $this->loadModel($manager, $modelName);
                 $source = $model->getSource();
                 $schema = $model->getSchema();
 
@@ -3267,7 +3276,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         /**
          * Get the intermediate model instance
          */
-        $intermediateModel = $manager->load($intermediateModelName);
+        $intermediateModel = $this->loadModel($manager, $intermediateModelName);
 
         /**
          * Source of the related model
@@ -4040,7 +4049,7 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         /** @var string $modelName */
         $modelName = $qualifiedName["name"];
-        $model     = $manager->load($modelName);
+        $model     = $this->loadModel($manager, $modelName);
         $source    = $model->getSource();
         $schema    = $model->getSchema();
 
@@ -4152,7 +4161,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             /**
              * Load a model instance from the models manager
              */
-            $model  = $manager->load($modelName);
+            $model  = $this->loadModel($manager, $modelName);
             $source = $model->getSource();
             $schema = $model->getSchema();
 
@@ -4239,7 +4248,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         $manager   = $this->manager;
         $modelName = $qualifiedName["name"];
 
-        $model  = $manager->load($modelName);
+        $model  = $this->loadModel($manager, $modelName);
         $source = $model->getSource();
         $schema = $model->getSchema();
 
@@ -4415,7 +4424,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $modelName     = $qualifiedName["name"];
 
             // Load a model instance from the models manager
-            $model = $manager->load($modelName);
+            $model = $this->loadModel($manager, $modelName);
 
             // Define a complete schema/source
             $schema = $model->getSchema();
@@ -4786,7 +4795,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             /**
              * Load a model instance from the models manager
              */
-            $model  = $manager->load($modelName);
+            $model  = $this->loadModel($manager, $modelName);
             $source = $model->getSource();
             $schema = $model->getSchema();
 
@@ -4897,74 +4906,6 @@ class Query implements QueryInterface, InjectionAwareInterface
     }
 
     /**
-     * Refreshes the schema/source of every model referenced in a cached
-     * intermediate representation. The PHQL cache is keyed by the PHQL
-     * string only, so a model that switches its schema or source at
-     * runtime (for instance via setSchema()/setSource() in initialize())
-     * would otherwise see the value frozen at first parse. See #17020.
-     *
-     * @phpstan-param mvc_query_ir $irPhql
-     * @phpstan-return mvc_query_ir
-     */
-    final protected function refreshSchemasInIntermediate(array $irPhql): array
-    {
-        $manager = $this->manager;
-
-        if (!is_object($manager)) {
-            return $irPhql;
-        }
-
-        if (!isset($irPhql["models"]) || !isset($irPhql["tables"])) {
-            return $irPhql;
-        }
-
-        /** @var array<array-key, string> $models */
-        $models = $irPhql["models"];
-        /** @var array<array-key, mixed> $tables */
-        $tables = $irPhql["tables"];
-
-        foreach ($models as $index => $modelName) {
-            if (!isset($tables[$index])) {
-                continue;
-            }
-
-            $model        = $manager->load($modelName);
-            $schema       = $model->getSchema();
-            $source       = $model->getSource();
-            $currentTable = $tables[$index];
-            $alias        = null;
-
-            /**
-             * Extract the alias from the cached entry (when present) so it
-             * survives the rebuild. The cached shape is either a plain
-             * source string, [source, schema], [source, null, alias] or
-             * [source, schema, alias].
-             */
-            if (is_array($currentTable) && isset($currentTable[2])) {
-                $alias = $currentTable[2];
-            }
-
-            if ($schema) {
-                if ($alias !== null) {
-                    $tables[$index] = [$source, $schema, $alias];
-                } else {
-                    $tables[$index] = [$source, $schema];
-                }
-            } else {
-                if ($alias !== null) {
-                    $tables[$index] = [$source, null, $alias];
-                } else {
-                    $tables[$index] = $source;
-                }
-            }
-        }
-
-        $irPhql["tables"] = $tables;
-
-        return $irPhql;
-    }
-
-    /**
      * Returns the names of the parameters in an expression
      *
      * @phpstan-param array<array-key, mixed> $expression
@@ -4988,6 +4929,44 @@ class Query implements QueryInterface, InjectionAwareInterface
         }
 
         return $names;
+    }
+
+    /**
+     * Checks if each model of a cached statement still has the same schema and
+     * source. The key of the cache is the PHQL, and a model can change them at
+     * any time. They are at many places in a prepared statement, so a different
+     * one means that the statement must be prepared again.
+     */
+    private function hasSameSources(string $cacheKey): bool
+    {
+        $manager = $this->manager;
+
+        if (!is_object($manager)) {
+            return true;
+        }
+
+        foreach (self::$internalPhqlSources[$cacheKey] ?? [] as $modelName => $source) {
+            $model = $manager->load($modelName);
+
+            if ($source !== [$model->getSchema(), $model->getSource()]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Loads a model of the statement and keeps its schema and source for the
+     * cache
+     */
+    private function loadModel(ManagerInterface $manager, string $modelName): ModelInterface
+    {
+        $model = $manager->load($modelName);
+
+        $this->modelsSources[$modelName] = [$model->getSchema(), $model->getSource()];
+
+        return $model;
     }
 
     /**
