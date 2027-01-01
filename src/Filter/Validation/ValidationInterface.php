@@ -123,6 +123,15 @@ interface ValidationInterface
     ): ValidationInterface;
 
     /**
+     * Sets the bound entity
+     *
+     * @param object $entity
+     *
+     * @phpstan-param mixed $entity
+     */
+    public function setEntity(mixed $entity): void;
+
+    /**
      * Adds filters to the field
      *
      * @param array|string $filters

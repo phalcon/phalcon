@@ -760,9 +760,14 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         }
 
         /**
-         * Perform the validation
+         * Perform the validation. The validators read the entity, but only
+         * bind() writes to it.
          */
-        $validation->validate($data, $entity);
+        if (is_object($entity)) {
+            $validation->setEntity($entity);
+        }
+
+        $validation->validate($data);
         $messages = $validation->getMessages();
         if ($messages->count() > 0) {
             // Add validation messages to relevant elements
