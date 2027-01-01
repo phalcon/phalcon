@@ -27,6 +27,7 @@ use Phalcon\DataMapper\Pdo\Profiler\ProfilerInterface;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function explode;
+use function preg_replace;
 
 /**
  * Provides array quoting, profiling, a new `perform()` method, new `fetch*()`
@@ -105,7 +106,7 @@ class Connection extends AbstractConnection
     {
         return [
             "arguments" => [
-                $this->arguments[0],
+                (string) preg_replace('~(password\s*=\s*)(?:[^;]|;;)*+~i', '$1****', $this->arguments[0]),
                 "****",
                 "****",
                 $this->arguments[3],
