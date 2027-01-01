@@ -3565,6 +3565,32 @@ abstract class Model extends AbstractInjectionAware implements
     }
 
     /**
+     * Checks if a setter belongs to the model itself. Such a setter changes
+     * the state of the model, not the data of the record. PHP ignores the case
+     * of a method name, so this method also ignores it.
+     */
+    public function isInternalSetter(string $setter): bool
+    {
+        $internalSetters = [
+            "setconnectionservice"      => true,
+            "setdi"                     => true,
+            "setdirtystate"             => true,
+            "seteventsmanager"          => true,
+            "setoldsnapshotdata"        => true,
+            "setreadconnectionservice"  => true,
+            "setrelated"                => true,
+            "setschema"                 => true,
+            "setsnapshotdata"           => true,
+            "setsource"                 => true,
+            "setsync"                   => true,
+            "settransaction"            => true,
+            "setwriteconnectionservice" => true,
+        ];
+
+        return isset($internalSetters[strtolower($setter)]);
+    }
+
+    /**
      * Checks if saved related records have already been loaded.
      *
      * Only returns true if the records were previously fetched
@@ -4439,6 +4465,14 @@ abstract class Model extends AbstractInjectionAware implements
      */
     public function writeAttribute(string $attribute, mixed $value): void
     {
+        /**
+         * The properties of this class keep the state of the model. They are
+         * not data of the record.
+         */
+        if (property_exists(self::class, $attribute)) {
+            return;
+        }
+
         self::weakWrite($this, $attribute, $value);
     }
 
@@ -6227,27 +6261,13 @@ abstract class Model extends AbstractInjectionAware implements
         string $property,
         mixed $value
     ): bool {
-        $localMethods = [
-            "setConnectionService"      => 1,
-            "setDirtyState"             => 1,
-            "setEventsManager"          => 1,
-            "setReadConnectionService"  => 1,
-            "setOldSnapshotData"        => 1,
-            "setSchema"                 => 1,
-            "setSnapshotData"           => 1,
-            "setSource"                 => 1,
-            "setTransaction"            => 1,
-            "setWriteConnectionService" => 1,
-        ];
-
-
         $possibleSetter = "set" . $this->toCamelize($property);
 
         if (!method_exists($this, $possibleSetter)) {
             return false;
         }
 
-        if (isset($localMethods[$possibleSetter])) {
+        if ($this->isInternalSetter($possibleSetter)) {
             return false;
         }
 

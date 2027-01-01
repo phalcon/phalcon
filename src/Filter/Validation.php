@@ -318,7 +318,10 @@ class Validation extends Injectable implements ValidationInterface
              */
             $method = "set" . $this->toCamelize($field);
 
-            if (method_exists($entity, $method)) {
+            if (
+                method_exists($entity, $method) &&
+                !$this->isInternalField($entity, $field)
+            ) {
                 self::weakCall($entity, $method, $value);
             } elseif (method_exists($entity, "writeAttribute")) {
                 $entity->writeAttribute($field, $value);
@@ -479,7 +482,10 @@ class Validation extends Injectable implements ValidationInterface
             if (null !== $this->entity && false === $isRawFetched) {
                 $method = "set" . $this->toCamelize($field);
 
-                if (true === method_exists($this->entity, $method)) {
+                if (
+                    true === method_exists($this->entity, $method) &&
+                    !$this->isInternalField($this->entity, $field)
+                ) {
                     self::weakCall($this->entity, $method, $value);
                 } elseif (true === method_exists($this->entity, "writeAttribute")) {
                     $this->entity->writeAttribute($field, $value);
@@ -534,7 +540,10 @@ class Validation extends Injectable implements ValidationInterface
             return null;
         }
 
-        if (true === method_exists($entity, $method)) {
+        if (
+            true === method_exists($entity, $method) &&
+            !$this->isInternalField($entity, $field)
+        ) {
             return $entity->{$method}();
         }
 
@@ -848,5 +857,16 @@ class Validation extends Injectable implements ValidationInterface
         }
 
         return false;
+    }
+
+    /**
+     * Checks if the name of the field belongs to the entity itself. A model
+     * has getters and setters for its own state, such as `setSource()`. They
+     * are not for the data of the record.
+     */
+    private function isInternalField(object $entity, string $field): bool
+    {
+        return true === method_exists($entity, "isInternalSetter") &&
+            true === $entity->isInternalSetter("set" . $this->toCamelize($field));
     }
 }
