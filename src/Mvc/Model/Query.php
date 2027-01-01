@@ -82,12 +82,16 @@ use Phalcon\Mvc\ModelInterface;
 use Phalcon\Phql\Scanner\Opcode;
 use Phalcon\Support\Settings;
 use Phalcon\Support\Traits\WeakTypesTrait;
+use Stringable;
 
+use function array_key_exists;
 use function array_merge;
 use function class_exists;
 use function explode;
 use function get_class;
+use function implode;
 use function is_array;
+use function is_float;
 use function is_int;
 use function is_object;
 use function is_subclass_of;
@@ -95,6 +99,7 @@ use function lcfirst;
 use function method_exists;
 use function preg_match;
 use function str_replace;
+use function substr;
 
 /**
  * This class takes a PHQL intermediate representation and executes it.
@@ -1134,7 +1139,9 @@ class Query implements QueryInterface, InjectionAwareInterface
 
                 default:
                     $insertValue = new RawValue(
-                        $dialect->getSqlExpression($exprValue)
+                        $dialect->getSqlExpression(
+                            $this->replacePlaceholders($connection, $exprValue, $bindParams)
+                        )
                     );
 
                     break;
@@ -1752,65 +1759,21 @@ class Query implements QueryInterface, InjectionAwareInterface
                     //                    throw new Exception("Not supported");
 
                 default:
-                    $sqlExpr = $dialect->getSqlExpression($exprValue);
-
                     /**
-                     * If the expression contains named placeholders (e.g.
-                     * "col + :param"), resolve them from bindParams so the
-                     * RawValue is free of named params. This prevents a PDO
-                     * "mixed named and positional parameters" error when the
-                     * WHERE clause uses positional "?" markers.
+                     * The RawValue cannot have parameters, because PDO does
+                     * not accept named parameters together with the "?"
+                     * markers of the WHERE clause.
                      */
-                    $namedParams = [];
-
-                    if (preg_match_all("/:([a-zA-Z0-9_]+)/", $sqlExpr, $namedParams)) {
-                        /**
-                         * Sort by length descending so a key like "id" does
-                         * not partially match a longer placeholder like
-                         * ":idx" when running preg_replace.
-                         */
-                        $paramKeys = array_unique($namedParams[1]);
-
-                        usort(
-                            $paramKeys,
-                            function ($a, $b) {
-                                return strlen($b) - strlen($a);
-                            }
-                        );
-
-                        foreach ($paramKeys as $paramKey) {
-                            if (isset($bindParams[$paramKey])) {
-                                /**
-                                 * A named placeholder inside an expression
-                                 * binds a scalar value.
-                                 *
-                                 * @var float|int|string $paramValue
-                                 */
-                                $paramValue = $bindParams[$paramKey];
-
-                                if (is_int($paramValue) || is_float($paramValue)) {
-                                    /** @var string $sqlExpr */
-                                    $sqlExpr = preg_replace(
-                                        "/:" . preg_quote($paramKey, "/") . "\b/",
-                                        (string) $paramValue,
-                                        $sqlExpr
-                                    );
-                                } else {
-                                    /** @var string $sqlExpr */
-                                    $sqlExpr = preg_replace(
-                                        "/:" . preg_quote($paramKey, "/") . "\b/",
-                                        $connection->escapeString((string) $paramValue),
-                                        $sqlExpr
-                                    );
-                                }
-
-                                unset($selectBindParams[$paramKey]);
-                                unset($selectBindTypes[$paramKey]);
-                            }
-                        }
+                    foreach ($this->getPlaceholderNames($exprValue) as $wildcard) {
+                        unset($selectBindParams[$wildcard]);
+                        unset($selectBindTypes[$wildcard]);
                     }
 
-                    $updateValue = new RawValue($sqlExpr);
+                    $updateValue = new RawValue(
+                        $dialect->getSqlExpression(
+                            $this->replacePlaceholders($connection, $exprValue, $bindParams)
+                        )
+                    );
 
                     break;
             }
@@ -4999,5 +4962,85 @@ class Query implements QueryInterface, InjectionAwareInterface
         $irPhql["tables"] = $tables;
 
         return $irPhql;
+    }
+
+    /**
+     * Returns the names of the parameters in an expression
+     *
+     * @phpstan-param array<array-key, mixed> $expression
+     * @phpstan-return list<string>
+     */
+    private function getPlaceholderNames(array $expression): array
+    {
+        if ("placeholder" === ($expression["type"] ?? null)) {
+            /** @var string $value */
+            $value = $expression["value"];
+
+            return [substr($value, 1)];
+        }
+
+        $names = [];
+
+        foreach ($expression as $part) {
+            if (is_array($part)) {
+                $names = array_merge($names, $this->getPlaceholderNames($part));
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Replaces each parameter in an expression with its escaped value. This
+     * occurs before the dialect writes the SQL, so a value is never searched
+     * for the name of a parameter.
+     *
+     * @throws BindParameterNotInPlaceholders
+     *
+     * @phpstan-param array<array-key, mixed> $expression
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-return array<array-key, mixed>
+     */
+    private function replacePlaceholders(
+        AdapterInterface $connection,
+        array $expression,
+        array $bindParams
+    ): array {
+        if ("placeholder" === ($expression["type"] ?? null)) {
+            /** @var string $value */
+            $value = $expression["value"];
+            $name  = substr($value, 1);
+
+            if (!array_key_exists($name, $bindParams)) {
+                throw new BindParameterNotInPlaceholders($name);
+            }
+
+            $literals = [];
+            $values   = is_array($bindParams[$name]) ? $bindParams[$name] : [$bindParams[$name]];
+
+            /** @var bool|float|int|string|Stringable|null $item */
+            foreach ($values as $item) {
+                if (null === $item) {
+                    $literals[] = "NULL";
+                } elseif (is_int($item) || is_float($item)) {
+                    $literals[] = (string) $item;
+                } else {
+                    $literals[] = $connection->escapeString((string) $item);
+                }
+            }
+
+            return [
+                "type"  => "literal",
+                "value" => implode(", ", $literals),
+            ];
+        }
+
+        foreach ($expression as $key => $part) {
+            if (is_array($part)) {
+                $expression[$key] = $this->replacePlaceholders($connection, $part, $bindParams);
+            }
+        }
+
+        return $expression;
     }
 }
