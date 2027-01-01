@@ -323,14 +323,6 @@ class Select extends AbstractConditions
     }
 
     /**
-     * Start a sub-select
-     */
-    public function subSelect(): Select
-    {
-        return new Select($this->connection, $this->bind);
-    }
-
-    /**
      * Start a `UNION`
      */
     public function union(): Select

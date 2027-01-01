@@ -22,6 +22,7 @@ use PDO;
 use PDOStatement;
 use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection;
+use Phalcon\DataMapper\Pdo\Exception\InnerSelectHasValues;
 
 use function array_keys;
 use function implode;
@@ -59,9 +60,19 @@ abstract class AbstractQuery
 
     /**
      * Binds a value inline
+     *
+     * @throws InnerSelectHasValues
      */
     public function bindInline(mixed $value, int $type = -1): string
     {
+        if (
+            $value instanceof Select &&
+            $value->bind !== $this->bind &&
+            [] !== $value->getBindValues()
+        ) {
+            throw new InnerSelectHasValues();
+        }
+
         return $this->bind->bindInline($value, $type);
     }
 
@@ -223,6 +234,14 @@ abstract class AbstractQuery
 
             $this->store["FLAGS"] = $flags;
         }
+    }
+
+    /**
+     * Start a sub-select
+     */
+    public function subSelect(): Select
+    {
+        return new Select($this->connection, $this->bind);
     }
 
     /**
