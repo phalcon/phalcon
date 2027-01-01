@@ -3176,12 +3176,6 @@ count = 3
 
 [[issues]]
 file = "src/Forms/Form.php"
-code = "possibly-null-argument"
-message = 'Argument #2 of method `Phalcon\Filter\Validation\ValidationInterface::validate` is possibly `null`, but parameter type `object` does not accept it.'
-count = 1
-
-[[issues]]
-file = "src/Forms/Form.php"
 code = "redundant-cast"
 message = "Redundant cast to `(array)`: the expression already has this type."
 count = 2
@@ -5098,7 +5092,7 @@ count = 12
 file = "src/Mvc/Model/Query.php"
 code = "mixed-assignment"
 message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
-count = 6
+count = 4
 
 [[issues]]
 file = "src/Mvc/Model/Query.php"
@@ -5170,7 +5164,7 @@ count = 2
 file = "src/Mvc/Model/Query.php"
 code = "redundant-cast"
 message = "Redundant cast to `(string)`: the expression already has this type."
-count = 6
+count = 5
 
 [[issues]]
 file = "src/Mvc/Model/Query.php"
@@ -5193,12 +5187,6 @@ count = 1
 [[issues]]
 file = "src/Mvc/Model/Query.php"
 code = "redundant-condition-given-docblock-type"
-message = "Redundant type assertion: `$irPhql` is already `array<string, mixed>`."
-count = 1
-
-[[issues]]
-file = "src/Mvc/Model/Query.php"
-code = "redundant-condition-given-docblock-type"
 message = "Redundant type assertion: `$models` is already `array<string, string>`."
 count = 1
 
@@ -5212,7 +5200,7 @@ count = 1
 file = "src/Mvc/Model/Query.php"
 code = "redundant-condition-given-docblock-type"
 message = "This condition (type `true`) will always evaluate to true."
-count = 3
+count = 2
 
 [[issues]]
 file = "src/Mvc/Model/Query.php"
@@ -7469,4 +7457,3 @@ file = "src/Tag/Select.php"
 code = "string-member-selector"
 message = "This member selector uses a non-literal string type (`string`); its specific value cannot be statically determined."
 count = 2
-
