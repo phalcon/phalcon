@@ -17,13 +17,16 @@ use Phalcon\Contracts\Translate\TranslateTypes;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\InfoTrait;
 use Phalcon\Translate\Exception;
+use Phalcon\Translate\Exceptions\LocaleNotInstalled;
 use Phalcon\Translate\Exceptions\MissingGettextExtension;
 use Phalcon\Translate\Exceptions\MissingRequiredParameter;
 use Phalcon\Translate\InterpolatorFactory;
 
 use function array_merge;
+use function bindtextdomain;
 use function dngettext;
 use function gettext;
+use function implode;
 use function is_array;
 use function putenv;
 use function setlocale;
@@ -70,7 +73,7 @@ class Gettext extends AbstractAdapter
      */
     protected array | string $directory;
 
-    protected false | string $locale;
+    protected string $locale;
 
     /**
      * Gettext constructor.
@@ -78,6 +81,7 @@ class Gettext extends AbstractAdapter
      * @phpstan-param translate_gettext_options $options
      *
      * @throws Exception
+     * @throws LocaleNotInstalled
      * @throws MissingGettextExtension
      * @throws MissingRequiredParameter
      */
@@ -112,7 +116,7 @@ class Gettext extends AbstractAdapter
         return $this->directory;
     }
 
-    public function getLocale(): false | string
+    public function getLocale(): string
     {
         return $this->locale;
     }
@@ -215,22 +219,23 @@ class Gettext extends AbstractAdapter
      * ```
      *
      * @phpstan-param translate_data|string $directory
+     *
+     * @throws MissingRequiredParameter
      */
-    public function setDirectory($directory): void
+    public function setDirectory(array | string $directory): void
     {
-        if (!empty($directory)) {
-            self::weakWrite($this, 'directory', $directory);
+        if (empty($directory)) {
+            throw new MissingRequiredParameter('directory');
+        }
 
-            if (is_array($directory)) {
-                foreach ($directory as $index => $item) {
-                    self::weakCallArray('bindtextdomain', [$index, $item]);
-                }
-            } else {
-                self::weakCallArray(
-                    'bindtextdomain',
-                    [$this->getDefaultDomain(), $directory]
-                );
+        $this->directory = $directory;
+
+        if (is_array($directory)) {
+            foreach ($directory as $index => $item) {
+                self::weakCallArray('bindtextdomain', [$index, $item]);
             }
+        } else {
+            bindtextdomain($this->getDefaultDomain(), $directory);
         }
     }
 
@@ -261,18 +266,29 @@ class Gettext extends AbstractAdapter
      * ```
      *
      * @phpstan-param array<array-key, string>|string $localeArray
+     *
+     * @throws LocaleNotInstalled
+     * @throws MissingRequiredParameter
      */
-    public function setLocale(int $category, array | string $localeArray = []): false | string
+    public function setLocale(int $category, array | string $localeArray): string
     {
-        $this->locale   = setlocale($category, $localeArray);
+        if ($localeArray === []) {
+            throw new MissingRequiredParameter('locale');
+        }
+
+        $locale = setlocale($category, $localeArray);
+
+        if ($locale === false) {
+            throw new LocaleNotInstalled(implode(', ', (array) $localeArray));
+        }
+
+        $this->locale   = $locale;
         $this->category = $category;
 
-        if (false !== $this->locale) {
-            putenv("LC_ALL=" . $this->locale);
-            putenv("LANG=" . $this->locale);
-            putenv("LANGUAGE=" . $this->locale);
-            setlocale(LC_ALL, $this->locale);
-        }
+        putenv("LC_ALL=" . $this->locale);
+        putenv("LANG=" . $this->locale);
+        putenv("LANGUAGE=" . $this->locale);
+        setlocale(LC_ALL, $this->locale);
 
         return $this->locale;
     }
@@ -301,7 +317,7 @@ class Gettext extends AbstractAdapter
             throw new MissingRequiredParameter('locale');
         }
 
-        if (!isset($options['directory'])) {
+        if (empty($options['directory'])) {
             throw new MissingRequiredParameter('directory');
         }
 
@@ -313,7 +329,7 @@ class Gettext extends AbstractAdapter
             [$options['category'], $options['locale']]
         );
         self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
-        $this->setDirectory($options['directory']);
+        self::weakCall($this, 'setDirectory', $options['directory']);
         self::weakCall($this, 'setDomain', $options['defaultDomain']);
     }
 
