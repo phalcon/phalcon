@@ -105,6 +105,12 @@ interface ManagerInterface
     public function remove(string $key): void;
 
     /**
+     * Ends the session of a request, in a process that serves more than one
+     * request
+     */
+    public function reset(): void;
+
+    /**
      * Sets a session variable in an application context
      */
     public function set(string $key, mixed $value): void;
