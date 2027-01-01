@@ -39,7 +39,10 @@ use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 use function array_key_exists;
 use function is_object;
 use function is_string;
+use function str_contains;
+use function str_ends_with;
 use function strtolower;
+use function substr;
 use function trigger_error;
 
 use const E_USER_WARNING;
@@ -237,14 +240,16 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                 $element instanceof Check &&
                 $element->hasUncheckedValue()
             ) {
-                /** @var string $dataKey */
-                $dataKey = $element->getAttribute('name') ?? $elementName;
+                // A numeric name is an integer key.
+                // @mago-expect analysis:redundant-cast
+                $dataKey = $this->getDataKey((string) $elementName);
                 if (!array_key_exists($dataKey, $data)) {
                     $data[$dataKey] = $element->getUncheckedValue();
                 }
             }
         }
 
+        $elements     = $this->getElementsByDataKey();
         $filter       = null;
         $assignData   = [];
         $filteredData = [];
@@ -252,18 +257,9 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             /**
              * Get the element
              */
-            $element = $this->elements[$key] ?? null;
+            $element = $elements[$key] ?? null;
             if (null === $element) {
-                foreach ($this->elements as $candidate) {
-                    if ($candidate->getAttribute('name') === $key) {
-                        $element = $candidate;
-                        break;
-                    }
-                }
-
-                if (null === $element) {
-                    continue;
-                }
+                continue;
             }
 
             /**
@@ -490,7 +486,33 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      */
     public function getFilteredValue(string $name): mixed
     {
-        return $this->filteredData[$name] ?? $this->getValue($name);
+        // The data of a form can have values of each type.
+        // @mago-expect analysis:mixed-assignment
+        $value = $this->filteredData[$this->getDataKey($name)] ?? null;
+
+        if (null !== $value) {
+            return $value;
+        }
+
+        // @mago-expect analysis:mixed-assignment
+        $value   = $this->getValue($name);
+        $filters = isset($this->elements[$name]) ? $this->elements[$name]->getFilters() : [];
+
+        /**
+         * The value comes from the request and has no filters yet
+         */
+        if (
+            null !== $value &&
+            !empty($filters) &&
+            $value === ($this->data[$name] ?? $_POST[$name] ?? null)
+        ) {
+            /** @var FilterInterface $filter */
+            $filter = $this->getDI()->getShared("filter");
+
+            return $filter->sanitize($value, $filters);
+        }
+
+        return $value;
     }
 
     /**
@@ -726,6 +748,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $validation = new Validation();
         }
 
+        $dataKeys = [];
         /** @var ElementInterface $element */
         foreach ($this->elements as $element) {
             $validators = $element->getValidators();
@@ -745,6 +768,14 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $name = $element->getName();
 
             /**
+             * The validators get the value of the "name" attribute
+             */
+            $dataKey = $this->getDataKey($name);
+            if ($dataKey !== $name) {
+                $dataKeys[$name] = $dataKey;
+            }
+
+            /**
              * Append (not overriding) element validators to validation class
              */
             foreach ($validators as $validator) {
@@ -758,6 +789,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                 $validation->setFilters($name, $filters);
             }
         }
+
+        $validation->setDataKeys($dataKeys);
 
         /**
          * Perform the validation. The validators read the entity, but only
@@ -1009,6 +1042,48 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     public function valid(): bool
     {
         return isset($this->elementsIndexed[$this->position]);
+    }
+
+    /**
+     * Returns the key of an element in the request: its "name" attribute, or
+     * the name of the element. PHP removes the "[]" at the end. A name such as
+     * "user[email]" is not a key.
+     */
+    private function getDataKey(string $name): string
+    {
+        // An attribute can have a value of each type.
+        // @mago-expect analysis:mixed-assignment
+        $key = isset($this->elements[$name]) ? $this->elements[$name]->getAttribute("name") : null;
+        $key = is_string($key) && "" !== $key ? $key : $name;
+
+        if (str_ends_with($key, "[]")) {
+            $key = substr($key, 0, -2);
+        }
+
+        return str_contains($key, "[") ? $name : $key;
+    }
+
+    /**
+     * Returns the elements with their keys in the request. More than one
+     * element can have the same key, such as the radio buttons of a group.
+     *
+     * @return array<array-key, ElementInterface>
+     */
+    private function getElementsByDataKey(): array
+    {
+        $elements = [];
+        foreach ($this->elements as $elementName => $element) {
+            // A numeric name is an integer key.
+            // @mago-expect analysis:redundant-cast
+            $name    = (string) $elementName;
+            $dataKey = $this->getDataKey($name);
+
+            if (!isset($elements[$dataKey]) || $dataKey === $name) {
+                $elements[$dataKey] = $element;
+            }
+        }
+
+        return $elements;
     }
 
     /**
