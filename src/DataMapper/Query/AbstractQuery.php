@@ -24,6 +24,7 @@ use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection;
 use Phalcon\DataMapper\Pdo\Exception\InnerSelectHasValues;
 
+use function array_diff_key;
 use function array_keys;
 use function implode;
 
@@ -45,6 +46,14 @@ abstract class AbstractQuery
      * @phpstan-var datamapper_query_store
      */
     protected array $store = [];
+
+    /**
+     * The columns that have a value from `column()`. A value of `bindValue()`
+     * is not in this list.
+     *
+     * @var array<string, true>
+     */
+    private array $boundColumns = [];
 
     /**
      * AbstractQuery constructor.
@@ -86,6 +95,8 @@ abstract class AbstractQuery
     ): AbstractQuery {
         $this->bind->setValue($key, $value, $type);
 
+        $this->boundColumns = array_diff_key($this->boundColumns, [$key => true]);
+
         return $this;
     }
 
@@ -97,6 +108,8 @@ abstract class AbstractQuery
     public function bindValues(array $values): AbstractQuery
     {
         $this->bind->setValues($values);
+
+        $this->boundColumns = array_diff_key($this->boundColumns, $values);
 
         return $this;
     }
@@ -242,6 +255,22 @@ abstract class AbstractQuery
     public function subSelect(): Select
     {
         return new Select($this->connection, $this->bind);
+    }
+
+    /**
+     * Binds the value of a column. Without a value, the one of the last row
+     * does not stay.
+     */
+    protected function bindColumn(string $column, mixed $value, int $type): void
+    {
+        if (
+            null !== $value ||
+            (isset($this->boundColumns[$column]) && isset($this->getBindValues()[$column]))
+        ) {
+            $this->bind->setValue($column, $value, $type);
+
+            $this->boundColumns[$column] = true;
+        }
     }
 
     /**
