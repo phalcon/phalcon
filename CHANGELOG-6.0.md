@@ -29,6 +29,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Support\Registry::filter()`, `map()`, `sort()` and `where()` losing the case-sensitive keys of an unserialized registry. [#17867](https://github.com/phalcon/cphalcon/issues/17867)
 - `Phalcon\Translate\Adapter\Gettext` throwing a `TypeError` for a `locale` option that is a string. [#17912](https://github.com/phalcon/cphalcon/issues/17912)
 - `Phalcon\Translate\Adapter\Gettext::has()` and `query()` giving an incorrect result for a translation that is the same as its key, and for an empty key. [#17913](https://github.com/phalcon/cphalcon/issues/17913)
+- `Phalcon\Translate\Interpolator\IndexedArray` using all the memory for a format specifier with a very large width. [#17932](https://github.com/phalcon/cphalcon/issues/17932)
 
 ### Removed
 
@@ -43,6 +44,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Mvc\Url` now keeps the two leading slashes of a base URI such as `//cdn.example.com/`, so the browser reads the part after them as a host. Before, `//app/` gave links that start with `/app/`. If your base URI is a local path, start it with one slash. [#17924](https://github.com/phalcon/cphalcon/issues/17924)
 - `Phalcon\Support\Collection::column()` and `where()` now use a key of a nested collection before a method or property with the same name. Before, `column('count')` gave the number of items of each nested collection, also if it had the key `count`. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
 - `Phalcon\Support\Helper\Json\Decode` now has the default `options` value `77`, without `JSON_BIGINT_AS_STRING`. Without `options`, a large integer is now a float. Before, it was text. This also applies to the classes that use the helper, for example `Phalcon\Http\Request::getJsonRawBody()` and `Phalcon\Config\Adapter\Json`. Pass `79` to the helper to get text. [#17866](https://github.com/phalcon/cphalcon/issues/17866)
+- `Phalcon\Translate\Interpolator\IndexedArray` now returns the text unchanged if a format specifier has a width of more than three digits, such as `%1000s`, or a width that comes from a value, such as `%*d`. Before, it filled the text with spaces to this width. [#17932](https://github.com/phalcon/cphalcon/issues/17932)
 
 ## [6.1.0](https://github.com/phalcon/phalcon/releases/tag/v6.1.0) (2026-12-25)
 
