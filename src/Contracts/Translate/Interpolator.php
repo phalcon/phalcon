@@ -11,19 +11,19 @@
 
 declare(strict_types=1);
 
-namespace Phalcon\Translate\Interpolator;
+namespace Phalcon\Contracts\Translate;
 
 /**
- * Phalcon\Translate\InterpolatorInterface
+ * Canonical contract for the interpolators of Phalcon\Translate\Interpolator.
  *
- * Interface for Phalcon\Translate interpolators
+ * @phpstan-import-type translate_placeholders from TranslateTypes
  */
-interface InterpolatorInterface
+interface Interpolator
 {
     /**
      * Replaces placeholders by the values passed
      *
-     * @phpstan-param array<string, string> $placeholders
+     * @phpstan-param translate_placeholders $placeholders
      */
     public function replacePlaceholders(
         string $translation,

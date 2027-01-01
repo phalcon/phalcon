@@ -14,12 +14,13 @@ declare(strict_types=1);
 namespace Phalcon\Translate\Adapter;
 
 use ArrayAccess;
+use Phalcon\Contracts\Translate\Interpolator;
 use Phalcon\Contracts\Translate\TranslateTypes;
+use Phalcon\Contracts\Translate\Translator;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Translate\Exception;
 use Phalcon\Translate\Exceptions\ImmutableObject;
 use Phalcon\Translate\Exceptions\KeyNotFound;
-use Phalcon\Translate\Interpolator\InterpolatorInterface;
 use Phalcon\Translate\InterpolatorFactory;
 
 /**
@@ -28,15 +29,15 @@ use Phalcon\Translate\InterpolatorFactory;
  *
  * @implements ArrayAccess<string, string>
  */
-abstract class AbstractAdapter implements AdapterInterface, ArrayAccess
+abstract class AbstractAdapter implements ArrayAccess, Translator
 {
     use WeakTypesTrait;
 
-    protected string $defaultInterpolator                = '';
+    protected string $defaultInterpolator       = '';
 
-    protected InterpolatorInterface | null $interpolator = null;
+    protected Interpolator | null $interpolator = null;
 
-    protected bool $triggerError                         = false;
+    protected bool $triggerError                = false;
 
     /**
      * AbstractAdapter constructor.
@@ -84,7 +85,6 @@ abstract class AbstractAdapter implements AdapterInterface, ArrayAccess
      */
     public function offsetExists(mixed $offset): bool
     {
-        /** @var string $offset */
         /** @var bool */
         return self::weakCallMethod($this, 'has', [$offset]);
     }

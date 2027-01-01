@@ -13,10 +13,16 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate\Interpolator;
 
+use Phalcon\Contracts\Translate\Interpolator;
+use Phalcon\Contracts\Translate\TranslateTypes;
+
 use function preg_match;
 use function vsprintf;
 
-class IndexedArray implements InterpolatorInterface
+/**
+ * @phpstan-import-type translate_placeholders from TranslateTypes
+ */
+class IndexedArray implements Interpolator
 {
     /**
      * Finds a format specifier with a width of more than three digits, or with
@@ -29,7 +35,7 @@ class IndexedArray implements InterpolatorInterface
     /**
      * Replaces placeholders by the values passed
      *
-     * @phpstan-param array<string, string> $placeholders
+     * @phpstan-param translate_placeholders $placeholders
      */
     public function replacePlaceholders(
         string $translation,
@@ -50,6 +56,8 @@ class IndexedArray implements InterpolatorInterface
              */
             try {
                 return vsprintf($translation, $placeholders);
+                // vsprintf() has no other way to report a format that does not match.
+                // @mago-expect analysis:avoid-catching-error
             } catch (\ValueError $e) {
                 return $translation;
             }

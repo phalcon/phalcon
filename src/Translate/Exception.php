@@ -13,9 +13,11 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate;
 
+use Phalcon\Contracts\Translate\TranslateThrowable;
+
 /**
  * Class for exceptions thrown by Phalcon\Translate
  */
-class Exception extends \Exception
+class Exception extends \Exception implements TranslateThrowable
 {
 }
