@@ -376,7 +376,9 @@ trait TextTrait
         /** @var string $tableComment */
         $tableComment = $options['TABLE_COMMENT'] ?? '';
         if (!empty($tableComment)) {
-            $tableNameOptions[] = "COMMENT='" . str_replace("'", "''", $tableComment) . "'";
+            // The class that uses the trait has the method
+            // @mago-expect analysis:non-existent-method
+            $tableNameOptions[] = "COMMENT='" . $this->escapeStringLiteral($tableComment) . "'";
         }
 
         return implode(' ', $tableNameOptions);
