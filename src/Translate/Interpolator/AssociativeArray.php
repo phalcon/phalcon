@@ -35,12 +35,6 @@ class AssociativeArray implements Interpolator
         string $translation,
         array $placeholders = []
     ): string {
-        /**
-         * The trait has the type `string[]`. strtr() changes each value to a
-         * string.
-         *
-         * @var array<string> $placeholders
-         */
         return $this->toInterpolate($translation, $placeholders);
     }
 }

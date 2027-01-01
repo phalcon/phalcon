@@ -7125,12 +7125,6 @@ count = 3
 [[issues]]
 file = "src/Support/Debug/Dump.php"
 code = "possibly-invalid-argument"
-message = '''Possible argument type mismatch for argument #2 of `Phalcon\Traits\Support\Helper\Str\InterpolateTrait::toInterpolate`: expected `array<array-key, string>`, but possibly received `array{'parent': class-string|false, 'style': string}`.'''
-count = 1
-
-[[issues]]
-file = "src/Support/Debug/Dump.php"
-code = "possibly-invalid-argument"
 message = "Possible argument type mismatch for argument #2 of `str_repeat`: expected `non-negative-int`, but possibly received `int`."
 count = 10
 
