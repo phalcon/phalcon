@@ -2401,24 +2401,6 @@ message = "Attempting to call method `set()` on a non-object type (`nonnull`)."
 count = 1
 
 [[issues]]
-file = "src/Factory/AbstractFactory.php"
-code = "unsafe-instantiation"
-message = "Unsafe `new $class_name`: constructor of `Exception` is not final and its signature might change in child classes, potentially leading to runtime errors."
-count = 1
-
-[[issues]]
-file = "src/Factory/Traits/ConfigTrait.php"
-code = "mixed-assignment"
-message = "Assigning `nonnull` type to a variable may lead to unexpected behavior."
-count = 1
-
-[[issues]]
-file = "src/Factory/Traits/ConfigTrait.php"
-code = "unsafe-instantiation"
-message = "Unsafe `new $class_name`: constructor of `Exception` is not final and its signature might change in child classes, potentially leading to runtime errors."
-count = 3
-
-[[issues]]
 file = "src/Filter/Filter.php"
 code = "missing-return-type"
 message = "Function `__call` is missing a return type hint."

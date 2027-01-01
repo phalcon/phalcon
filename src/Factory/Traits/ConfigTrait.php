@@ -38,6 +38,8 @@ trait ConfigTrait
 
         if (!is_array($config)) {
             $exception = $this->getExceptionClass();
+            // The constructor of the exception class must accept the message.
+            // @mago-expect analysis:unsafe-instantiation
             throw new $exception(
                 "Config must be array or Phalcon\\Config\\Config object"
             );
@@ -58,6 +60,8 @@ trait ConfigTrait
     {
         if (!isset($config[$element])) {
             $exception = $this->getExceptionClass();
+            // The constructor of the exception class must accept the message.
+            // @mago-expect analysis:unsafe-instantiation
             throw new $exception(
                 "You must provide the '" . $element . "' option in the factory config parameter."
             );
@@ -81,11 +85,16 @@ trait ConfigTrait
      */
     protected function getNameAndOptions(mixed $config, string $element = 'adapter'): array
     {
-        $config  = $this->checkConfigElement($this->checkConfig($config), $element);
+        $config = $this->checkConfigElement($this->checkConfig($config), $element);
+
+        // The configuration comes from the user. The next lines check the type.
+        // @mago-expect analysis:mixed-assignment
         $options = $config['options'] ?? [];
 
         if (!is_array($options)) {
             $exception = $this->getExceptionClass();
+            // The constructor of the exception class must accept the message.
+            // @mago-expect analysis:unsafe-instantiation
             throw new $exception(
                 "The 'options' element of the factory config parameter must be an array."
             );

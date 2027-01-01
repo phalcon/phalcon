@@ -43,6 +43,8 @@ abstract class AbstractFactory
     {
         if (!isset($this->mapper[$name])) {
             $exception = $this->getExceptionClass();
+            // The constructor of the exception class must accept the message.
+            // @mago-expect analysis:unsafe-instantiation
             throw new $exception(
                 "Service " . $name . " is not registered"
             );
