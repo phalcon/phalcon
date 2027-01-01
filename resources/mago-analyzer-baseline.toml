@@ -7502,12 +7502,6 @@ count = 2
 
 [[issues]]
 file = "src/Translate/Adapter/AbstractAdapter.php"
-code = "redundant-cast"
-message = "Redundant cast to `(bool)`: the expression already has this type."
-count = 1
-
-[[issues]]
-file = "src/Translate/Adapter/AbstractAdapter.php"
 code = "redundant-docblock-type"
 message = "Redundant docblock type for variable `$offset`."
 count = 1

@@ -25,7 +25,6 @@ use function array_merge;
 use function dngettext;
 use function gettext;
 use function is_array;
-use function ngettext;
 use function putenv;
 use function setlocale;
 use function textdomain;
@@ -123,12 +122,7 @@ class Gettext extends AbstractAdapter
      */
     public function has(string $index): bool
     {
-        /**
-         * The translation can be the same as the key. ngettext() gives the
-         * second text only when the key is not in the file. The empty key has
-         * the header of the file.
-         */
-        return $index !== '' && ngettext($index, '', 2) !== '';
+        return $this->hasInDomain(textdomain(null), $index);
     }
 
     /**
@@ -136,7 +130,12 @@ class Gettext extends AbstractAdapter
      * Some languages have more than one form for plural messages dependent on
      * the count.
      *
+     * A missing key gives the singular or the plural text of the call. With
+     * strict mode enabled (the `triggerError` option) it throws `KeyNotFound`.
+     *
      * @phpstan-param translate_placeholders $placeholders
+     *
+     * @throws Exception
      */
     public function nquery(
         string $msgid1,
@@ -146,9 +145,16 @@ class Gettext extends AbstractAdapter
         string | null $domain = null
     ): string {
         if (empty($domain)) {
-            $translation = ngettext($msgid1, $msgid2, $count);
-        } else {
-            $translation = dngettext($domain, $msgid1, $msgid2, $count);
+            $domain = textdomain(null);
+        }
+
+        $translation = $msgid1 === '' ? '' : dngettext($domain, $msgid1, $msgid2, $count);
+
+        if (
+            ($translation === $msgid1 || $translation === $msgid2)
+            && !$this->hasInDomain($domain, $msgid1)
+        ) {
+            $translation = $this->notFound($translation);
         }
 
         return $this->replacePlaceholders($translation, $placeholders);
@@ -309,5 +315,15 @@ class Gettext extends AbstractAdapter
         self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
         $this->setDirectory($options['directory']);
         self::weakCall($this, 'setDomain', $options['defaultDomain']);
+    }
+
+    /**
+     * The translation can be the same as the key. dngettext() gives the second
+     * text only when the key is not in the file. The empty key has the header
+     * of the file.
+     */
+    private function hasInDomain(string $domain, string $index): bool
+    {
+        return $index !== '' && dngettext($domain, $index, '', 2) !== '';
     }
 }

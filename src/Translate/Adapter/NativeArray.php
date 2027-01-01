@@ -83,16 +83,9 @@ class NativeArray extends AbstractAdapter
      */
     public function query(string $translateKey, array $placeholders = []): string
     {
-        if (!isset($this->translate[$translateKey])) {
-            return $this->notFound($translateKey);
-        }
+        $translation = $this->translate[$translateKey] ?? $this->notFound($translateKey);
 
-        /** @var string */
-        return self::weakCallMethod(
-            $this,
-            'replacePlaceholders',
-            [$this->translate[$translateKey], $placeholders]
-        );
+        return $this->replacePlaceholders(self::weakReturnString($translation), $placeholders);
     }
 
     /**

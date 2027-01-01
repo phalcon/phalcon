@@ -52,7 +52,7 @@ abstract class AbstractAdapter implements AdapterInterface, ArrayAccess
             'defaultInterpolator',
             $options['defaultInterpolator'] ?? 'associativeArray'
         );
-        $this->triggerError        = (bool)($options['triggerError'] ?? false);
+        $this->triggerError        = !empty($options['triggerError']);
     }
 
     /**
