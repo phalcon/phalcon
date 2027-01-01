@@ -309,7 +309,10 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                 /** @var string $camelized */
                 $camelized = self::weakCallMethod($this, 'toCamelize', [$key]);
                 $method    = "set" . $camelized;
-                if (true === method_exists($entity, $method)) {
+                if (
+                    true === method_exists($entity, $method) &&
+                    !$this->isInternalField($entity, (string) $key)
+                ) {
                     self::weakCall($entity, $method, $filteredValue);
 
                     continue;
@@ -588,7 +591,10 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             /**
              * Check if the entity has a getter
              */
-            if (true === method_exists($this->entity, $method)) {
+            if (
+                true === method_exists($this->entity, $method) &&
+                !$this->isInternalField($this->entity, $name)
+            ) {
                 return $this->entity->{$method}();
             }
 
@@ -998,5 +1004,16 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     public function valid(): bool
     {
         return isset($this->elementsIndexed[$this->position]);
+    }
+
+    /**
+     * Checks if the name of the field belongs to the entity itself. A model
+     * has getters and setters for its own state, such as `setSource()`. They
+     * are not for the data of the record.
+     */
+    private function isInternalField(object $entity, string $field): bool
+    {
+        return true === method_exists($entity, "isInternalSetter") &&
+            true === $entity->isInternalSetter("set" . $this->toCamelize($field));
     }
 }
