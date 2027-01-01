@@ -7533,7 +7533,7 @@ count = 1
 [[issues]]
 file = "src/Translate/Adapter/Gettext.php"
 code = "possibly-invalid-argument"
-message = '''Possible argument type mismatch for argument #2 of `Phalcon\Translate\Adapter\AbstractAdapter::__construct`: expected `array{'defaultInterpolator'?: string, 'triggerError'?: bool}`, but possibly received `array{'category'?: int, 'defaultDomain'?: string, 'defaultInterpolator'?: string, 'directory'?: array<string, string>|string, 'locale'?: array<array-key, string>, 'triggerError'?: bool}`.'''
+message = '''Possible argument type mismatch for argument #2 of `Phalcon\Translate\Adapter\AbstractAdapter::__construct`: expected `array{'defaultInterpolator'?: string, 'triggerError'?: bool}`, but possibly received `array{'category'?: int, 'defaultDomain'?: string, 'defaultInterpolator'?: string, 'directory'?: array<string, string>|string, 'locale'?: array<array-key, string>|string, 'triggerError'?: bool}`.'''
 count = 1
 
 [[issues]]
