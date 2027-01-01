@@ -376,7 +376,7 @@ trait TextTrait
         /** @var string $tableComment */
         $tableComment = $options['TABLE_COMMENT'] ?? '';
         if (!empty($tableComment)) {
-            $tableNameOptions[] = "COMMENT='" . str_replace("'", "''", $tableComment) . "'";
+            $tableNameOptions[] = "COMMENT='" . $this->escapeStringLiteral($tableComment) . "'";
         }
 
         return implode(' ', $tableNameOptions);
