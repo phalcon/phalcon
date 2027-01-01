@@ -16,12 +16,15 @@ namespace Phalcon\Mvc\Model;
 use Closure;
 use Phalcon\Cache\Adapter\AdapterInterface;
 use Phalcon\Mvc\Controller\BindModelInterface;
+use Phalcon\Mvc\Model;
 use Phalcon\Mvc\Model\Binder\BindableInterface;
 use Phalcon\Mvc\Model\Exceptions\HandlerMustImplementBindable;
 use Phalcon\Mvc\Model\Exceptions\InvalidGetModelNameReturn;
 use Phalcon\Mvc\Model\Exceptions\MissingMethodName;
 use Phalcon\Mvc\Model\Exceptions\MissingModelClassName;
+use Phalcon\Mvc\Model\Query\Exceptions\Builder\NoPrimaryKey;
 use Phalcon\Mvc\ModelInterface;
+use Phalcon\Support\Settings;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionException;
 use ReflectionFunction;
@@ -31,6 +34,7 @@ use ReflectionNamedType;
 use function array_keys;
 use function get_class;
 use function is_array;
+use function is_numeric;
 use function is_string;
 use function is_subclass_of;
 
@@ -160,11 +164,60 @@ class Binder implements BinderInterface
     /**
      * Find the model by param value.
      *
+     * A text is the value of the primary key. It can come from the URL, so it
+     * is never a condition. To use a condition, the parameter must be an array
+     * with the parameters of `findFirst()`.
+     *
      * @return mixed|null
      */
     protected function findBoundModel(mixed $paramValue, string $className)
     {
-        return $className::findFirst($paramValue);
+        if (null === $paramValue) {
+            return null;
+        }
+
+        if (!is_string($paramValue) || is_numeric($paramValue)) {
+            return $className::findFirst($paramValue);
+        }
+
+        /**
+         * The class name comes from the type of the parameter.
+         *
+         * @var Model $model
+         */
+        // @mago-expect analysis:unknown-class-instantiation
+        $model       = new $className();
+        $metaData    = $model->getModelsMetaData();
+        $primaryKeys = $metaData->getPrimaryKeyAttributes($model);
+
+        if (!isset($primaryKeys[0])) {
+            throw new NoPrimaryKey();
+        }
+
+        $primaryKey = $primaryKeys[0];
+
+        /**
+         * A numeric column cannot have this value. Some databases give an error
+         * for the comparison, others use only the digits at the start.
+         */
+        if (isset($metaData->getDataTypesNumeric($model)[$primaryKey])) {
+            return null;
+        }
+
+        /**
+         * The PHQL contains the renamed columns if available
+         */
+        if (Settings::get("orm.column_renaming")) {
+            $columnMap  = $metaData->getColumnMap($model);
+            $primaryKey = $columnMap[$primaryKey] ?? $primaryKey;
+        }
+
+        return $className::findFirst(
+            [
+                "conditions" => "[" . $primaryKey . "] = :APK0:",
+                "bind"       => ["APK0" => $paramValue],
+            ]
+        );
     }
 
     /**
