@@ -16,6 +16,10 @@ namespace Phalcon\Messages;
 use JsonSerializable;
 use Phalcon\Contracts\Messages\MessagesTypes;
 
+use function get_debug_type;
+use function is_array;
+use function is_object;
+
 /**
  * Class Message
  *
@@ -77,7 +81,8 @@ class Message implements MessageInterface, JsonSerializable
     }
 
     /**
-     * Serializes the object for json_encode
+     * Serializes the object for json_encode. An object in the metadata, such
+     * as a model, gives only the name of its class.
      *
      * @return messages_message
      */
@@ -88,7 +93,7 @@ class Message implements MessageInterface, JsonSerializable
             "message"  => $this->message,
             "type"     => $this->type,
             "code"     => $this->code,
-            "metaData" => $this->metaData,
+            "metaData" => $this->replaceObjects($this->metaData),
         ];
     }
 
@@ -142,5 +147,25 @@ class Message implements MessageInterface, JsonSerializable
         $this->type = $type;
 
         return $this;
+    }
+
+    /**
+     * Replaces each object with the name of its class
+     *
+     * @param messages_metadata $metaData
+     *
+     * @return messages_metadata
+     */
+    private function replaceObjects(array $metaData): array
+    {
+        foreach ($metaData as $key => $value) {
+            if (is_object($value)) {
+                $metaData[$key] = get_debug_type($value);
+            } elseif (is_array($value)) {
+                $metaData[$key] = $this->replaceObjects($value);
+            }
+        }
+
+        return $metaData;
     }
 }
