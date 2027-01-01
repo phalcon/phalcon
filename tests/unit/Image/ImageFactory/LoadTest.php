@@ -15,6 +15,7 @@ namespace Phalcon\Tests\Unit\Image\ImageFactory;
 
 use Phalcon\Image\Adapter\Imagick;
 use Phalcon\Image\Exception;
+use Phalcon\Image\Exceptions\ImageTooLarge;
 use Phalcon\Image\ImageFactory;
 use Phalcon\Talon\PHPUnit\AbstractUnitTestCase;
 use Phalcon\Talon\Talon;
@@ -149,5 +150,20 @@ final class LoadTest extends AbstractUnitTestCase
 
         $this->assertSame(10, $image->getWidth());
         $this->assertSame(20, $image->getHeight());
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2027-01-01
+     */
+    public function testImageImageFactoryLoadMaxPixels(): void
+    {
+        $factory = new ImageFactory();
+        $options = $this->arrayConfig['image'] + ['maxPixels' => 100];
+
+        $this->expectException(ImageTooLarge::class);
+        $this->expectExceptionMessage('exceeds the maximum allowed 100 pixels');
+
+        $factory->load($options);
     }
 }

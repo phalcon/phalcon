@@ -50,10 +50,11 @@ class ImageFactory extends AbstractFactory
      * @phpstan-param ConfigInterface|image_factory_config $config
      *
      * @param array|ConfigInterface $config = [
-     *                                      'adapter' => 'gd',
-     *                                      'file'    => 'image.jpg',
-     *                                      'height'  => null,
-     *                                      'width'   => null
+     *                                      'adapter'   => 'gd',
+     *                                      'file'      => 'image.jpg',
+     *                                      'height'    => null,
+     *                                      'maxPixels' => 0,
+     *                                      'width'     => null
      *                                      ]
      */
     public function load(mixed $config): AdapterInterface
@@ -68,20 +69,22 @@ class ImageFactory extends AbstractFactory
 
         unset($config["adapter"]);
 
-        $file   = $config["file"];
-        $height = $config["height"] ?? null;
-        $width  = $config["width"] ?? null;
+        $file      = $config["file"];
+        $height    = $config["height"] ?? null;
+        $maxPixels = $config["maxPixels"] ?? 0;
+        $width     = $config["width"] ?? null;
 
         /** @var AdapterInterface */
         return self::weakCallMethod(
             $this,
             'newInstance',
-            [$name, $file, $width, $height]
+            [$name, $file, $width, $height, $maxPixels]
         );
     }
 
     /**
-     * Creates a new instance
+     * Creates a new instance. Zero for `maxPixels` is the default limit of the
+     * adapter.
      *
      * @throws BaseException
      */
@@ -89,12 +92,21 @@ class ImageFactory extends AbstractFactory
         string $name,
         string $file,
         int | null $width = null,
-        int | null $height = null
+        int | null $height = null,
+        int $maxPixels = 0
     ): AdapterInterface {
         $definition = $this->getService($name);
+        $arguments  = [$file, $width, $height];
+
+        /**
+         * An adapter of an application can have a different fourth parameter
+         */
+        if ($maxPixels > 0) {
+            $arguments[] = $maxPixels;
+        }
 
         /** @var AdapterInterface $adapter */
-        $adapter = new $definition($file, $width, $height);
+        $adapter = new $definition(...$arguments);
 
         return $adapter;
     }
