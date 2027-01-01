@@ -136,6 +136,10 @@ class Token extends AbstractGuard
 
         $token = $credentials[$inputKey];
 
+        if ($token === '') {
+            return false;
+        }
+
         return $this->adapter->retrieveByCredentials([
             $this->config->getStorageKey() => $token,
         ]) !== null;
