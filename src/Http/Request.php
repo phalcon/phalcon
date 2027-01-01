@@ -38,6 +38,7 @@ use function array_merge;
 use function base64_decode;
 use function base64_encode;
 use function explode;
+use function filter_var;
 use function gethostbyname;
 use function is_array;
 use function is_numeric;
@@ -268,18 +269,18 @@ class Request extends AbstractInjectionAware implements RequestInterface, Reques
 
         // if trustForwardedHeader == true, the $address is deemed a proxy IP, or we get it from a trusted header
         if ($trustForwardedHeader) {
-            // If trustedProxyHeader is not empty, it takes priority before we check for X-Forwarded-For
-            if ($this->trustedProxyHeader !== "") {
-                /** @var string|null $trustedProxyHeaderIp */
-                $trustedProxyHeaderIp = $_SERVER[$this->trustedProxyHeader] ?? null;
-                if ($trustedProxyHeaderIp) {
-                    return $trustedProxyHeaderIp;
-                }
-            }
             // if $this->trustedProxies is not empty, we verify if the REMOTE_ADDR is a trusted proxy,
-            // and if not, we do not parse the X-Forwarded-For proxy header, return REMOTE_ADDR directly
+            // and if not, we do not read the proxy headers, return REMOTE_ADDR directly
             if (!empty($this->trustedProxies) && !$this->isProxyTrusted($address)) {
                 return $address;
+            }
+            // If trustedProxyHeader is not empty, it takes priority before we check for X-Forwarded-For.
+            // A value that is not an address is ignored
+            if ($this->trustedProxyHeader !== "") {
+                $trustedProxyHeaderIp = filter_var($_SERVER[$this->trustedProxyHeader] ?? null, FILTER_VALIDATE_IP);
+                if (false !== $trustedProxyHeaderIp) {
+                    return $trustedProxyHeaderIp;
+                }
             }
             // if either trustedProxies are empty or we trust the proxy, parse the header HTTP_X_FORWARDED_FOR
             /** @var string|null $forwarded */
