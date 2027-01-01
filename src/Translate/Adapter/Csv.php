@@ -55,25 +55,12 @@ class Csv extends AbstractAdapter
             throw new MissingRequiredParameter('content');
         }
 
-        $delimiter = $options['delimiter'] ?? ';';
-        $enclosure = $options['enclosure'] ?? "\"";
-        $escape    = $options['escape'] ?? "\\";
-
-        self::weakCallMethod(
-            $this,
-            'load',
-            [$options['content'], 0, $delimiter, $enclosure, $escape]
+        $this->load(
+            self::weakReturnString($options['content']),
+            self::weakReturnString($options['delimiter'] ?? ';'),
+            self::weakReturnString($options['enclosure'] ?? '"'),
+            self::weakReturnString($options['escape'] ?? '\\')
         );
-    }
-
-    /**
-     * Check whether is defined a translation key in the internal array
-     *
-     * @deprecated
-     */
-    public function exists(string $index): bool
-    {
-        return $this->has($index);
     }
 
     /**
@@ -112,13 +99,10 @@ class Csv extends AbstractAdapter
      * Lines whose first column begins with a `#` are treated as comments
      * and skipped.
      *
-     * @phpstan-param int<0, max> $length
-     *
      * @throws FileOpenError
      */
     private function load(
         string $file,
-        int $length,
         string $delimiter,
         string $enclosure,
         string $escape
@@ -131,7 +115,7 @@ class Csv extends AbstractAdapter
 
         while (true) {
             /** @var array<array-key, string>|false $data */
-            $data = $this->phpFgetCsv($pointer, $length, $delimiter, $enclosure, $escape);
+            $data = $this->phpFgetCsv($pointer, 0, $delimiter, $enclosure, $escape);
 
             if (false === $data) {
                 break;

@@ -17,7 +17,7 @@ use Phalcon\Contracts\Translate\TranslateTypes;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Translate\Exception;
 use Phalcon\Translate\Exceptions\InvalidDataType;
-use Phalcon\Translate\Exceptions\MissingContent;
+use Phalcon\Translate\Exceptions\MissingRequiredParameter;
 use Phalcon\Translate\InterpolatorFactory;
 
 use function is_array;
@@ -44,7 +44,7 @@ class NativeArray extends AbstractAdapter
      * @phpstan-param translate_array_options $options
      *
      * @throws InvalidDataType
-     * @throws MissingContent
+     * @throws MissingRequiredParameter
      */
     public function __construct(
         InterpolatorFactory $interpolator,
@@ -53,7 +53,7 @@ class NativeArray extends AbstractAdapter
         parent::__construct($interpolator, $options);
 
         if (!isset($options['content'])) {
-            throw new MissingContent();
+            throw new MissingRequiredParameter('content');
         }
 
         if (!is_array($options['content'])) {
@@ -64,16 +64,6 @@ class NativeArray extends AbstractAdapter
         $content = $options['content'];
 
         $this->translate = $content;
-    }
-
-    /**
-     * Check whether is defined a translation key in the internal array
-     *
-     * @deprecated
-     */
-    public function exists(string $index): bool
-    {
-        return $this->has($index);
     }
 
     /**

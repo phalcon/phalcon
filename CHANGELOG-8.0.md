@@ -13,6 +13,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `Phalcon\Factory\AbstractFactory::getExceptionClass()` is now abstract. [#17894](https://github.com/phalcon/cphalcon/issues/17894)
 - `Phalcon\Support\AbstractLocator`, `Phalcon\Auth\Adapter\AdapterLocator` and `Phalcon\Auth\Guard\GuardLocator` no longer accept a container. [#17895](https://github.com/phalcon/cphalcon/issues/17895)
 - `Phalcon\Translate\Adapter\Gettext::setLocale()` now also accepts the locale as a string. [#17912](https://github.com/phalcon/cphalcon/issues/17912)
+- `Phalcon\Translate\Adapter\NativeArray` now throws `Phalcon\Translate\Exceptions\MissingRequiredParameter` for a missing `content`. [#17914](https://github.com/phalcon/cphalcon/issues/17914)
 - The `load()` method of the factories now throws the exception of the factory when `options` is not an array. [#17894](https://github.com/phalcon/cphalcon/issues/17894)
 - Changed the message of `Phalcon\Mvc\Router\Exceptions\InvalidRouterFactoryConfig`. [#17894](https://github.com/phalcon/cphalcon/issues/17894)
 - Moved `Phalcon\Support\Traits\ConfigTrait` to `Phalcon\Factory\Traits\ConfigTrait`. [#17895](https://github.com/phalcon/cphalcon/issues/17895)
@@ -42,6 +43,8 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - `newInstance()` and `$container` from `Phalcon\Support\AbstractLocator`. [#17895](https://github.com/phalcon/cphalcon/issues/17895)
 - `pjcs7` from the services of `Phalcon\Encryption\Crypt\PadFactory`. Use `pkcs7`. [#17896](https://github.com/phalcon/cphalcon/issues/17896)
 - `Phalcon\Time\Clock\ClockInterface`. Use `Phalcon\Contracts\Time\Clock`. [#17879](https://github.com/phalcon/cphalcon/issues/17879)
+- `exists()` from the adapters of `Phalcon\Translate\Adapter`. Use `has()`. [#17914](https://github.com/phalcon/cphalcon/issues/17914)
+- `Phalcon\Translate\Exceptions\MissingContent`. Use `Phalcon\Translate\Exceptions\MissingRequiredParameter`. [#17914](https://github.com/phalcon/cphalcon/issues/17914)
 
 ### Upgrade Notes
 
@@ -63,6 +66,8 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 - If `Phalcon\Container\Container` creates your logger from its class name, for example `$container->set("log", Logger::class)`, and you use `Phalcon\Container\Provider\Cli`, `Phalcon\Container\Provider\Web` or `Phalcon\ADR\Container\AdrProvider`, the logger now gets the clock of the provider: the time of the messages is in UTC, and the logger ignores its `timezone` argument. To keep the time zone, add `->setArgument("clock", null)` to the definition of the logger. A logger that your code creates with `new` or with `Phalcon\Logger\LoggerFactory` does not change. This change is manual. [#17906](https://github.com/phalcon/cphalcon/issues/17906)
 - `getServiceNames()` of a container with one of these providers now gives `Phalcon\Contracts\Html\TagLocator` and not `Phalcon\Html\TagLocator`. The name of the class and the name `tag` still give the same object. [#17906](https://github.com/phalcon/cphalcon/issues/17906)
 - If your class extends `Phalcon\Translate\Adapter\Gettext` and replaces `setLocale()`, change the type of `$localeArray` to `array | string`. Without it, PHP stops with a fatal error. [#17912](https://github.com/phalcon/cphalcon/issues/17912)
+- If your code calls `exists()` on a translation adapter, call `has()`. The result is the same. [#17914](https://github.com/phalcon/cphalcon/issues/17914)
+- If your code catches `Phalcon\Translate\Exceptions\MissingContent`, change the name to `Phalcon\Translate\Exceptions\MissingRequiredParameter`. The message is now `Parameter 'content' is required`. The parent class `Phalcon\Translate\Exception` does not change. [#17914](https://github.com/phalcon/cphalcon/issues/17914)
 
 [keep_a_changelog]: https://keepachangelog.com/en/1.1.0/
 [semantic_versioning]: https://semver.org/spec/v2.0.0.html

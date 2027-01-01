@@ -20,7 +20,7 @@ use Phalcon\Translate\Adapter\AdapterInterface;
 use Phalcon\Translate\Adapter\NativeArray;
 use Phalcon\Translate\Exceptions\InterpolatorNotRegistered;
 use Phalcon\Translate\Exceptions\InvalidDataType;
-use Phalcon\Translate\Exceptions\MissingContent;
+use Phalcon\Translate\Exceptions\MissingRequiredParameter;
 use Phalcon\Translate\InterpolatorFactory;
 
 final class ConstructTest extends AbstractUnitTestCase
@@ -100,8 +100,8 @@ final class ConstructTest extends AbstractUnitTestCase
     public function testTranslateAdapterNativeArrayContentParamExist(): void
     {
 
-        $this->expectException(MissingContent::class);
-        $this->expectExceptionMessage('Translation content was not provided');
+        $this->expectException(MissingRequiredParameter::class);
+        $this->expectExceptionMessage("Parameter 'content' is required");
 
         (new NativeArray(new InterpolatorFactory(), []));
     }

@@ -66,6 +66,26 @@ final class ConstructTest extends AbstractUnitTestCase
 
     /**
      * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-31
+     *
+     * @link   https://github.com/phalcon/cphalcon/issues/17914
+     */
+    public function testTranslateAdapterCsvConstructCommentLine(): void
+    {
+        $translator = new Csv(
+            new InterpolatorFactory(),
+            [
+                'content' => 'data://text/plain;base64,' . base64_encode("#a;b\nc;#d\n"),
+            ]
+        );
+
+        $expected = ['c' => '#d'];
+        $actual   = $translator->toArray();
+        $this->assertSame($expected, $actual);
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
      * @since  2026-11-19
      *
      * @issue  https://github.com/phalcon/phalcon/issues/883
@@ -95,6 +115,27 @@ final class ConstructTest extends AbstractUnitTestCase
         );
 
         $this->assertSame('Hello', $translator->query('hi'));
+    }
+
+    /**
+     * @author Phalcon Team <team@phalcon.io>
+     * @since  2026-12-31
+     *
+     * @link   https://github.com/phalcon/cphalcon/issues/17914
+     */
+    public function testTranslateAdapterCsvConstructEscape(): void
+    {
+        $translator = new Csv(
+            new InterpolatorFactory(),
+            [
+                'content' => 'data://text/plain;base64,' . base64_encode('"a!";b";"c"'),
+                'escape'  => '!',
+            ]
+        );
+
+        $expected = ['a!";b' => 'c'];
+        $actual   = $translator->toArray();
+        $this->assertSame($expected, $actual);
     }
 
     /**

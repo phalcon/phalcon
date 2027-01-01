@@ -7519,12 +7519,6 @@ message = '''Possible argument type mismatch for argument #2 of `Phalcon\Transla
 count = 1
 
 [[issues]]
-file = "src/Translate/Adapter/Csv.php"
-code = "unused-method"
-message = "Method `load()` is never used."
-count = 1
-
-[[issues]]
 file = "src/Translate/Adapter/Gettext.php"
 code = "missing-parameter-type"
 message = "Parameter `$directory` is missing a type hint."
