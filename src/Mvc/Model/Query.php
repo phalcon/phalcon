@@ -4972,7 +4972,8 @@ class Query implements QueryInterface, InjectionAwareInterface
     /**
      * Replaces each parameter in an expression with its escaped value. This
      * occurs before the dialect writes the SQL, so a value is never searched
-     * for the name of a parameter.
+     * for the name of a parameter. The value of `LIMIT` and `OFFSET` is an
+     * integer, also if the parameter is text.
      *
      * @throws BindParameterNotInPlaceholders
      *
@@ -4983,7 +4984,8 @@ class Query implements QueryInterface, InjectionAwareInterface
     private function replacePlaceholders(
         AdapterInterface $connection,
         array $expression,
-        array $bindParams
+        array $bindParams,
+        bool $isLimit = false
     ): array {
         if ("placeholder" === ($expression["type"] ?? null)) {
             /** @var string $value */
@@ -5001,6 +5003,8 @@ class Query implements QueryInterface, InjectionAwareInterface
             foreach ($values as $item) {
                 if (null === $item) {
                     $literals[] = "NULL";
+                } elseif ($isLimit) {
+                    $literals[] = (string) (int) (string) $item;
                 } elseif (is_int($item) || is_float($item)) {
                     $literals[] = (string) $item;
                 } else {
@@ -5016,7 +5020,12 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         foreach ($expression as $key => $part) {
             if (is_array($part)) {
-                $expression[$key] = $this->replacePlaceholders($connection, $part, $bindParams);
+                $expression[$key] = $this->replacePlaceholders(
+                    $connection,
+                    $part,
+                    $bindParams,
+                    "number" === $key || "offset" === $key
+                );
             }
         }
 
