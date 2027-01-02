@@ -51,6 +51,7 @@ use Phalcon\Mvc\Router\Route;
 use Phalcon\Mvc\Router\RouteInterface;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Php\FileTrait;
+use WeakMap;
 
 use function array_key_exists;
 use function array_merge;
@@ -102,6 +103,7 @@ use function ucfirst;
  * @phpstan-import-type mvc_router_index_buckets from MvcTypes
  * @phpstan-import-type mvc_router_matches from MvcTypes
  * @phpstan-import-type mvc_router_method_buckets from MvcTypes
+ * @phpstan-import-type mvc_router_mounted_route from MvcTypes
  * @phpstan-import-type mvc_router_params from MvcTypes
  * @phpstan-import-type mvc_router_paths from MvcTypes
  * @phpstan-import-type mvc_router_regex_chunks from MvcTypes
@@ -304,6 +306,14 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
     protected int $uriSource = self::URI_SOURCE_GET_URL;
 
     protected bool $wasMatched = false;
+
+    /**
+     * The values that mount() gave to the routes of a group, and the values of
+     * the routes themselves. A group can be mounted again with new values.
+     *
+     * @phpstan-var WeakMap<RouteInterface, mvc_router_mounted_route>|null
+     */
+    private static ?WeakMap $mountedRoutes = null;
 
     /**
      * Phalcon\Mvc\Router constructor
@@ -685,7 +695,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
                 "hostname"    => $route->getHostname(),
                 "name"        => $route->getName(),
                 "id"          => $route->getRouteId(),
-                "beforeMatch" => $cb,
+                "beforeMatch" => $cb instanceof GroupBeforeMatch ? $cb->toArray() : $cb,
                 "converters"  => $converters,
             ];
         }
@@ -720,6 +730,16 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             }
         }
 
+        /**
+         * The condition of a route is also in the data of the route
+         */
+        $routeMeta = $this->routeMeta;
+        foreach ($routeMeta as $routeId => $meta) {
+            if ($meta["beforeMatch"] instanceof GroupBeforeMatch) {
+                $routeMeta[$routeId]["beforeMatch"] = $meta["beforeMatch"]->toArray();
+            }
+        }
+
         return [
             "version"                => 1,
             "routes"                 => $dumpedRoutes,
@@ -732,7 +752,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             "combinedRegexByMethod"  => $this->combinedRegexByMethod,
             "combinedRegexDisabled"  => $this->combinedRegexDisabled,
             "combinedRegexMarkMap"   => $this->combinedRegexMarkMap,
-            "routeMeta"              => $this->routeMeta,
+            "routeMeta"              => $routeMeta,
         ];
     }
 
@@ -1608,6 +1628,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
          */
         /** @var mvc_router_dump $dump */
 
+        $beforeMatches = [];
         $rebuiltRoutes = [];
 
         foreach ($dump["routes"] as $routeData) {
@@ -1629,9 +1650,16 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             $route->setRouteId($routeData["id"]);
 
             $beforeMatch = $routeData["beforeMatch"];
+            if (is_array($beforeMatch) && isset($beforeMatch["group"], $beforeMatch["route"])) {
+                $beforeMatch = new GroupBeforeMatch($beforeMatch["group"], $beforeMatch["route"]);
+            }
+
+            /** @var callable|null $beforeMatch */
             if ($beforeMatch !== null) {
                 $route->beforeMatch($beforeMatch);
             }
+
+            $beforeMatches[$routeData["id"]] = $beforeMatch;
 
             $converters = $routeData["converters"];
             if (is_array($converters)) {
@@ -1675,6 +1703,11 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             }
         }
 
+        $routeMeta = $dump["routeMeta"];
+        foreach ($routeMeta as $routeId => $meta) {
+            $routeMeta[$routeId]["beforeMatch"] = $beforeMatches[$routeId] ?? null;
+        }
+
         $this->methodRoutes           = $methodRoutesRehydrated;
         $this->candidatesByMethod     = $candidatesRehydrated;
         $this->staticByMethod         = $staticRehydrated;
@@ -1684,7 +1717,7 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
         $this->combinedRegexByMethod  = $dump["combinedRegexByMethod"];
         $this->combinedRegexDisabled  = $dump["combinedRegexDisabled"];
         $this->combinedRegexMarkMap   = $dump["combinedRegexMarkMap"];
-        $this->routeMeta              = $dump["routeMeta"];
+        $this->routeMeta              = $routeMeta;
         $this->keyRouteIds            = [];
         $this->keyRouteNames          = [];
         $this->methodRoutesDirty      = false;
@@ -1792,46 +1825,63 @@ class Router extends AbstractInjectionAware implements RouterInterface, EventsAw
             throw new EmptyGroupOfRoutes();
         }
 
-        /**
-         * Get the before-match condition
-         */
         $beforeMatch = $group->getBeforeMatch();
+        $hostname    = $group->getHostName();
 
-        if ($beforeMatch !== null) {
-            foreach ($groupRoutes as $groupRoute) {
-                $routeCondition = $groupRoute->getBeforeMatch();
-
-                // The group is mounted again
-                if ($routeCondition instanceof GroupBeforeMatch) {
-                    // The type of a condition is checked when it runs.
-                    // @mago-expect analysis:mixed-assignment
-                    $routeCondition = $routeCondition->getRouteCondition();
-                }
-
-                /**
-                 * The condition of the group does not replace the one of the
-                 * route
-                 */
-                if (null !== $routeCondition && $beforeMatch !== $routeCondition) {
-                    $groupRoute->beforeMatch(new GroupBeforeMatch($beforeMatch, $routeCondition));
-                } else {
-                    $groupRoute->beforeMatch($beforeMatch);
-                }
-            }
+        if (null === self::$mountedRoutes) {
+            self::$mountedRoutes = new WeakMap();
         }
 
-        // Get the hostname restriction
-        $hostname = $group->getHostName();
-
-        if (null !== $hostname) {
-            foreach ($groupRoutes as $groupRoute) {
-                if (null === $groupRoute->getHostName()) {
-                    $groupRoute->setHostName($hostname);
-                }
-            }
-        }
+        $mountedRoutes = self::$mountedRoutes;
 
         foreach ($groupRoutes as $groupRoute) {
+            $routeCondition = $groupRoute->getBeforeMatch();
+            $routeHostname  = $groupRoute->getHostName();
+
+            /**
+             * The group is mounted again: the values of the last mount are
+             * not the ones of the route
+             */
+            if ($mountedRoutes->offsetExists($groupRoute)) {
+                /** @var mvc_router_mounted_route $mounted */
+                $mounted = $mountedRoutes->offsetGet($groupRoute);
+
+                if ($routeCondition === $mounted["condition"]) {
+                    // The type of a condition is checked when it runs.
+                    // @mago-expect analysis:mixed-assignment
+                    $routeCondition = $mounted["routeCondition"];
+                }
+
+                if ($routeHostname === $mounted["hostname"]) {
+                    $routeHostname = $mounted["routeHostname"];
+                }
+            }
+
+            /**
+             * The condition of the group does not replace the one of the route
+             */
+            if (null !== $beforeMatch) {
+                $groupRoute->beforeMatch(
+                    null === $routeCondition || $beforeMatch === $routeCondition
+                        ? $beforeMatch
+                        : new GroupBeforeMatch($beforeMatch, $routeCondition)
+                );
+            }
+
+            if (null !== $hostname && null === $routeHostname) {
+                $groupRoute->setHostName($hostname);
+            }
+
+            $mountedRoutes->offsetSet(
+                $groupRoute,
+                [
+                    "condition"      => $groupRoute->getBeforeMatch(),
+                    "hostname"       => $groupRoute->getHostName(),
+                    "routeCondition" => $routeCondition,
+                    "routeHostname"  => $routeHostname,
+                ]
+            );
+
             $this->attach($groupRoute);
         }
 
