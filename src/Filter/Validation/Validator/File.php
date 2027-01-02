@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace Phalcon\Filter\Validation\Validator;
 
 use Phalcon\Contracts\Filter\FilterTypes;
+use Phalcon\Filter\Validation;
 use Phalcon\Filter\Validation\AbstractValidatorComposite;
 use Phalcon\Filter\Validation\Validator\File\MimeType;
 use Phalcon\Filter\Validation\Validator\File\Resolution\AspectRatio;
@@ -23,6 +24,8 @@ use Phalcon\Filter\Validation\Validator\File\Resolution\Min as MinResolution;
 use Phalcon\Filter\Validation\Validator\File\Size\Equal as EqualFileSize;
 use Phalcon\Filter\Validation\Validator\File\Size\Max as MaxFileSize;
 use Phalcon\Filter\Validation\Validator\File\Size\Min as MinFileSize;
+
+use const UPLOAD_ERR_NO_FILE;
 
 /**
  * Checks if a value has a correct file
@@ -274,5 +277,24 @@ class File extends AbstractValidatorComposite
         }
 
         parent::__construct($options);
+    }
+
+    /**
+     * Checks whether the field can be considered empty. A file field with no
+     * selected file (`UPLOAD_ERR_NO_FILE`) has no value.
+     */
+    public function isAllowEmpty(Validation $validation, string $field): bool
+    {
+        $value = $validation->getValue($field);
+
+        if (
+            is_array($value) &&
+            isset($value["error"]) &&
+            $value["error"] === UPLOAD_ERR_NO_FILE
+        ) {
+            $value = null;
+        }
+
+        return $this->allowEmpty($field, $value);
     }
 }
