@@ -3584,6 +3584,7 @@ abstract class Model extends AbstractInjectionAware implements
             "setsource"                 => true,
             "setsync"                   => true,
             "settransaction"            => true,
+            "setup"                     => true,
             "setwriteconnectionservice" => true,
         ];
 

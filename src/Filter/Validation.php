@@ -566,10 +566,15 @@ class Validation extends Injectable implements ValidationInterface
             return null;
         }
 
-        if (
-            true === method_exists($entity, $method) &&
-            !$this->isInternalField($entity, $field)
-        ) {
+        /**
+         * The getter of the entity itself is not for the data.
+         * `readAttribute()` of a model also calls this getter.
+         */
+        if ($this->isInternalField($entity, $field)) {
+            return get_object_vars($entity)[$field] ?? null;
+        }
+
+        if (true === method_exists($entity, $method)) {
             return $entity->{$method}();
         }
 

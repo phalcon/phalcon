@@ -630,20 +630,29 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
         if (is_object($this->entity)) {
             /**
-             * Check if the entity has a getter
+             * The getter of the entity itself is not for the data. `isset()`
+             * of a model also calls this getter.
              */
-            if (
-                true === method_exists($this->entity, $method) &&
-                !$this->isInternalField($this->entity, $name)
-            ) {
-                return $this->entity->{$method}();
-            }
+            if ($this->isInternalField($this->entity, $name)) {
+                $properties = get_object_vars($this->entity);
 
-            /**
-             * Check if the entity has a public property
-             */
-            if (isset($this->entity->{$name})) {
-                return $this->entity->{$name};
+                if (isset($properties[$name])) {
+                    return $properties[$name];
+                }
+            } else {
+                /**
+                 * Check if the entity has a getter
+                 */
+                if (true === method_exists($this->entity, $method)) {
+                    return $this->entity->{$method}();
+                }
+
+                /**
+                 * Check if the entity has a public property
+                 */
+                if (isset($this->entity->{$name})) {
+                    return $this->entity->{$name};
+                }
             }
         }
 
