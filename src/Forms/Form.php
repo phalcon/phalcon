@@ -840,7 +840,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $validation->setEntity($entity);
             $validation->validate($data);
         } else {
-            $validation->validate($data, $entity);
+            $validation->validate($data, $entity, $whitelist);
         }
 
         $messages = $validation->getMessages();
