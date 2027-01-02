@@ -287,6 +287,13 @@ class Response implements ResponseInterface, InjectionAwareInterface, EventsAwar
             /** @var UrlInterface $url */
             $url    = $container->getShared('url');
             $header = $url->get($location);
+
+            /**
+             * A parameter of a named route can also have such a character
+             */
+            if (!$externalRedirect && preg_match('~^[^?#]*[\\\\\x00-\x1F\x7F]~', $header)) {
+                $header = $url->get('');
+            }
         }
 
         if (true === $container->has('view')) {
