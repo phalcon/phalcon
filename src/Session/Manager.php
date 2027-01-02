@@ -237,10 +237,13 @@ class Manager extends AbstractInjectionAware implements ManagerInterface
      */
     public function reset(): void
     {
-        session_write_close();
-
-        $_SESSION      = [];
-        self::$isReset = true;
+        try {
+            session_write_close();
+        } finally {
+            // Also after an error: the data is not for the next request
+            $_SESSION      = [];
+            self::$isReset = true;
+        }
     }
 
     /**
