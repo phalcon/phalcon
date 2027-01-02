@@ -27,6 +27,7 @@ use Phalcon\Mvc\Model\Binder;
 use Phalcon\Mvc\Model\BinderInterface;
 use Phalcon\Support\Collection;
 use Phalcon\Support\Traits\WeakTypesTrait;
+use Throwable;
 use WeakMap;
 
 use function array_map;
@@ -156,6 +157,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     private bool $canceled = false;
 
     /**
+     * The handlers whose `initialize()` threw in the last dispatch
+     *
+     * @var list<object>
+     */
+    private array $failedHandlers = [];
+
+    /**
      * The handlers whose `initialize()` was called
      *
      * @phpstan-var WeakMap<object, bool>|null
@@ -181,11 +189,16 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 "params"  => $params,
             ]);
 
+            // An exception of a listener cancels the action
+            $this->canceled = true;
+
             $this->eventsManager->fire(
                 "dispatch:beforeCallAction",
                 $this,
                 $observer
             );
+
+            $this->canceled = false;
 
             $altHandler = $observer->get("handler");
             $altAction  = $observer->get("action");
@@ -836,6 +849,15 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
         $this->returnedValue          = null;
 
         /**
+         * `initialize()` must run before the next action of these handlers
+         */
+        foreach ($this->failedHandlers as $handler) {
+            $this->initializedHandlers?->offsetUnset($handler);
+        }
+
+        $this->failedHandlers = [];
+
+        /**
          * A forward() after the last dispatch is for this dispatch
          */
         if ($this->finished) {
@@ -1137,8 +1159,13 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                         $this->isControllerInitialize = true;
 
                         $handler->initialize();
-                    } catch (Exception $e) {
+                    } catch (Throwable $e) {
+                        $this->failedHandlers[]       = $handler;
                         $this->isControllerInitialize = false;
+
+                        if (!$e instanceof Exception) {
+                            throw $e;
+                        }
 
                         /**
                          * If this is a dispatch exception (e.g. From
