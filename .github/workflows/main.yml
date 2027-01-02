@@ -643,7 +643,7 @@ jobs:
           path: cv
 
       - name: "Merge coverage reports"
-        run: mkdir -p tests/_output && php -d memory_limit=4G bin/merge-coverage.php cv tests/_output/coverage.xml
+        run: mkdir -p tests/_output && php -d memory_limit=6G bin/merge-coverage.php cv tests/_output/coverage.xml
 
       - name: Official SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
