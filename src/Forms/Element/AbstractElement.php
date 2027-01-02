@@ -342,8 +342,11 @@ abstract class AbstractElement implements ElementInterface
      */
     public function render(array $attributes = []): string
     {
-        /** @var scalar|null $value */
+        // A name such as "roles[]" has a list, which is not the value of one element.
+        // @mago-expect analysis:mixed-assignment
         $value  = $this->getValue();
+        /** @var scalar|null $value */
+        $value  = is_array($value) ? $this->value : $value;
         $helper = $this->getLocalTagFactory()->getInstance($this->method);
 
         if (isset($attributes["value"])) {

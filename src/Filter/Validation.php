@@ -36,6 +36,8 @@ use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function array_filter;
 use function array_merge;
+use function array_search;
+use function get_object_vars;
 use function in_array;
 use function is_array;
 use function is_object;
@@ -313,9 +315,15 @@ class Validation extends Injectable implements ValidationInterface
                 continue;
             }
 
-            if (isset($this->filters[$field])) {
+            /**
+             * The filters use the name of the field, not its key
+             */
+            $name = array_search($field, $this->dataKeys, true);
+            $name = false === $name ? $field : $name;
+
+            if (isset($this->filters[$name])) {
                 /** @phpstan-var filter_sanitizers|string $fieldFilters */
-                $fieldFilters = $this->filters[$field];
+                $fieldFilters = $this->filters[$name];
 
                 $value = $filterService->sanitize($value, $fieldFilters);
             }
@@ -355,6 +363,16 @@ class Validation extends Injectable implements ValidationInterface
     public function getData(): mixed
     {
         return $this->data;
+    }
+
+    /**
+     * Returns the keys of the data for the fields that have a different name
+     *
+     * @return array<array-key, string>
+     */
+    public function getDataKeys(): array
+    {
+        return $this->dataKeys;
     }
 
     /**

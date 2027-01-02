@@ -37,6 +37,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function array_key_exists;
+use function get_object_vars;
 use function is_object;
 use function is_string;
 use function str_contains;
@@ -486,9 +487,11 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      */
     public function getFilteredValue(string $name): mixed
     {
+        $key = $this->getValueKey($name);
+
         // The data of a form can have values of each type.
         // @mago-expect analysis:mixed-assignment
-        $value = $this->filteredData[$this->getDataKey($name)] ?? null;
+        $value = null === $key ? null : ($this->filteredData[$key] ?? null);
 
         if (null !== $value) {
             return $value;
@@ -504,7 +507,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         if (
             null !== $value &&
             !empty($filters) &&
-            $value === ($this->data[$name] ?? $_POST[$name] ?? null)
+            null !== $key &&
+            $value === ($this->data[$key] ?? $_POST[$key] ?? null)
         ) {
             /** @var FilterInterface $filter */
             $filter = $this->getDI()->getShared("filter");
@@ -628,18 +632,20 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             }
         }
 
+        $key = $this->getValueKey($name);
+
         /**
          * Check if the data is in the data array
          */
-        if (array_key_exists($name, $this->data)) {
-            return $this->data[$name];
+        if (null !== $key && array_key_exists($key, $this->data)) {
+            return $this->data[$key];
         }
 
         /**
          * Check if the name is in the $_POST superglobal
          */
-        if (isset($_POST[$name])) {
-            return $_POST[$name];
+        if (null !== $key && isset($_POST[$key])) {
+            return $_POST[$key];
         }
 
         $forbidden = [
@@ -748,9 +754,19 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $validation = new Validation();
         }
 
-        $dataKeys = [];
+        /**
+         * The validators get the value of the "name" attribute. The
+         * application can have keys for other fields.
+         */
+        $dataKeys = $validation->getDataKeys();
         /** @var ElementInterface $element */
         foreach ($this->elements as $element) {
+            $name    = $element->getName();
+            $dataKey = $this->getDataKey($name);
+            if ($dataKey !== $name) {
+                $dataKeys[$name] = $dataKey;
+            }
+
             $validators = $element->getValidators();
 
             /**
@@ -760,19 +776,6 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
             if (empty($validators) && empty($filters)) {
                 continue;
-            }
-
-            /**
-             * Element's name
-             */
-            $name = $element->getName();
-
-            /**
-             * The validators get the value of the "name" attribute
-             */
-            $dataKey = $this->getDataKey($name);
-            if ($dataKey !== $name) {
-                $dataKeys[$name] = $dataKey;
             }
 
             /**
@@ -1084,6 +1087,28 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         }
 
         return $elements;
+    }
+
+    /**
+     * Returns the key in the request of the value of an element. Elements with
+     * the same key, such as radio buttons, keep their own values: the
+     * submitted value is not the value of each of them.
+     */
+    private function getValueKey(string $name): ?string
+    {
+        $dataKey = $this->getDataKey($name);
+        if ($dataKey === $name) {
+            return $name;
+        }
+
+        $count = 0;
+        foreach ($this->elements as $element) {
+            if ($dataKey === $this->getDataKey($element->getName())) {
+                $count++;
+            }
+        }
+
+        return $count > 1 ? null : $dataKey;
     }
 
     /**
