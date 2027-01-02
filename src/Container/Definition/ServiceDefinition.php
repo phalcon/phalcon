@@ -45,6 +45,7 @@ use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionParameter;
+use Throwable;
 
 use function in_array;
 use function method_exists;
@@ -172,12 +173,19 @@ class ServiceDefinition
              * earlier build can have the data of a different request.
              */
             if ($this->constructorParams !== null) {
-                /** @var Collection $container */
-                $args = $container->getResolver()->resolveParameters(
-                    $container,
-                    $this->constructorParams,
-                    $args
-                );
+                try {
+                    /** @var Collection $container */
+                    $args = $container->getResolver()->resolveParameters(
+                        $container,
+                        $this->constructorParams,
+                        $args
+                    );
+                } catch (Throwable $exception) {
+                    // The application can correct the definition
+                    $this->frozen = false;
+
+                    throw $exception;
+                }
             }
 
             $args       = $this->resolveArgs($container, $args);
