@@ -689,12 +689,16 @@ class Security extends AbstractInjectionAware implements SecurityContract
              * We always check if the value is correct in post
              */
             if (null !== $request) {
-                /** @var array<mixed>|string|null $userToken */
+                // A form can send more than one value
+                if (is_array($request->getPost($tokenKey))) {
+                    return null;
+                }
+
+                /** @var string|null $userToken */
                 $userToken = $request->getPost($tokenKey, "string");
             }
         }
 
-        // A form can send more than one value
-        return is_array($userToken) ? null : $userToken;
+        return $userToken;
     }
 }
