@@ -275,12 +275,11 @@ class Request extends AbstractInjectionAware implements RequestInterface, Reques
                 return $address;
             }
             // If trustedProxyHeader is not empty, it takes priority before we check for X-Forwarded-For.
-            // A value that is not an address is ignored
-            if ($this->trustedProxyHeader !== "") {
-                $trustedProxyHeaderIp = filter_var($_SERVER[$this->trustedProxyHeader] ?? null, FILTER_VALIDATE_IP);
-                if (false !== $trustedProxyHeaderIp) {
-                    return $trustedProxyHeaderIp;
-                }
+            // The client can write X-Forwarded-For, so it does not replace a value that is not an address
+            if (isset($_SERVER[$this->trustedProxyHeader])) {
+                $trustedProxyHeaderIp = filter_var($_SERVER[$this->trustedProxyHeader], FILTER_VALIDATE_IP);
+
+                return false === $trustedProxyHeaderIp ? $address : $trustedProxyHeaderIp;
             }
             // if either trustedProxies are empty or we trust the proxy, parse the header HTTP_X_FORWARDED_FOR
             /** @var string|null $forwarded */
