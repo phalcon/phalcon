@@ -541,6 +541,14 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
     }
 
     /**
+     * Checks if `pick()` selected a view
+     */
+    public function isPicked(): bool
+    {
+        return null !== $this->pickView;
+    }
+
+    /**
      * Renders a partial view
      *
      * ```php
@@ -966,6 +974,7 @@ class View extends Injectable implements ViewInterface, EventsAwareInterface
         $this->engines         = false;
         $this->renderLevel     = self::LEVEL_MAIN_LAYOUT;
         $this->content         = "";
+        $this->pickView        = null;
         $this->templatesBefore = [];
         $this->templatesAfter  = [];
 

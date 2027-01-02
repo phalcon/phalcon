@@ -19,6 +19,7 @@ use Phalcon\Filter\Validation\AbstractValidator;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function is_array;
+use function is_numeric;
 
 /**
  * Validates that a value is between an inclusive range of two values.
@@ -111,7 +112,13 @@ class Between extends AbstractValidator
             $maximum = $maximum[$field];
         }
 
-        if ($value < $minimum || $value > $maximum) {
+        // PHP compares a number with "5 text" as text
+        $notNumeric = null !== $value &&
+            !is_numeric($value) &&
+            is_numeric($minimum) &&
+            is_numeric($maximum);
+
+        if ($notNumeric || $value < $minimum || $value > $maximum) {
             $replacePairs = [
                 ":min" => $minimum,
                 ":max" => $maximum,

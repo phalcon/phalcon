@@ -25,6 +25,7 @@ use function array_merge;
 use function dngettext;
 use function gettext;
 use function is_array;
+use function is_string;
 use function ngettext;
 use function putenv;
 use function setlocale;
@@ -37,8 +38,10 @@ use const LC_ALL;
  *
  * ```php
  * use Phalcon\Translate\Adapter\Gettext;
+ * use Phalcon\Translate\InterpolatorFactory;
  *
  * $adapter = new Gettext(
+ *     new InterpolatorFactory(),
  *     [
  *         "locale"        => "de_DE.UTF-8",
  *         "defaultDomain" => "translations",
@@ -131,7 +134,12 @@ class Gettext extends AbstractAdapter
      */
     public function has(string $index): bool
     {
-        return gettext($index) !== $index;
+        /**
+         * The translation can be the same as the key. ngettext() gives the
+         * second text only when the key is not in the file. The empty key has
+         * the header of the file.
+         */
+        return $index !== '' && ngettext($index, '', 2) !== '';
     }
 
     /**
@@ -170,9 +178,9 @@ class Gettext extends AbstractAdapter
      */
     public function query(string $translateKey, array $placeholders = []): string
     {
-        $translation = gettext($translateKey);
+        $translation = $translateKey === '' ? '' : gettext($translateKey);
 
-        if ($translation === $translateKey) {
+        if ($translation === $translateKey && !$this->has($translateKey)) {
             $translation = $this->notFound($translateKey);
         }
 
@@ -304,10 +312,16 @@ class Gettext extends AbstractAdapter
 
         $options = array_merge($this->getOptionsDefault(), $options);
 
+        $locale = $options['locale'];
+
+        if (is_string($locale)) {
+            $locale = [$locale];
+        }
+
         self::weakCallMethod(
             $this,
             'setLocale',
-            [$options['category'], $options['locale']]
+            [$options['category'], $locale]
         );
         self::weakCall($this, 'setDefaultDomain', $options['defaultDomain']);
         $this->setDirectory($options['directory']);

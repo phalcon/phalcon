@@ -47,37 +47,33 @@ class Validator
      *                                       added to validated timestamps.
      *                                       Prefer injecting a ClockInterface
      *                                       for testable time; retained for BC.
-     * @param ClockInterface|null $clock     Clock used to read "now" at
-     *                                       construction. Defaults to the
-     *                                       system wall clock (time()).
+     * @param ClockInterface|null $clock     Clock used to read "now" for the
+     *                                       time claims that are not set.
+     *                                       Defaults to the system wall clock
+     *                                       (time()).
      */
     public function __construct(
         private Token $token,
         private readonly int $timeShift = 0,
-        ClockInterface | null $clock = null
+        private readonly ClockInterface | null $clock = null
     ) {
-        $now = time();
-        if (null !== $clock) {
-            $now = $clock->now()->getTimestamp();
-        }
-
-        $this->claims = [
-            Enum::AUDIENCE        => null,
-            Enum::EXPIRATION_TIME => $now,
-            Enum::ID              => null,
-            Enum::ISSUED_AT       => $now,
-            Enum::ISSUER          => null,
-            Enum::NOT_BEFORE      => $now,
-            Enum::SUBJECT         => null,
-        ];
     }
 
     /**
-     * Return the value of a claim
+     * Return the value of a claim. A time claim that is not set is "now".
      */
     public function get(string $claim): mixed
     {
-        return $this->claims[$claim] ?? null;
+        if (array_key_exists($claim, $this->claims)) {
+            return $this->claims[$claim];
+        }
+
+        return match ($claim) {
+            Enum::EXPIRATION_TIME,
+            Enum::ISSUED_AT,
+            Enum::NOT_BEFORE => $this->clock?->now()->getTimestamp() ?? time(),
+            default          => null,
+        };
     }
 
     /**
@@ -101,11 +97,12 @@ class Validator
     }
 
     /**
-     * Set the token to be validated
+     * Set the token to be validated. The errors of the last token are removed.
      */
     public function setToken(Token $token): static
     {
-        $this->token = $token;
+        $this->errors = [];
+        $this->token  = $token;
 
         return $this;
     }

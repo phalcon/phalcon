@@ -13,10 +13,19 @@ declare(strict_types=1);
 
 namespace Phalcon\Translate\Interpolator;
 
+use function preg_match;
 use function vsprintf;
 
 class IndexedArray implements InterpolatorInterface
 {
+    /**
+     * Finds a format specifier with a width of more than three digits, or with
+     * a width that comes from a value (`*`). It skips each other specifier as
+     * a whole: argument number, flags, width, precision and type.
+     */
+    private const LARGE_WIDTH = '/%(?:\d+\$)?+(?:[-+ 0]|\'.)*+'
+        . '(?:\*|\d{4}|\d*+(?:\.(?:\*(?:\d+\$)?+|\d*+))?+l?+.(*SKIP)(*FAIL))/s';
+
     /**
      * Replaces placeholders by the values passed
      *
@@ -26,7 +35,11 @@ class IndexedArray implements InterpolatorInterface
         string $translation,
         array $placeholders = []
     ): string {
-        if (!empty($placeholders)) {
+        /**
+         * vsprintf() fills the text with spaces to the width. A large width in
+         * a short key would use all the memory (CWE-134).
+         */
+        if (!empty($placeholders) && preg_match(self::LARGE_WIDTH, $translation) === 0) {
             /**
              * vsprintf() treats the translation as a format string. When the
              * translation is a fallback (e.g. a missing, possibly

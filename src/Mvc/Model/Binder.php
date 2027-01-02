@@ -16,21 +16,26 @@ namespace Phalcon\Mvc\Model;
 use Closure;
 use Phalcon\Cache\Adapter\AdapterInterface;
 use Phalcon\Mvc\Controller\BindModelInterface;
+use Phalcon\Mvc\Model;
 use Phalcon\Mvc\Model\Binder\BindableInterface;
 use Phalcon\Mvc\Model\Exceptions\HandlerMustImplementBindable;
 use Phalcon\Mvc\Model\Exceptions\InvalidGetModelNameReturn;
 use Phalcon\Mvc\Model\Exceptions\MissingMethodName;
 use Phalcon\Mvc\Model\Exceptions\MissingModelClassName;
+use Phalcon\Mvc\Model\Query\Exceptions\Builder\NoPrimaryKey;
 use Phalcon\Mvc\ModelInterface;
+use Phalcon\Support\Settings;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionException;
 use ReflectionFunction;
 use ReflectionMethod;
 use ReflectionNamedType;
 
+use function array_key_exists;
 use function array_keys;
 use function get_class;
 use function is_array;
+use function is_numeric;
 use function is_string;
 use function is_subclass_of;
 
@@ -96,6 +101,10 @@ class Binder implements BinderInterface
 
         if (is_array($paramsCache)) {
             foreach ($paramsCache as $paramKey => $className) {
+                if (!array_key_exists($paramKey, $params)) {
+                    continue;
+                }
+
                 $paramValue = $params[$paramKey];
                 /** @var ModelInterface $boundModel */
                 $boundModel                      = $this->findBoundModel($paramValue, $className);
@@ -160,11 +169,55 @@ class Binder implements BinderInterface
     /**
      * Find the model by param value.
      *
+     * A text is the value of the primary key. It can come from the URL, so it
+     * is never a condition. To use a condition, the parameter must be an array
+     * with the parameters of `findFirst()`.
+     *
      * @return mixed|null
      */
     protected function findBoundModel(mixed $paramValue, string $className)
     {
-        return $className::findFirst($paramValue);
+        if (null === $paramValue) {
+            return null;
+        }
+
+        if (!is_string($paramValue) || is_numeric($paramValue)) {
+            return $className::findFirst($paramValue);
+        }
+
+        /** @var Model $model */
+        $model       = new $className();
+        $metaData    = $model->getModelsMetaData();
+        $primaryKeys = $metaData->getPrimaryKeyAttributes($model);
+
+        if (!isset($primaryKeys[0])) {
+            throw new NoPrimaryKey();
+        }
+
+        $primaryKey = $primaryKeys[0];
+
+        /**
+         * A numeric column cannot have this value. Some databases give an error
+         * for the comparison, others use only the digits at the start.
+         */
+        if (isset($metaData->getDataTypesNumeric($model)[$primaryKey])) {
+            return null;
+        }
+
+        /**
+         * The PHQL contains the renamed columns if available
+         */
+        if (Settings::get("orm.column_renaming")) {
+            $columnMap  = $metaData->getColumnMap($model);
+            $primaryKey = $columnMap[$primaryKey] ?? $primaryKey;
+        }
+
+        return $className::findFirst(
+            [
+                "conditions" => "[" . $primaryKey . "] = :APK0:",
+                "bind"       => ["APK0" => $paramValue],
+            ]
+        );
     }
 
     /**
@@ -204,6 +257,7 @@ class Binder implements BinderInterface
         string $cacheKey,
         string $methodName
     ): array {
+        $isComplete  = true;
         $paramsCache = [];
         $realClasses = null;
 
@@ -229,14 +283,28 @@ class Binder implements BinderInterface
 
             $className = $reflectionClass->getName();
 
+            $isBaseModel = $className == "Phalcon\Mvc\Model";
+
+            if (!$isBaseModel && !is_subclass_of($className, "Phalcon\Mvc\Model")) {
+                continue;
+            }
+
             if (!isset($params[$paramKey])) {
+                /**
+                 * The request does not have this parameter, so its key is not
+                 * known. The cache must not get a list without it.
+                 */
+                if (!isset($paramsKeys[$paramKey])) {
+                    $isComplete = false;
+                    continue;
+                }
+
                 $paramKey = $paramsKeys[$paramKey];
             }
 
-            $boundModel = null;
             $paramValue = $params[$paramKey];
 
-            if ($className == "Phalcon\Mvc\Model") {
+            if ($isBaseModel) {
                 if (null === $realClasses) {
                     if ($handler instanceof BindModelInterface) {
                         $handlerClass = get_class($handler);
@@ -262,22 +330,26 @@ class Binder implements BinderInterface
                 } else {
                     throw new InvalidGetModelNameReturn();
                 }
-            } elseif (is_subclass_of($className, "Phalcon\Mvc\Model")) {
+            } else {
                 $boundModel = $this->findBoundModel($paramValue, $className);
             }
 
-            if (null !== $boundModel) {
-                /** @var ModelInterface $boundModel */
-                $this->originalValues[$paramKey] = $paramValue;
-                $params[$paramKey]               = $boundModel;
-                $this->boundModels[$paramKey]    = $boundModel;
-                $paramsCache[$paramKey]          = $className;
-            }
+            /**
+             * The cache gets the class also if there is no record for the
+             * value of this request
+             */
+            /** @var ModelInterface $boundModel */
+            $this->originalValues[$paramKey] = $paramValue;
+            $params[$paramKey]               = $boundModel;
+            $this->boundModels[$paramKey]    = $boundModel;
+            $paramsCache[$paramKey]          = $className;
         }
 
-        $this->cache?->set($cacheKey, $paramsCache);
+        if ($isComplete) {
+            $this->cache?->set($cacheKey, $paramsCache);
 
-        $this->internalCache[$cacheKey] = $paramsCache;
+            $this->internalCache[$cacheKey] = $paramsCache;
+        }
 
         return $params;
     }

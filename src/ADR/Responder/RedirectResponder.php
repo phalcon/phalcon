@@ -48,7 +48,7 @@ class RedirectResponder implements Responder
              */
             if (
                 !$result->external() &&
-                preg_match("~^(?:[a-z][a-z0-9+.\\-]*:|//)~i", $url)
+                preg_match('~^(?:[a-z][a-z0-9+.\-]*:|//| |[^?#]*[\\\\\x00-\x1F\x7F])~i', $url)
             ) {
                 $url = "/";
             }

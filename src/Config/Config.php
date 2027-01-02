@@ -217,7 +217,25 @@ class Config extends Collection implements ConfigInterface
     {
         $copy = clone $this;
 
-        $copy->replace($data);
+        if (null === $this->type) {
+            $copy->replace($data);
+
+            return $copy;
+        }
+
+        $copy->clear();
+
+        /**
+         * A nested config checked its values when it was built. Thus only the
+         * other values need the type check.
+         */
+        foreach ($data as $key => $value) {
+            $copy->type = $value instanceof ConfigInterface ? null : $this->type;
+
+            $copy->setData((string) $key, $value);
+        }
+
+        $copy->type = $this->type;
 
         return $copy;
     }

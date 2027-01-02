@@ -22,7 +22,9 @@ use PDO;
 use PDOStatement;
 use Phalcon\Contracts\DataMapper\DataMapperTypes;
 use Phalcon\DataMapper\Pdo\Connection;
+use Phalcon\DataMapper\Pdo\Exception\InnerSelectHasValues;
 
+use function array_diff_key;
 use function array_keys;
 use function implode;
 
@@ -46,6 +48,14 @@ abstract class AbstractQuery
     protected array $store = [];
 
     /**
+     * The columns that have a value from `column()`. A value of `bindValue()`
+     * is not in this list.
+     *
+     * @var array<string, true>
+     */
+    private array $boundColumns = [];
+
+    /**
      * AbstractQuery constructor.
      */
     public function __construct(Connection $connection, Bind $bind)
@@ -59,9 +69,19 @@ abstract class AbstractQuery
 
     /**
      * Binds a value inline
+     *
+     * @throws InnerSelectHasValues
      */
     public function bindInline(mixed $value, int $type = -1): string
     {
+        if (
+            $value instanceof Select &&
+            $value->bind !== $this->bind &&
+            [] !== $value->getBindValues()
+        ) {
+            throw new InnerSelectHasValues();
+        }
+
         return $this->bind->bindInline($value, $type);
     }
 
@@ -75,6 +95,8 @@ abstract class AbstractQuery
     ): AbstractQuery {
         $this->bind->setValue($key, $value, $type);
 
+        $this->boundColumns = array_diff_key($this->boundColumns, [$key => true]);
+
         return $this;
     }
 
@@ -86,6 +108,8 @@ abstract class AbstractQuery
     public function bindValues(array $values): AbstractQuery
     {
         $this->bind->setValues($values);
+
+        $this->boundColumns = array_diff_key($this->boundColumns, $values);
 
         return $this;
     }
@@ -222,6 +246,30 @@ abstract class AbstractQuery
             unset($flags[$flag]);
 
             $this->store["FLAGS"] = $flags;
+        }
+    }
+
+    /**
+     * Start a sub-select
+     */
+    public function subSelect(): Select
+    {
+        return new Select($this->connection, $this->bind);
+    }
+
+    /**
+     * Binds the value of a column. Without a value, the one of the last row
+     * does not stay.
+     */
+    protected function bindColumn(string $column, mixed $value, int $type): void
+    {
+        if (
+            null !== $value ||
+            (isset($this->boundColumns[$column]) && isset($this->getBindValues()[$column]))
+        ) {
+            $this->bind->setValue($column, $value, $type);
+
+            $this->boundColumns[$column] = true;
         }
     }
 

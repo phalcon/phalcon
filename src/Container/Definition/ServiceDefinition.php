@@ -44,6 +44,8 @@ use Phalcon\Contracts\Container\Service\Collection;
 use Phalcon\Support\Traits\WeakTypesTrait;
 use ReflectionClass;
 use ReflectionException;
+use ReflectionParameter;
+use Throwable;
 
 use function in_array;
 use function method_exists;
@@ -68,6 +70,13 @@ class ServiceDefinition
      * @phpstan-var container_arguments
      */
     protected array $constructorArgs = [];
+
+    /**
+     * The parameters of the constructor, if the container resolves them
+     *
+     * @phpstan-var list<ReflectionParameter>|null
+     */
+    protected array | null $constructorParams = null;
 
     protected object | null $container = null;
 
@@ -157,7 +166,29 @@ class ServiceDefinition
         } else {
             /** @var class-string $className */
             $className  = $this->className ?? $this->serviceName;
-            $args       = $this->resolveArgs($container, $this->constructorArgs);
+            $args       = $this->constructorArgs;
+
+            /**
+             * Each build gets its values from the container. An object of an
+             * earlier build can have the data of a different request.
+             */
+            if ($this->constructorParams !== null) {
+                try {
+                    /** @var Collection $container */
+                    $args = $container->getResolver()->resolveParameters(
+                        $container,
+                        $this->constructorParams,
+                        $args
+                    );
+                } catch (Throwable $exception) {
+                    // The application can correct the definition
+                    $this->frozen = false;
+
+                    throw $exception;
+                }
+            }
+
+            $args       = $this->resolveArgs($container, $args);
             $reflection = new ReflectionClass($className);
             $instance   = $reflection->newInstanceArgs($args);
         }
@@ -171,7 +202,8 @@ class ServiceDefinition
     }
 
     /**
-     * Freezes the container
+     * Freezes the definition. The values of the constructor are not resolved
+     * here, but in each build.
      *
      * @throws ReflectionException
      */
@@ -193,12 +225,8 @@ class ServiceDefinition
             $params      = $constructor !== null ? $constructor->getParameters() : [];
 
             if (method_exists($container, 'getResolver')) {
-                /** @var Collection $container */
-                $this->constructorArgs = $container->getResolver()->resolveParameters(
-                    $container,
-                    $params,
-                    $this->arguments
-                );
+                $this->constructorArgs   = $this->arguments;
+                $this->constructorParams = $params;
             }
         } elseif ($this->type === DefinitionType::STRING_TYPE && !empty($this->arguments)) {
             $this->constructorArgs = $this->arguments;

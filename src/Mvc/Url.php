@@ -25,6 +25,7 @@ use Phalcon\Mvc\Url\UrlInterface;
 use Phalcon\Support\Traits\WeakTypesTrait;
 
 use function array_merge;
+use function basename;
 use function http_build_query;
 use function is_array;
 use function is_object;
@@ -245,6 +246,14 @@ class Url extends AbstractInjectionAware implements UrlInterface
                 "/",
                 $baseUri . $strUri
             );
+
+            /**
+             * A base URI such as "//cdn.example.com/" has no scheme, and its
+             * two leading slashes are not a duplicate
+             */
+            if (preg_match("#^//[^/]#", $baseUri)) {
+                $uri = "/" . $uri;
+            }
         }
 
         /**
@@ -298,13 +307,7 @@ class Url extends AbstractInjectionAware implements UrlInterface
     public function getBaseUri(): string
     {
         if (null === $this->baseUri) {
-            if (isset($_SERVER["PHP_SELF"])) {
-                /** @var string $phpSelf */
-                $phpSelf = $_SERVER["PHP_SELF"];
-                $uri     = $this->getUri($phpSelf);
-            } else {
-                $uri = null;
-            }
+            $uri = $this->getScriptDirectory();
 
             if (empty($uri)) {
                 $baseUri = "/";
@@ -415,6 +418,25 @@ class Url extends AbstractInjectionAware implements UrlInterface
         $this->staticBaseUri = $staticBaseUri;
 
         return $this;
+    }
+
+    /**
+     * Returns the name of the directory of the script. Some servers put the
+     * rest of the address, which the client writes, after the file name.
+     */
+    private function getScriptDirectory(): string
+    {
+        /** @var array<string, string> $server */
+        $server   = $_SERVER;
+        $name     = $server["SCRIPT_NAME"] ?? "";
+        $file     = basename($server["SCRIPT_FILENAME"] ?? "");
+        $position = strpos($name . "/", "/" . $file . "/");
+
+        if ("" === $file || false === $position) {
+            return "";
+        }
+
+        return $this->getUri(substr($name, 0, $position + 1));
     }
 
     /**

@@ -339,6 +339,8 @@ class Simple extends Injectable implements ViewBaseInterface, EventsAwareInterfa
          * Call beforeRender if there is an events manager
          */
         if (false === $this->fireManagerEvent("view:beforeRender")) {
+            $this->content = '';
+
             return;
         }
 

@@ -1,22 +1,22 @@
+name: ${PROJECT_PREFIX:-phalcon}
+
 services:
   phalcon-dev-8.1:
-    container_name: phalcon-dev-8.1
-    hostname: phalcon-dev-81
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-8.1
+    hostname: ${PROJECT_PREFIX:-phalcon}-dev-81
     build:
       dockerfile: resources/docker/develop/Dockerfile
       args:
         PHP_VERSION: 8.1
     working_dir: /srv
-    ports:
-      - "9501:9501"
     volumes:
       - .:/srv
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   phalcon-dev-8.2:
-    container_name: phalcon-dev-8.2
-    hostname: phalcon-dev-82
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-8.2
+    hostname: ${PROJECT_PREFIX:-phalcon}-dev-82
     build:
       dockerfile: resources/docker/develop/Dockerfile
       args:
@@ -28,8 +28,8 @@ services:
       - "host.docker.internal:host-gateway"
 
   phalcon-dev-8.3:
-    container_name: phalcon-dev-8.3
-    hostname: phalcon-dev-83
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-8.3
+    hostname: ${PROJECT_PREFIX:-phalcon}-dev-83
     build:
       dockerfile: resources/docker/develop/Dockerfile
       args:
@@ -41,8 +41,8 @@ services:
       - "host.docker.internal:host-gateway"
 
   phalcon-dev-8.4:
-    container_name: phalcon-dev-8.4
-    hostname: phalcon-dev-84
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-8.4
+    hostname: ${PROJECT_PREFIX:-phalcon}-dev-84
     build:
       dockerfile: resources/docker/develop/Dockerfile
       args:
@@ -54,8 +54,8 @@ services:
       - "host.docker.internal:host-gateway"
 
   phalcon-dev-8.5:
-    container_name: phalcon-dev-8.5
-    hostname: phalcon-dev-85
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-8.5
+    hostname: ${PROJECT_PREFIX:-phalcon}-dev-85
     build:
       dockerfile: resources/docker/develop/Dockerfile
       args:
@@ -67,8 +67,8 @@ services:
       - "host.docker.internal:host-gateway"
 
   phalcon-dev-8.6:
-    container_name: phalcon-dev-8.6
-    hostname: phalcon-dev-86
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-8.6
+    hostname: ${PROJECT_PREFIX:-phalcon}-dev-86
     build:
       dockerfile: resources/docker/develop/Dockerfile
       args:
@@ -80,7 +80,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   mariadb:
-    container_name: phalcon-mariadb
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-mariadb
     image: mariadb:10.6
     environment:
       - MYSQL_ROOT_PASSWORD=secret
@@ -91,7 +91,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   mysql:
-    container_name: phalcon-mysql
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-mysql
     image: mysql:8.0
     environment:
       - MYSQL_ROOT_PASSWORD=secret
@@ -102,7 +102,7 @@ services:
       - "host.docker.internal:host-gateway"
 
   postgres:
-    container_name: phalcon-postgres
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-postgres
     image: postgres:18-alpine
     environment:
       - POSTGRES_PASSWORD=secret
@@ -112,58 +112,58 @@ services:
       - "host.docker.internal:host-gateway"
 
   redis:
-    container_name: phalcon-redis
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis
     image: redis:8-alpine
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   redis-node-0:
-    container_name: phalcon-redis-node-0
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis-node-0
     image: docker.io/bitnamilegacy/redis-cluster:8.2
     environment:
       - 'REDIS_PASSWORD=bitnami'
-      - 'REDIS_NODES=phalcon-redis-node-0 phalcon-redis-node-1 phalcon-redis-node-2 phalcon-redis-node-3 phalcon-redis-node-4 phalcon-redis-node-5'
+      - 'REDIS_NODES=redis-node-0 redis-node-1 redis-node-2 redis-node-3 redis-node-4 redis-node-5'
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   redis-node-1:
-    container_name: phalcon-redis-node-1
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis-node-1
     image: docker.io/bitnamilegacy/redis-cluster:8.2
     environment:
       - 'REDIS_PASSWORD=bitnami'
-      - 'REDIS_NODES=phalcon-redis-node-0 phalcon-redis-node-1 phalcon-redis-node-2 phalcon-redis-node-3 phalcon-redis-node-4 phalcon-redis-node-5'
+      - 'REDIS_NODES=redis-node-0 redis-node-1 redis-node-2 redis-node-3 redis-node-4 redis-node-5'
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   redis-node-2:
-    container_name: phalcon-redis-node-2
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis-node-2
     image: docker.io/bitnamilegacy/redis-cluster:8.2
     environment:
       - 'REDIS_PASSWORD=bitnami'
-      - 'REDIS_NODES=phalcon-redis-node-0 phalcon-redis-node-1 phalcon-redis-node-2 phalcon-redis-node-3 phalcon-redis-node-4 phalcon-redis-node-5'
+      - 'REDIS_NODES=redis-node-0 redis-node-1 redis-node-2 redis-node-3 redis-node-4 redis-node-5'
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   redis-node-3:
-    container_name: phalcon-redis-node-3
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis-node-3
     image: docker.io/bitnamilegacy/redis-cluster:8.2
     environment:
       - 'REDIS_PASSWORD=bitnami'
-      - 'REDIS_NODES=phalcon-redis-node-0 phalcon-redis-node-1 phalcon-redis-node-2 phalcon-redis-node-3 phalcon-redis-node-4 phalcon-redis-node-5'
+      - 'REDIS_NODES=redis-node-0 redis-node-1 redis-node-2 redis-node-3 redis-node-4 redis-node-5'
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   redis-node-4:
-    container_name: phalcon-redis-node-4
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis-node-4
     image: docker.io/bitnamilegacy/redis-cluster:8.2
     environment:
       - 'REDIS_PASSWORD=bitnami'
-      - 'REDIS_NODES=phalcon-redis-node-0 phalcon-redis-node-1 phalcon-redis-node-2 phalcon-redis-node-3 phalcon-redis-node-4 phalcon-redis-node-5'
+      - 'REDIS_NODES=redis-node-0 redis-node-1 redis-node-2 redis-node-3 redis-node-4 redis-node-5'
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   redis-node-5:
-    container_name: phalcon-redis-node-5
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-redis-node-5
     image: docker.io/bitnamilegacy/redis-cluster:8.2
     depends_on:
       - redis-node-0
@@ -175,19 +175,19 @@ services:
       - 'REDIS_PASSWORD=bitnami'
       - 'REDISCLI_AUTH=bitnami'
       - 'REDIS_CLUSTER_REPLICAS=1'
-      - 'REDIS_NODES=phalcon-redis-node-0 phalcon-redis-node-1 phalcon-redis-node-2 phalcon-redis-node-3 phalcon-redis-node-4 phalcon-redis-node-5'
+      - 'REDIS_NODES=redis-node-0 redis-node-1 redis-node-2 redis-node-3 redis-node-4 redis-node-5'
       - 'REDIS_CLUSTER_CREATOR=yes'
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   memcached:
-    container_name: phalcon-memcached
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-memcached
     image: memcached:1.6-alpine
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
   beanstalkd:
-    container_name: phalcon-beanstalkd
+    container_name: ${PROJECT_PREFIX:-phalcon}-dev-beanstalkd
     image: schickling/beanstalkd:latest
     extra_hosts:
       - "host.docker.internal:host-gateway"

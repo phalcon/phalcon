@@ -144,7 +144,7 @@ class Select extends AbstractConditions
         int $type = -1
     ): Select {
         if (!empty($value)) {
-            $condition .= $this->bind->bindInline($value, $type);
+            $condition .= $this->bindInline($value, $type);
         }
 
         /** @phpstan-var int $end */
@@ -287,7 +287,7 @@ class Select extends AbstractConditions
         }
 
         if (!empty($value)) {
-            $condition .= $this->bind->bindInline($value, $type);
+            $condition .= $this->bindInline($value, $type);
         }
 
         /** @phpstan-var int $key */
@@ -320,14 +320,6 @@ class Select extends AbstractConditions
 
         $this->asAlias   = "";
         $this->forUpdate = false;
-    }
-
-    /**
-     * Start a sub-select
-     */
-    public function subSelect(): Select
-    {
-        return new Select($this->connection, $this->bind);
     }
 
     /**

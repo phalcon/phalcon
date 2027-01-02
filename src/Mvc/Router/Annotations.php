@@ -31,6 +31,7 @@ use function is_callable;
 use function is_object;
 use function is_string;
 use function preg_match;
+use function spl_object_id;
 use function str_contains;
 use function str_ends_with;
 use function str_replace;
@@ -74,12 +75,21 @@ class Annotations extends Router
 
     protected string $actionSuffix = "Action";
 
+    /**
+     * The routes that the last handle() added, by object id
+     *
+     * @phpstan-var array<int, RouteInterface>
+     */
+    protected array $annotationRoutes = [];
+
     protected string $controllerSuffix = "Controller";
 
     /**
      * @phpstan-var list<array{0: string|null, 1: string, 2?: string}>
      */
     protected array $handlers = [];
+
+    protected bool $isHandling = false;
 
     protected string | null $routePrefix = "";
 
@@ -153,6 +163,13 @@ class Annotations extends Router
 
         /** @var AdapterInterface $annotationsService */
         $annotationsService = $container->getShared("annotations");
+
+        /**
+         * The resources depend on the URI, so each request adds its own routes
+         */
+        $this->removeAnnotationRoutes();
+
+        $this->isHandling = true;
 
         foreach ($handlers as $scope) {
             if (!is_array($scope)) {
@@ -294,6 +311,8 @@ class Annotations extends Router
             }
         }
 
+        $this->isHandling = false;
+
         /**
          * Call the parent handle method()
          */
@@ -412,6 +431,10 @@ class Annotations extends Router
          */
         /** @var RouteInterface $route */
         $route = self::weakCallMethod($this, 'add', [$uri, $paths]);
+
+        if ($this->isHandling) {
+            $this->annotationRoutes[spl_object_id($route)] = $route;
+        }
 
         /**
          * Add HTTP constraint methods
@@ -573,5 +596,30 @@ class Annotations extends Router
         string $name
     ): mixed {
         return $annotation->getArgument(0) ?? $annotation->getArgument($name);
+    }
+
+    /**
+     * Removes the routes that the last handle() added. The routes of the
+     * application stay.
+     */
+    private function removeAnnotationRoutes(): void
+    {
+        if (empty($this->annotationRoutes)) {
+            return;
+        }
+
+        $routes = [];
+
+        foreach ($this->routes as $route) {
+            if (!isset($this->annotationRoutes[spl_object_id($route)])) {
+                $routes[] = $route;
+            }
+        }
+
+        $this->routes            = $routes;
+        $this->annotationRoutes  = [];
+        $this->keyRouteIds       = [];
+        $this->keyRouteNames     = [];
+        $this->methodRoutesDirty = true;
     }
 }

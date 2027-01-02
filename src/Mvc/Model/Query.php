@@ -82,12 +82,16 @@ use Phalcon\Mvc\ModelInterface;
 use Phalcon\Phql\Scanner\Opcode;
 use Phalcon\Support\Settings;
 use Phalcon\Support\Traits\WeakTypesTrait;
+use Stringable;
 
+use function array_key_exists;
 use function array_merge;
 use function class_exists;
 use function explode;
 use function get_class;
+use function implode;
 use function is_array;
+use function is_float;
 use function is_int;
 use function is_object;
 use function is_subclass_of;
@@ -95,6 +99,7 @@ use function lcfirst;
 use function method_exists;
 use function preg_match;
 use function str_replace;
+use function substr;
 
 /**
  * This class takes a PHQL intermediate representation and executes it.
@@ -168,6 +173,13 @@ class Query implements QueryInterface, InjectionAwareInterface
     protected static array | null $internalPhqlCache = null;
 
     /**
+     * The schema and the source of each model in the cached statements
+     *
+     * @phpstan-var array<array-key, array<string, array{string|null, string}>>
+     */
+    protected static array $internalPhqlSources = [];
+
+    /**
      * @var array
      *            TODO: Add default value, instead of null, also remove type check
      *
@@ -214,6 +226,13 @@ class Query implements QueryInterface, InjectionAwareInterface
      * @phpstan-var array<string, ModelInterface>
      */
     protected array $modelsInstances = [];
+
+    /**
+     * The schema and the source of each model in the prepared statement
+     *
+     * @phpstan-var array<string, array{string|null, string}>
+     */
+    protected array $modelsSources = [];
 
     protected int $nestingLevel = -1;
 
@@ -294,7 +313,8 @@ class Query implements QueryInterface, InjectionAwareInterface
      */
     public static function clean(): void
     {
-        self::$internalPhqlCache = [];
+        self::$internalPhqlCache   = [];
+        self::$internalPhqlSources = [];
         Lang::clean();
     }
 
@@ -693,7 +713,7 @@ class Query implements QueryInterface, InjectionAwareInterface
                 $cacheKey = $ast['id'] . ':' . (int) $this->enableImplicitJoins;
                 if (isset(self::$internalPhqlCache[$cacheKey])) {
                     $irPhql = self::$internalPhqlCache[$cacheKey];
-                    if (is_array($irPhql)) {
+                    if (is_array($irPhql) && $this->hasSameSources($cacheKey)) {
                         /**
                          * A statement reaches the cache only after it was
                          * parsed, so it carries its opcode.
@@ -703,17 +723,9 @@ class Query implements QueryInterface, InjectionAwareInterface
                         // Assign the type to the query
                         $this->type = $ast["type"];
 
-                        /**
-                         * Refresh schema/source for every model referenced
-                         * in the cached intermediate representation. The
-                         * cache is keyed by the PHQL string only, so models
-                         * that change their schema/source at runtime would
-                         * otherwise keep producing SQL with the stale value
-                         * baked in at first parse. See issue #17020.
-                         */
-                        $this->intermediate = $this->refreshSchemasInIntermediate($irPhql);
+                        $this->intermediate = $irPhql;
 
-                        return $this->intermediate;
+                        return $irPhql;
                     }
                 }
             }
@@ -724,9 +736,10 @@ class Query implements QueryInterface, InjectionAwareInterface
              * @var mvc_query_ast $ast
              */
             if (isset($ast["type"])) {
-                $type       = $ast["type"];
-                $this->ast  = $ast;
-                $this->type = $type;
+                $type                = $ast["type"];
+                $this->ast           = $ast;
+                $this->modelsSources = [];
+                $this->type          = $type;
 
                 $irPhql = match ($type) {
                     Opcode::SELECT->value => $this->prepareSelect(),
@@ -746,7 +759,8 @@ class Query implements QueryInterface, InjectionAwareInterface
          * Store the prepared AST in the cache
          */
         if (null !== $cacheKey) {
-            self::$internalPhqlCache[$cacheKey] = $irPhql;
+            self::$internalPhqlCache[$cacheKey]   = $irPhql;
+            self::$internalPhqlSources[$cacheKey] = $this->modelsSources;
         }
 
         $this->intermediate = $irPhql;
@@ -1134,7 +1148,9 @@ class Query implements QueryInterface, InjectionAwareInterface
 
                 default:
                     $insertValue = new RawValue(
-                        $dialect->getSqlExpression($exprValue)
+                        $dialect->getSqlExpression(
+                            $this->replacePlaceholders($connection, $exprValue, $bindParams)
+                        )
                     );
 
                     break;
@@ -1752,65 +1768,21 @@ class Query implements QueryInterface, InjectionAwareInterface
                     //                    throw new Exception("Not supported");
 
                 default:
-                    $sqlExpr = $dialect->getSqlExpression($exprValue);
-
                     /**
-                     * If the expression contains named placeholders (e.g.
-                     * "col + :param"), resolve them from bindParams so the
-                     * RawValue is free of named params. This prevents a PDO
-                     * "mixed named and positional parameters" error when the
-                     * WHERE clause uses positional "?" markers.
+                     * The RawValue cannot have parameters, because PDO does
+                     * not accept named parameters together with the "?"
+                     * markers of the WHERE clause.
                      */
-                    $namedParams = [];
-
-                    if (preg_match_all("/:([a-zA-Z0-9_]+)/", $sqlExpr, $namedParams)) {
-                        /**
-                         * Sort by length descending so a key like "id" does
-                         * not partially match a longer placeholder like
-                         * ":idx" when running preg_replace.
-                         */
-                        $paramKeys = array_unique($namedParams[1]);
-
-                        usort(
-                            $paramKeys,
-                            function ($a, $b) {
-                                return strlen($b) - strlen($a);
-                            }
-                        );
-
-                        foreach ($paramKeys as $paramKey) {
-                            if (isset($bindParams[$paramKey])) {
-                                /**
-                                 * A named placeholder inside an expression
-                                 * binds a scalar value.
-                                 *
-                                 * @var float|int|string $paramValue
-                                 */
-                                $paramValue = $bindParams[$paramKey];
-
-                                if (is_int($paramValue) || is_float($paramValue)) {
-                                    /** @var string $sqlExpr */
-                                    $sqlExpr = preg_replace(
-                                        "/:" . preg_quote($paramKey, "/") . "\b/",
-                                        (string) $paramValue,
-                                        $sqlExpr
-                                    );
-                                } else {
-                                    /** @var string $sqlExpr */
-                                    $sqlExpr = preg_replace(
-                                        "/:" . preg_quote($paramKey, "/") . "\b/",
-                                        $connection->escapeString((string) $paramValue),
-                                        $sqlExpr
-                                    );
-                                }
-
-                                unset($selectBindParams[$paramKey]);
-                                unset($selectBindTypes[$paramKey]);
-                            }
-                        }
+                    foreach ($this->getPlaceholderNames($exprValue) as $wildcard) {
+                        unset($selectBindParams[$wildcard]);
+                        unset($selectBindTypes[$wildcard]);
                     }
 
-                    $updateValue = new RawValue($sqlExpr);
+                    $updateValue = new RawValue(
+                        $dialect->getSqlExpression(
+                            $this->replacePlaceholders($connection, $exprValue, $bindParams)
+                        )
+                    );
 
                     break;
             }
@@ -2813,7 +2785,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             if ($qualified["type"] == Opcode::QUALIFIED->value) {
                 $modelName = $qualified["name"];
 
-                $model  = $manager->load($modelName);
+                $model  = $this->loadModel($manager, $modelName);
                 $source = $model->getSource();
                 $schema = $model->getSchema();
 
@@ -3304,7 +3276,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         /**
          * Get the intermediate model instance
          */
-        $intermediateModel = $manager->load($intermediateModelName);
+        $intermediateModel = $this->loadModel($manager, $intermediateModelName);
 
         /**
          * Source of the related model
@@ -4077,7 +4049,7 @@ class Query implements QueryInterface, InjectionAwareInterface
 
         /** @var string $modelName */
         $modelName = $qualifiedName["name"];
-        $model     = $manager->load($modelName);
+        $model     = $this->loadModel($manager, $modelName);
         $source    = $model->getSource();
         $schema    = $model->getSchema();
 
@@ -4189,7 +4161,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             /**
              * Load a model instance from the models manager
              */
-            $model  = $manager->load($modelName);
+            $model  = $this->loadModel($manager, $modelName);
             $source = $model->getSource();
             $schema = $model->getSchema();
 
@@ -4276,7 +4248,7 @@ class Query implements QueryInterface, InjectionAwareInterface
         $manager   = $this->manager;
         $modelName = $qualifiedName["name"];
 
-        $model  = $manager->load($modelName);
+        $model  = $this->loadModel($manager, $modelName);
         $source = $model->getSource();
         $schema = $model->getSchema();
 
@@ -4452,7 +4424,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             $modelName     = $qualifiedName["name"];
 
             // Load a model instance from the models manager
-            $model = $manager->load($modelName);
+            $model = $this->loadModel($manager, $modelName);
 
             // Define a complete schema/source
             $schema = $model->getSchema();
@@ -4823,7 +4795,7 @@ class Query implements QueryInterface, InjectionAwareInterface
             /**
              * Load a model instance from the models manager
              */
-            $model  = $manager->load($modelName);
+            $model  = $this->loadModel($manager, $modelName);
             $source = $model->getSource();
             $schema = $model->getSchema();
 
@@ -4934,70 +4906,129 @@ class Query implements QueryInterface, InjectionAwareInterface
     }
 
     /**
-     * Refreshes the schema/source of every model referenced in a cached
-     * intermediate representation. The PHQL cache is keyed by the PHQL
-     * string only, so a model that switches its schema or source at
-     * runtime (for instance via setSchema()/setSource() in initialize())
-     * would otherwise see the value frozen at first parse. See #17020.
+     * Returns the names of the parameters in an expression
      *
-     * @phpstan-param mvc_query_ir $irPhql
-     * @phpstan-return mvc_query_ir
+     * @phpstan-param array<array-key, mixed> $expression
+     * @phpstan-return list<string>
      */
-    final protected function refreshSchemasInIntermediate(array $irPhql): array
+    private function getPlaceholderNames(array $expression): array
+    {
+        if ("placeholder" === ($expression["type"] ?? null)) {
+            /** @var string $value */
+            $value = $expression["value"];
+
+            return [substr($value, 1)];
+        }
+
+        $names = [];
+
+        foreach ($expression as $part) {
+            if (is_array($part)) {
+                $names = array_merge($names, $this->getPlaceholderNames($part));
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * Checks if each model of a cached statement still has the same schema and
+     * source. The key of the cache is the PHQL, and a model can change them at
+     * any time. They are at many places in a prepared statement, so a different
+     * one means that the statement must be prepared again.
+     */
+    private function hasSameSources(string $cacheKey): bool
     {
         $manager = $this->manager;
 
         if (!is_object($manager)) {
-            return $irPhql;
+            return true;
         }
 
-        if (!isset($irPhql["models"]) || !isset($irPhql["tables"])) {
-            return $irPhql;
+        foreach (self::$internalPhqlSources[$cacheKey] ?? [] as $modelName => $source) {
+            $model = $manager->load($modelName);
+
+            if ($source !== [$model->getSchema(), $model->getSource()]) {
+                return false;
+            }
         }
 
-        /** @var array<array-key, string> $models */
-        $models = $irPhql["models"];
-        /** @var array<array-key, mixed> $tables */
-        $tables = $irPhql["tables"];
+        return true;
+    }
 
-        foreach ($models as $index => $modelName) {
-            if (!isset($tables[$index])) {
-                continue;
+    /**
+     * Loads a model of the statement and keeps its schema and source for the
+     * cache
+     */
+    private function loadModel(ManagerInterface $manager, string $modelName): ModelInterface
+    {
+        $model = $manager->load($modelName);
+
+        $this->modelsSources[$modelName] = [$model->getSchema(), $model->getSource()];
+
+        return $model;
+    }
+
+    /**
+     * Replaces each parameter in an expression with its escaped value. This
+     * occurs before the dialect writes the SQL, so a value is never searched
+     * for the name of a parameter. The value of `LIMIT` and `OFFSET` is an
+     * integer, also if the parameter is text.
+     *
+     * @throws BindParameterNotInPlaceholders
+     *
+     * @phpstan-param array<array-key, mixed> $expression
+     * @phpstan-param mvc_model_bind_params $bindParams
+     * @phpstan-return array<array-key, mixed>
+     */
+    private function replacePlaceholders(
+        AdapterInterface $connection,
+        array $expression,
+        array $bindParams,
+        bool $isLimit = false
+    ): array {
+        if ("placeholder" === ($expression["type"] ?? null)) {
+            /** @var string $value */
+            $value = $expression["value"];
+            $name  = substr($value, 1);
+
+            if (!array_key_exists($name, $bindParams)) {
+                throw new BindParameterNotInPlaceholders($name);
             }
 
-            $model        = $manager->load($modelName);
-            $schema       = $model->getSchema();
-            $source       = $model->getSource();
-            $currentTable = $tables[$index];
-            $alias        = null;
+            $literals = [];
+            $values   = is_array($bindParams[$name]) ? $bindParams[$name] : [$bindParams[$name]];
 
-            /**
-             * Extract the alias from the cached entry (when present) so it
-             * survives the rebuild. The cached shape is either a plain
-             * source string, [source, schema], [source, null, alias] or
-             * [source, schema, alias].
-             */
-            if (is_array($currentTable) && isset($currentTable[2])) {
-                $alias = $currentTable[2];
-            }
-
-            if ($schema) {
-                if ($alias !== null) {
-                    $tables[$index] = [$source, $schema, $alias];
+            /** @var bool|float|int|string|Stringable|null $item */
+            foreach ($values as $item) {
+                if (null === $item) {
+                    $literals[] = "NULL";
+                } elseif ($isLimit) {
+                    $literals[] = (string) (int) (string) $item;
+                } elseif (is_int($item) || is_float($item)) {
+                    $literals[] = (string) $item;
                 } else {
-                    $tables[$index] = [$source, $schema];
+                    $literals[] = $connection->escapeString((string) $item);
                 }
-            } else {
-                if ($alias !== null) {
-                    $tables[$index] = [$source, null, $alias];
-                } else {
-                    $tables[$index] = $source;
-                }
+            }
+
+            return [
+                "type"  => "literal",
+                "value" => implode(", ", $literals),
+            ];
+        }
+
+        foreach ($expression as $key => $part) {
+            if (is_array($part)) {
+                $expression[$key] = $this->replacePlaceholders(
+                    $connection,
+                    $part,
+                    $bindParams,
+                    "number" === $key || "offset" === $key
+                );
             }
         }
 
-        $irPhql["tables"] = $tables;
-
-        return $irPhql;
+        return $expression;
     }
 }

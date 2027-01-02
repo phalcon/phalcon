@@ -32,6 +32,7 @@ use function session_name;
 use function session_regenerate_id;
 use function session_start;
 use function session_status;
+use function session_write_close;
 
 /**
  * Session manager class
@@ -43,6 +44,12 @@ class Manager extends AbstractInjectionAware implements ManagerInterface
     use GetTrait;
     use HeaderTrait;
     use WeakTypesTrait;
+
+    /**
+     * The id of the last request is not valid after reset(). The session
+     * belongs to the process, so the mark is the same for all managers.
+     */
+    private static bool $isReset = false;
 
     private SessionHandlerInterface | null $adapter = null;
 
@@ -156,7 +163,7 @@ class Manager extends AbstractInjectionAware implements ManagerInterface
      */
     public function getId(): string
     {
-        return (string)session_id();
+        return self::$isReset ? '' : (string)session_id();
     }
 
     /**
@@ -224,6 +231,22 @@ class Manager extends AbstractInjectionAware implements ManagerInterface
     }
 
     /**
+     * Ends the session of a request, in a process that serves more than one
+     * request. It writes and closes the session. The next start() uses the id
+     * of the cookie of the next request, or a new id.
+     */
+    public function reset(): void
+    {
+        try {
+            session_write_close();
+        } finally {
+            // Also after an error: the data is not for the next request
+            $_SESSION      = [];
+            self::$isReset = true;
+        }
+    }
+
+    /**
      * Sets a session variable in an application context
      */
     public function set(string $key, mixed $value): void
@@ -263,6 +286,8 @@ class Manager extends AbstractInjectionAware implements ManagerInterface
         }
 
         session_id($sessionId);
+
+        self::$isReset = false;
 
         return $this;
     }
@@ -348,6 +373,18 @@ class Manager extends AbstractInjectionAware implements ManagerInterface
          * Register the adapter
          */
         session_set_save_handler($this->adapter);
+
+        /**
+         * PHP keeps the id of the last request of this process
+         */
+        if (true === self::$isReset) {
+            /** @var string $sessionId */
+            $sessionId = $_COOKIE[$name] ?? '';
+
+            session_id($sessionId);
+
+            self::$isReset = false;
+        }
 
         /**
          * Start the session

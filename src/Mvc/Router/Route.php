@@ -216,7 +216,8 @@ class Route implements RouteInterface
 
     /**
      * cphalcon keeps a value that is not an array or a string. Its router then
-     * throws this exception when it reads the methods of the route.
+     * gives a PHP warning and does not match the route. The property here has a
+     * type and cannot keep the value, so this method throws an exception.
      *
      * @throws \Exception
      */

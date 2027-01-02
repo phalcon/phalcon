@@ -30,6 +30,7 @@ use Phalcon\Traits\Php\FileTrait;
 
 use function is_bool;
 use function is_int;
+use function max;
 use function strtolower;
 use function strtoupper;
 
@@ -103,10 +104,7 @@ class Imagick extends AbstractAdapter
              * (CWE-409).
              */
             if (true === $image->pingImage($this->realpath)) {
-                $this->assertPixelLimit(
-                    (int)$image->getImageWidth(),
-                    (int)$image->getImageHeight()
-                );
+                $this->assertFramesLimit($image);
 
                 $image->clear();
             }
@@ -919,6 +917,33 @@ class Imagick extends AbstractAdapter
 
         $image->clear();
         $image->destroy();
+    }
+
+    /**
+     * Rejects an image if the pixels of all its frames exceed the limit. The
+     * frames of a GIF become as large as its screen.
+     */
+    private function assertFramesLimit(ImagickNative $image): void
+    {
+        $isGif  = "GIF" === strtoupper($image->getImageFormat());
+        $pixels = 0;
+
+        $image->setIteratorIndex(0);
+
+        do {
+            $width  = $image->getImageWidth();
+            $height = $image->getImageHeight();
+
+            if ($isGif) {
+                $page   = $image->getImagePage();
+                $width  = max($width, $page["width"]);
+                $height = max($height, $page["height"]);
+            }
+
+            $pixels += $width * $height;
+
+            $this->assertPixelLimit($pixels, 1);
+        } while (true === $image->nextImage());
     }
 
     /**

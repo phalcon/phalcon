@@ -2,6 +2,134 @@
 
 All notable changes are documented here. The format is based on [Keep a Changelog][keep_a_changelog] and this project adheres to [Semantic Versioning][semantic_versioning].
 
+## [6.2.0](https://github.com/phalcon/phalcon/releases/tag/v6.2.0) (2027-01-01)
+
+### Security
+
+These corrections are for security. We recommend that you update as soon as possible, and that you read the upgrade notes below.
+
+- `Phalcon\ADR\Responder\RedirectResponder` and `Phalcon\Http\Response::redirect()` redirecting to a different host for a local address with a backslash or a control character.
+- `Phalcon\Auth\Adapter\AbstractAdapter` showing with the time of a failed login if the user exists.
+- `Phalcon\Auth\Guard\Token::validate()` accepting an empty token and `false`.
+- `Phalcon\Container\Container` giving the dependencies of an earlier object to a new one, also in the next request of a long-running worker.
+- `Phalcon\DataMapper\Pdo\Connection::__debugInfo()` showing the password in the DSN.
+- `Phalcon\DataMapper\Query\Select` as an inner query running with the values of the outer query.
+- `Phalcon\Db\Dialect\Mysql` not escaping a backslash in the comment of a table.
+- `Phalcon\Dispatcher\AbstractDispatcher` not calling `initialize()` for some handlers after a forward or an error.
+- `Phalcon\Dispatcher\AbstractDispatcher::dispatch()` starting with the returned value and the names of the last dispatch.
+- `Phalcon\Encryption\Crypt::decrypt()` accepting an authentication tag that is too short in the GCM and CCM modes.
+- `Phalcon\Encryption\Security\JWT\Validator` accepting an expired token when the validator is used again.
+- `Phalcon\Filter\Validation` and `Phalcon\Forms\Form` writing data of a request to the internal properties of a model, which permits SQL injection.
+- `Phalcon\Filter\Validation\Validator\Alpha` accepting a value that is not correct UTF-8.
+- `Phalcon\Filter\Validation\Validator\Between` accepting text when the limits are numbers.
+- `Phalcon\Forms\Form` not validating and not filtering the value of an element that has a different `name` attribute.
+- `Phalcon\Forms\Form::isValid()` writing the fields that are not in the whitelist to the entity.
+- `Phalcon\Http\Request::getClientAddress()` using the header of `setTrustedProxyHeader()` without a check of the sender and of the value.
+- `Phalcon\Http\Response::redirect()` redirecting to a different host for a named route with a backslash or a control character in a parameter.
+- `Phalcon\Image\Adapter\AbstractAdapter::rotate()` needing a very long time for a large negative angle.
+- `Phalcon\Image\Adapter\Imagick` checking the pixel limit for only one frame of an image.
+- `Phalcon\Messages\Message::jsonSerialize()` giving the fields of a model that is in the metadata.
+- `Phalcon\Mvc\Application::handle()` rendering the view of an action that a listener refused.
+- `Phalcon\Mvc\Micro::handle()` starting with the returned value and the handler of the last request.
+- `Phalcon\Mvc\Model\Binder` using text from the route as a PHQL condition.
+- `Phalcon\Mvc\Model\Query` replacing the name of a parameter also in the value of a different parameter, which permits SQL injection in an `UPDATE` with an expression.
+- `Phalcon\Mvc\Model\Query` using the old table of a model in a cached statement with a join or a subselect.
+- `Phalcon\Mvc\Router::mount()` replacing the condition and the hostname of a route with the ones of its group.
+- `Phalcon\Mvc\Url::getBaseUri()` using a value of the client when no base URI is set.
+- `Phalcon\Mvc\View\Simple::render()` giving the content of the last render when a listener refuses the render.
+
+### Changed
+
+- `Phalcon\Auth\Adapter\AbstractAdapter::DUMMY_HASH` is deprecated and not used.
+
+### Added
+
+- `Phalcon\DataMapper\Query\Delete::subSelect()`, `Phalcon\DataMapper\Query\Insert::subSelect()` and `Phalcon\DataMapper\Query\Update::subSelect()` to make an inner query with its own values.
+- `Phalcon\Dispatcher\AbstractDispatcher::wasCanceled()` to check if the action did not run.
+- `Phalcon\Filter\Validation::getDataKeys()` and `setDataKeys()` to get and set the keys of the data for the fields that have a different name.
+- `Phalcon\Image\ImageFactory` option `maxPixels` to set the pixel limit of the adapter.
+- `Phalcon\Mvc\Model::isInternalSetter()` to check if a setter belongs to the model itself.
+- `Phalcon\Mvc\View::isPicked()` to check if `pick()` selected a view.
+- `Phalcon\Session\Manager::reset()` to end the session of a request in a long-running worker.
+- Setting `form.bind_only_elements` to write only the fields of the form to the entity in `Phalcon\Forms\Form::isValid()`.
+
+### Fixed
+
+- `Phalcon\ADR\Container\AdrProvider`, `Phalcon\Container\Provider\Cli` and `Phalcon\Container\Provider\Web` giving a second object for the class name of a service. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
+- `Phalcon\Config\Config::filter()`, `map()`, `sort()` and `where()` throwing `InvalidValueType` for a config with a type and nested items. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
+- `Phalcon\Container\Container` not using the default value of an optional parameter when it cannot create the class. [#17905](https://github.com/phalcon/cphalcon/issues/17905)
+- `Phalcon\Container\Container::set()` and the other methods for definitions and instances ignoring an alias. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
+- `Phalcon\DataMapper\Query\Insert` and `Phalcon\DataMapper\Query\Update` using the value of the last row for a `null`.
+- `Phalcon\Encryption\Security::checkToken()` throwing a `TypeError` for a token with more than one value.
+- `Phalcon\Filter\Validation::getValue()` and `Phalcon\Forms\Form::getValue()` giving a value of the model itself, such as the name of the table, for a field with no value.
+- `Phalcon\Filter\Validation\Validator\File\AbstractFile::getFileSizeInBytes()` ignoring a lowercase unit, such as `2mb`. [#17899](https://github.com/phalcon/cphalcon/issues/17899)
+- `Phalcon\Filter\Validation\Validator\File`, `Phalcon\Filter\Validation\Validator\Files` and `Phalcon\Filter\Validation\Validator\StringLength` ignoring the `code` and `label` options. [#17929](https://github.com/phalcon/cphalcon/issues/17929)
+- `Phalcon\Filter\Validation\Validator\Files` ignoring the labels of `Phalcon\Filter\Validation::setLabels()`. [#17945](https://github.com/phalcon/cphalcon/issues/17945)
+- `Phalcon\Forms\Form::bind()` failing with a PHP error for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
+- `Phalcon\Forms\Form::isValid()` using the earlier data for an empty array, and not using the entity of the form for an entity that is not an object. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
+- `Phalcon\Html\Helper\Breadcrumbs::add()` overwriting an existing item after a call to `remove()`. [#17876](https://github.com/phalcon/cphalcon/issues/17876)
+- `Phalcon\Html\Helper\Input\Checkbox` rendering the `unchecked` value in a `<hidden>` tag, which browsers do not send, and ignoring an `unchecked` value of `0`. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
+- `Phalcon\Http\Request::getBestAccept()`, `getBestCharset()` and `getBestLanguage()` throwing a `TypeError` for a header with no name. [#17864](https://github.com/phalcon/cphalcon/issues/17864)
+- `Phalcon\Messages\Messages::appendMessages()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
+- `Phalcon\Messages\Messages::appendMessages()` using all the memory when a collection appends itself. [#17940](https://github.com/phalcon/cphalcon/issues/17940)
+- `Phalcon\Messages\Messages::offsetUnset()` failing for a text key, and removing the wrong message when a message with a text key is before it. [#17940](https://github.com/phalcon/cphalcon/issues/17940)
+- `Phalcon\Mvc\Model\Binder` keeping a list without the model in the cache when there is no record for the first request.
+- `Phalcon\Mvc\Model\Query` writing `NULL` for a parameter in an expression of an `INSERT`.
+- `Phalcon\Mvc\Router\Annotations::handle()` adding the routes of the annotations again in each call.
+- `Phalcon\Mvc\Url::get()` and `getStatic()` removing a leading slash of a base URI with no scheme, such as `//cdn.example.com/`. [#17924](https://github.com/phalcon/cphalcon/issues/17924)
+- `Phalcon\Mvc\View::getRender()` using the view that `pick()` selected for a different render.
+- `Phalcon\Mvc\View\Engine\Volt::slice()` failing for an `IteratorAggregate` object. [#17863](https://github.com/phalcon/cphalcon/issues/17863)
+- `Phalcon\Session\Bag::filter()`, `map()`, `sort()` and `where()` throwing a `TypeError`. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
+- `Phalcon\Storage\Serializer\Igbinary::unserialize()` and `Phalcon\Storage\Serializer\Php::unserialize()` not restoring the error handler when the data throws an exception. [#17883](https://github.com/phalcon/cphalcon/issues/17883)
+- `Phalcon\Support\Collection::column()` and `where()`, also in `Phalcon\Config\Config`, not finding the keys of nested collections. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
+- `Phalcon\Support\Registry::filter()`, `map()`, `sort()` and `where()` losing the case-sensitive keys of an unserialized registry. [#17867](https://github.com/phalcon/cphalcon/issues/17867)
+- `Phalcon\Translate\Adapter\Gettext` throwing a `TypeError` for a `locale` option that is a string. [#17912](https://github.com/phalcon/cphalcon/issues/17912)
+- `Phalcon\Translate\Adapter\Gettext::has()` and `query()` giving an incorrect result for a translation that is the same as its key, and for an empty key. [#17913](https://github.com/phalcon/cphalcon/issues/17913)
+- `Phalcon\Translate\Interpolator\IndexedArray` using all the memory for a format specifier with a very large width. [#17932](https://github.com/phalcon/cphalcon/issues/17932)
+
+### Removed
+
+- `Phalcon\Mvc\Model\Query::refreshSchemasInIntermediate()`, which only a child class could call.
+
+### Upgrade Notes
+
+- `Phalcon\ADR\Responder\RedirectResponder` and `Phalcon\Http\Response::redirect()` now refuse a local address that has a backslash or a control character before `?` or `#`, or a space at the start. For `redirect()`, this also applies to the address of a named route. The client goes to the base URI (`/` for `RedirectResponder`). Before, the browser could open a different host.
+- `Phalcon\Auth\Adapter\AbstractAdapter::burnHash()` now makes a hash with the work factor of your application. If you have your own adapter, call it only when the credentials have a `password`, as the adapters of Phalcon do.
+- `Phalcon\Container\Container` with `Phalcon\ADR\Container\AdrProvider`, `Phalcon\Container\Provider\Cli` or `Phalcon\Container\Provider\Web` now gives the same object for the class name of a service, such as `Phalcon\Http\Response`, and for its interface. Before, the class name gave a second object. If you bind the interface to a class that does not extend the Phalcon class, a constructor that has the Phalcon class as the type now throws a `TypeError`: call `unsetAlias()` with the Phalcon class to get the second object again. If your code has `setAlias(Response::class, ResponseInterface::class)`, remove this line, because it now throws `CircularAliasFound`. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
+- `Phalcon\Container\Container` now gets the constructor parameters from the container for each new object. Before, it kept the ones of the first object, so two objects shared a `TRANSIENT` service. `Phalcon\Container\Definition\ServiceDefinition::getConstructorArgs()` now returns the arguments of the definition, not the resolved objects.
+- `Phalcon\Container\Container::set()`, `setDefinition()` and `setInstance()` with the name of an alias now change the service that the alias names. Before, the container ignored the new service. The `get`, `has` and `unset` methods for definitions and instances now also follow an alias. [#17907](https://github.com/phalcon/cphalcon/issues/17907)
+- `Phalcon\Container\Resolver\Lazy\ArrayValues::merge()` and the `joins` of `Phalcon\Db\Dialect::select()` now give a PHP warning for a value that is not iterable, such as `null`, and skip it, as with `foreach`. Before, they threw an `Exception` with the message "The argument is not initialized or iterable()". [#17866](https://github.com/phalcon/cphalcon/issues/17866)
+- `Phalcon\DataMapper\Query` objects now throw `Phalcon\DataMapper\Pdo\Exception\InnerSelectHasValues` for an inner `Select` that has its own values, also in `join()` and `appendJoin()`. Before, the inner query used the values of the outer one. Make the inner query with `subSelect()` of the outer query.
+- `Phalcon\DataMapper\Query\Insert` and `Phalcon\DataMapper\Query\Update` now bind `null` for `columns(['x' => null])`, and for `column('x')` after an earlier `column('x', 1)`. Before, the value of the last row stayed.
+- `Phalcon\Dispatcher\AbstractDispatcher::dispatch()` now removes a value that was set with `setReturnedValue()` before the call. Set it in a listener of `dispatch:beforeDispatchLoop`.
+- `Phalcon\Dispatcher\AbstractDispatcher::dispatch()` now calls `initialize()` again for a handler if `initialize()` threw an exception in the last dispatch of the same dispatcher. Before, the action of the next request ran without it.
+- `Phalcon\Encryption\Security\JWT\Validator` now reads the time when it validates a token, and `setToken()` removes the errors of the last token. Before, it kept the time of its constructor.
+- `Phalcon\Filter\Validation`, `Phalcon\Forms\Form` and `Phalcon\Mvc\Model::writeAttribute()` now ignore the names of the properties of `Phalcon\Mvc\Model` itself, and no longer call its own setters, such as `setSource()`.
+- `Phalcon\Filter\Validation\Validator\Alpha` now refuses a value that is not correct UTF-8, and `Phalcon\Filter\Validation\Validator\Between` with numeric limits now refuses a value that is not a number.
+- `Phalcon\Filter\Validation\Validator\File`, `Phalcon\Filter\Validation\Validator\Files` and `Phalcon\Filter\Validation\Validator\StringLength` now use the `code` and `label` options in their messages. Before, they ignored these options: the code was always `0`, and the label came from `Phalcon\Filter\Validation::setLabels()`, which `Files` did not use, or was the name of the field. If you set these options, check the code that reads the message text or `getCode()`. As in the other validators, `code` must be a number, and an array of codes or labels must have an entry for each field. [#17929](https://github.com/phalcon/cphalcon/issues/17929)
+- `Phalcon\Forms\Form` now gives the value of an element with a different `name` attribute to the validators of this element. Before, they did not get it, so the form can now refuse data that it accepted. If the request has the name of the element and its `name` attribute, the form uses the value of the attribute, and does not write the other value to the entity. `getValue()` also gives the value of the attribute, so the field keeps its value when the form renders again. The filters of the element now also apply to the value in the entity. Elements with the same attribute, such as radio buttons, keep their own values.
+- `Phalcon\Forms\Form::bind()` now throws `Phalcon\Forms\Exceptions\InvalidEntity` for an entity that is not an object. Before, it gave a PHP `Error`. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
+- `Phalcon\Forms\Form::isValid()` now validates an empty array, and uses the entity of the form if the given entity is not an object. Before, it used the data of the earlier `bind()` for an empty array, and gave a PHP `Error` for such an entity. [#17868](https://github.com/phalcon/cphalcon/issues/17868)
+- `Phalcon\Forms\Form::isValid()` with an entity also writes the keys of the data that have no element in the form. Set `form.bind_only_elements` to `true` to write only the fields of the form. We recommend this setting. It will be the only behavior in the next major version.
+- `Phalcon\Forms\Form::isValid()` with a whitelist now writes only the fields of the whitelist to the entity. Before, it wrote all the data. If your application needs more fields, add them to the whitelist. The validators of a field that is not in the whitelist get the value of the entity.
+- `Phalcon\Html\Helper\Input\Checkbox` with the `unchecked` attribute now renders `<input type="hidden">`, so browsers send this value. Code that checks only if the field is present (`isset()`, `hasPost()`, `PresenceOf`) must now check its value. If a `Phalcon\Forms\Element\Check` has `unchecked` and also `setUncheckedValue()`, `Phalcon\Forms\Form::bind()` now uses the value of `unchecked`. An array name (`emails[]`) renders no hidden input, because it would add an item to the array. `Phalcon\Html\Helper\Input\Radio` ignores `unchecked`, because the hidden input would replace the selected value of the group. [#17857](https://github.com/phalcon/cphalcon/issues/17857)
+- `Phalcon\Http\Request::getClientAddress()` now uses the header of `setTrustedProxyHeader()` only if the value is one address, and if the sender is in the list of `setTrustedProxies()` when there is a list. If the header has an address with a port, a list of addresses or other text, the method now returns the address of the proxy. Configure the proxy to send only the address. Only without this header, the method uses `X-Forwarded-For`.
+- `Phalcon\Image\Adapter\Imagick` now adds the pixels of all frames and pages for the limit of 50,000,000 pixels. Before, it used only one frame. A large animation, TIFF or PDF can now throw `Phalcon\Image\Exceptions\ImageTooLarge`: set a larger `maxPixels`.
+- `Phalcon\Image\ImageFactory::newInstance()` has a fifth parameter, `int $maxPixels = 0`. If a class of your application replaces this method, add the parameter.
+- `Phalcon\Messages\Message::jsonSerialize()` now gives the name of the class for an object in the metadata. `getMetaData()` still returns the object.
+- `Phalcon\Mvc\Application::handle()` now gives an empty answer if a listener refuses the action and nobody selects a view. Before, it rendered the view of the action. To show a page, call `pick()`, set the returned value or forward to a different action. The event `application:viewRender` is not sent for a refused action. An exception in `dispatch:beforeCallAction` that a listener handles also refuses the action.
+- `Phalcon\Mvc\Micro::getActiveHandler()` and `getReturnedValue()` now return `null` in the handler of `notFound()`. Before, they could return the ones of the last request.
+- `Phalcon\Mvc\Model\Binder` now uses text as the value of the primary key. Before, text was a PHQL condition. If a converter of a route gives a condition, return an array with the parameters of `findFirst()`. If there is no record, the parameter is always `null`. Before, the first request got the original value. Delete the cache of the binder after the update.
+- `Phalcon\Mvc\Router::mount()` now keeps the condition and the hostname of a route. If the group also has a condition, the two must accept the request. Before, the ones of the group replaced them. Delete the cache of the router after the update.
+- `Phalcon\Mvc\Router\Annotations::handle()` now replaces the routes of its last call. Before, it added them again. Only the names of the routes of the last call are available for `Phalcon\Mvc\Url`.
+- `Phalcon\Mvc\Url` now keeps the two leading slashes of a base URI such as `//cdn.example.com/`, so the browser reads the part after them as a host. Before, `//app/` gave links that start with `/app/`. If your base URI is a local path, start it with one slash. [#17924](https://github.com/phalcon/cphalcon/issues/17924)
+- `Phalcon\Mvc\Url::getBaseUri()` without a base URI now uses `SCRIPT_NAME` and `SCRIPT_FILENAME`. Before, it used `PHP_SELF`, which can contain text of the client. We recommend that you always call `setBaseUri()`.
+- `Phalcon\Mvc\View::getRender()` no longer uses a view that you selected with `pick()` before the call. Call `pick()` in the callback of `getRender()`.
+- `Phalcon\Mvc\View\Simple::render()` now gives empty content if a listener of `view:beforeRender` returns `false`. Before, it gave the content of the last render.
+- `Phalcon\Support\Collection::column()` and `where()` now use a key of a nested collection before a method or property with the same name. Before, `column('count')` gave the number of items of each nested collection, also if it had the key `count`. [#17885](https://github.com/phalcon/cphalcon/issues/17885)
+- `Phalcon\Support\Helper\Json\Decode` now has the default `options` value `77`, without `JSON_BIGINT_AS_STRING`. Without `options`, a large integer is now a float. Before, it was text. This also applies to the classes that use the helper, for example `Phalcon\Http\Request::getJsonRawBody()` and `Phalcon\Config\Adapter\Json`. Pass `79` to the helper to get text. [#17866](https://github.com/phalcon/cphalcon/issues/17866)
+- `Phalcon\Translate\Interpolator\IndexedArray` now returns the text unchanged if a format specifier has a width of more than three digits, such as `%1000s`, or a width that comes from a value, such as `%*d`. Before, it filled the text with spaces to this width. [#17932](https://github.com/phalcon/cphalcon/issues/17932)
+
 ## [6.1.0](https://github.com/phalcon/phalcon/releases/tag/v6.1.0) (2026-12-25)
 
 ### Changed
@@ -420,7 +548,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 ### Changed
 
 - Changed `Phalcon\Filter\Validation\Validator\Callback` to stop binding the callback closure to the validator; to set the message from inside the callback ([#17255](https://github.com/phalcon/cphalcon/issues/17255)), declare a second parameter and call `$validator->setTemplate()` instead of `$this->setTemplate()` [#17499](https://github.com/phalcon/cphalcon/issues/17499) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
-- Changed `Phalcon\Filter\Validation\Validator\StringLength`, `Phalcon\Filter\Validation\Validator\StringLength\Min` and `Phalcon\Filter\Validation\Validator\StringLength\Max` to treat `min` and `max` as inclusive when the `included` option is not set, matching the class documentation and the behavior before 5.7.0; set `included` to `false` for exclusive boundaries [#17503](https://github.com/phalcon/cphalcon/issues/17503) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
+- Changed `Phalcon\Filter\Validation\Validator\StringLength`, `Phalcon\Filter\Validation\Validator\StringLength\Min` and `Phalcon\Filter\Validation\Validator\StringLength\Max` to treat `min` and `max` as inclusive when the `included` option is not set, matching the class documentation and the behavior before 5.9.0; set `included` to `false` for exclusive boundaries [#17503](https://github.com/phalcon/cphalcon/issues/17503) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
 
 ### Added
 
@@ -432,7 +560,7 @@ All notable changes are documented here. The format is based on [Keep a Changelo
 ### Fixed
 
 - Fixed `Phalcon\Filter\Validation\Validator\Callback` rebinding `$this` in callback closures; the validator is now passed as a second argument to closures that declare one [#17499](https://github.com/phalcon/cphalcon/issues/17499) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
-- Fixed `Phalcon\Filter\Validation\Validator\StringLength\Min` and `Phalcon\Filter\Validation\Validator\StringLength\Max` rejecting a string with a length exactly equal to `min` or `max` when the `included` option was not set, a regression introduced in 5.7.0 [#17503](https://github.com/phalcon/cphalcon/issues/17503) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
+- Fixed `Phalcon\Filter\Validation\Validator\StringLength\Min` and `Phalcon\Filter\Validation\Validator\StringLength\Max` rejecting a string with a length exactly equal to `min` or `max` when the `included` option was not set, a regression introduced in 5.9.0 [#17503](https://github.com/phalcon/cphalcon/issues/17503) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
 - Fixed `Phalcon\Filter\Validation\Validator\StringLength` giving the `includedMinimum`/`includedMaximum` and `messageMinimum`/`messageMaximum` option of one boundary to the validator of the other boundary [#17503](https://github.com/phalcon/cphalcon/issues/17503) [[doc]](https://docs.phalcon.io/6.0/filter-validation/)
 - Fixed `Phalcon\Html\Helper\Input\Generic`, `Phalcon\Html\Helper\Input\Checkbox` and `Phalcon\Html\Helper\Input\Radio` throwing an error when you build them directly without a `Phalcon\Html\Helper\Doctype`, which their constructor accepts as optional. `Phalcon\Html\Helper\Input\AbstractInput::__toString()` now renders HTML5 when there is no doctype, the same as `Phalcon\Html\Helper\VoidTag` and the same as a default `Doctype`. Helpers that come from `Phalcon\Html\TagFactory` always get a doctype, so their output does not change [#17507](https://github.com/phalcon/cphalcon/issues/17507) [[doc]](https://docs.phalcon.io/6.0/html-tagfactory/)
 - Fixed `Phalcon\Image\Adapter\Imagick::background()`, `reflection()`, `text()` and `watermark()` discarding any opacity below 100, and `sharpen()` rounding its amount down, because the division by 100 was stored back in the integer parameter; `watermark()` left the image unchanged for every opacity except 100 [#17510](https://github.com/phalcon/cphalcon/issues/17510) [[doc]](https://docs.phalcon.io/6.0/image/)

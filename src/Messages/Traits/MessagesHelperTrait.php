@@ -125,9 +125,14 @@ trait MessagesHelperTrait
      */
     public function offsetUnset(mixed $offset): void
     {
-        /** @var int $offset */
+        /** @var int|string $offset */
         if (isset($this->messages[$offset])) {
-            array_splice($this->messages, $offset, 1);
+            unset($this->messages[$offset]);
+
+            /**
+             * The number keys start again from 0, the text keys stay
+             */
+            $this->messages = array_merge($this->messages);
         }
     }
 

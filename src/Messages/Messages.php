@@ -13,7 +13,6 @@ declare(strict_types=1);
 
 namespace Phalcon\Messages;
 
-use Iterator;
 use JsonSerializable;
 use Phalcon\Contracts\Messages\Messages as MessagesContract;
 use Phalcon\Contracts\Messages\MessagesTypes;
@@ -25,6 +24,7 @@ use Traversable;
 use function array_merge;
 use function is_array;
 use function is_object;
+use function iterator_to_array;
 use function method_exists;
 
 /**
@@ -76,7 +76,7 @@ class Messages implements MessagesContract, JsonSerializable
      * $messages->appendMessages($messagesArray);
      *```
      *
-     * Accepts an array of MessageInterface objects or an Iterator yielding
+     * Accepts an array of MessageInterface objects or a Traversable yielding
      * them. The parameter stays untyped so that a non-iterable argument
      * reaches the guard below and raises MessagesNotIterable rather than a
      * TypeError.
@@ -104,16 +104,15 @@ class Messages implements MessagesContract, JsonSerializable
             $this->messages = $finalMessages;
         } else {
             /**
-             * A collection of messages is iterated and appended one-by-one to
-             * the current list
+             * Read all the messages before the first one is appended, because
+             * the source can read this same collection
+             *
+             * @var list<MessageInterface> $newMessages
              */
-            /** @var Iterator<array-key, MessageInterface> $messages */
-            $messages->rewind();
+            $newMessages = iterator_to_array($messages, false);
 
-            while ($messages->valid()) {
-                $message = $messages->current();
+            foreach ($newMessages as $message) {
                 $this->appendMessage($message);
-                $messages->next();
             }
         }
     }

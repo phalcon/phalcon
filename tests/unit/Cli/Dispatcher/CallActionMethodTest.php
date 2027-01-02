@@ -169,7 +169,7 @@ final class CallActionMethodTest extends AbstractUnitTestCase
         $dispatcher = new Dispatcher();
         $dispatcher->setOptions(['foo' => 'bar', 2 => 'c']);
 
-        $task = new class extends Task {
+        $task = new class () extends Task {
             public function __call(string $name, array $arguments): array
             {
                 return $arguments;
@@ -194,7 +194,7 @@ final class CallActionMethodTest extends AbstractUnitTestCase
         $dispatcher = new Dispatcher();
         $dispatcher->setOptions(['name' => 'Max', 'foo' => 'bar']);
 
-        $task = new class extends Task {
+        $task = new class () extends Task {
             public function listAction(string $name, mixed ...$options): array
             {
                 return [$name, $options];

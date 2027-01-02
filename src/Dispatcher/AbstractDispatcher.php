@@ -27,6 +27,8 @@ use Phalcon\Mvc\Model\Binder;
 use Phalcon\Mvc\Model\BinderInterface;
 use Phalcon\Support\Collection;
 use Phalcon\Support\Traits\WeakTypesTrait;
+use Throwable;
+use WeakMap;
 
 use function array_map;
 use function array_values;
@@ -37,7 +39,6 @@ use function is_object;
 use function lcfirst;
 use function method_exists;
 use function preg_split;
-use function spl_object_id;
 use function str_contains;
 use function str_ends_with;
 
@@ -75,7 +76,6 @@ use function str_ends_with;
  *
  * @phpstan-import-type dispatcher_bound_models from DispatcherTypes
  * @phpstan-import-type dispatcher_forward from DispatcherTypes
- * @phpstan-import-type dispatcher_handler_hashes from DispatcherTypes
  * @phpstan-import-type dispatcher_hook_cache from DispatcherTypes
  * @phpstan-import-type dispatcher_method_map from DispatcherTypes
  * @phpstan-import-type dispatcher_params from DispatcherTypes
@@ -115,11 +115,6 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     protected bool $forwarded          = false;
 
     /**
-     * @phpstan-var dispatcher_handler_hashes
-     */
-    protected array $handlerHashes = [];
-
-    /**
      * @phpstan-var dispatcher_hook_cache
      */
     protected array $handlerHookCache       = [];
@@ -157,6 +152,25 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     protected mixed $returnedValue = null;
 
     /**
+     * The action of the last handler did not run
+     */
+    private bool $canceled = false;
+
+    /**
+     * The handlers whose `initialize()` threw in the last dispatch
+     *
+     * @var list<object>
+     */
+    private array $failedHandlers = [];
+
+    /**
+     * The handlers whose `initialize()` was called
+     *
+     * @phpstan-var WeakMap<object, bool>|null
+     */
+    private ?WeakMap $initializedHandlers = null;
+
+    /**
      * @phpstan-param dispatcher_params $params
      */
     public function callActionMethod(
@@ -175,11 +189,16 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
                 "params"  => $params,
             ]);
 
+            // An exception of a listener cancels the action
+            $this->canceled = true;
+
             $this->eventsManager->fire(
                 "dispatch:beforeCallAction",
                 $this,
                 $observer
             );
+
+            $this->canceled = false;
 
             $altHandler = $observer->get("handler");
             $altAction  = $observer->get("action");
@@ -237,534 +256,14 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
      */
     public function dispatch(): mixed
     {
-        $container = $this->container;
+        $this->clearLastDispatch();
 
-        if (null === $container) {
-            $this->throwDispatchException(
-                "A dependency injection container is required to access related dispatching services",
-                PhalconException::EXCEPTION_NO_DI
-            );
-
-            return false;
-        }
-
-        $eventsManager  = $this->eventsManager;
-        $this->finished = true;
-
-        if (null !== $eventsManager) {
-            try {
-                // Calling beforeDispatchLoop event
-                // Note: Allow user to forward in the beforeDispatchLoop.
-                if (
-                    $eventsManager->fire("dispatch:beforeDispatchLoop", $this) === false &&
-                    $this->finished !== false
-                ) {
-                    return false;
-                }
-            } catch (Exception $e) {
-                // Exception occurred in beforeDispatchLoop.
-
-                /**
-                 * The user can optionally forward now in the
-                 * `dispatch:beforeException` event or return <tt>false</tt> to
-                 * handle the exception and prevent it from bubbling. In the
-                 * event the user does forward but does or does not return
-                 * false, we assume the forward takes precedence. The returning
-                 * false intuitively makes more sense when inside the dispatch
-                 * loop and technically we are not here. Therefore, returning
-                 * false only impacts whether non-forwarded exceptions are
-                 * silently handled or bubbled up the stack. Note that this
-                 * behavior is slightly different than other subsequent events
-                 * handled inside the dispatch loop.
-                 */
-
-                $status = $this->handleException($e);
-
-                if ($this->finished !== false) {
-                    // No forwarding
-                    if ($status === false) {
-                        return false;
-                    }
-
-                    // Otherwise, bubble Exception
-                    throw $e;
-                }
-
-                // Otherwise, user forwarded, continue
-            }
-        }
-
-        $value            = null;
-        $handler          = null;
-        $numberDispatches = 0;
-        $this->finished   = false;
-
-        while (!$this->finished) {
-            $numberDispatches++;
-
-            // Throw an exception after 256 consecutive forwards
-            if ($numberDispatches === 256) {
-                $this->throwDispatchException(
-                    "Dispatcher has detected a cyclic routing causing stability problems",
-                    PhalconException::EXCEPTION_CYCLIC_ROUTING
-                );
-
-                break;
-            }
-
+        try {
+            return $this->runDispatchLoop();
+        } finally {
+            // Also after an exception: a forward() belongs to this dispatch.
             $this->finished = true;
-
-            $this->resolveEmptyProperties();
-
-            if (null !== $eventsManager) {
-                try {
-                    // Calling "dispatch:beforeDispatch" event
-                    if (
-                        $this->fireManagerEvent("dispatch:beforeDispatch", null, true, true) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-                } catch (Exception $e) {
-                    if (
-                        $this->handleException($e) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
-
-            $handlerClass = $this->getHandlerClass();
-
-            /**
-             * Handlers are retrieved as shared instances from the Service
-             * Container
-             */
-            $hasService = (bool) $container->has($handlerClass);
-            if (!$hasService) {
-                /**
-                 * DI does not have a service with that name, try to load it
-                 * using an autoloader
-                 */
-                $hasService = class_exists($handlerClass);
-            }
-
-            // If the service can be loaded we throw an exception
-            if (!$hasService) {
-                $status = $this->throwDispatchException(
-                    $handlerClass . " handler class cannot be loaded",
-                    PhalconException::EXCEPTION_HANDLER_NOT_FOUND
-                );
-
-                if ($status === false && $this->finished === false) {
-                    continue;
-                }
-
-                break;
-            }
-
-            $handler = $container->getShared($handlerClass);
-
-            // Handlers must be only objects
-            if (!is_object($handler)) {
-                $status = $this->throwDispatchException(
-                    "Invalid handler returned from the services container",
-                    PhalconException::EXCEPTION_INVALID_HANDLER
-                );
-
-                if ($status === false && $this->finished === false) {
-                    continue;
-                }
-
-                break;
-            }
-
-            // Check if the handler is new (hasn't been initialized).
-            $handlerHash  = spl_object_id($handler);
-            $isNewHandler = !isset($this->handlerHashes[$handlerHash]);
-
-            if ($isNewHandler) {
-                $this->handlerHashes[$handlerHash] = true;
-            }
-
-            $this->activeHandler = $handler;
-
-            if (!isset($this->handlerHookCache[$handlerClass])) {
-                $this->handlerHookCache[$handlerClass] = [
-                    method_exists($handler, "beforeExecuteRoute"),
-                    method_exists($handler, "initialize"),
-                    method_exists($handler, "afterBinding"),
-                    method_exists($handler, "afterExecuteRoute"),
-                ];
-            }
-
-            $hookCache = $this->handlerHookCache[$handlerClass];
-
-            $namespaceName = $this->namespaceName;
-            $handlerName   = $this->handlerName;
-            $actionName    = $this->actionName;
-
-            /**
-             * Check if the params is an array
-             */
-            if (!is_array($this->params)) {
-                /**
-                 * An invalid parameter variable was passed throw an exception
-                 */
-                $status = $this->throwDispatchException(
-                    "Action parameters must be an Array",
-                    PhalconException::EXCEPTION_INVALID_PARAMS
-                );
-
-                if ($status === false && $this->finished === false) {
-                    continue;
-                }
-
-                break;
-            }
-
-            // Check if the method exists in the handler
-            $actionMethod = $this->getActiveMethod();
-
-            if (!is_callable([$handler, $actionMethod])) {
-                if (null !== $eventsManager) {
-                    if ($eventsManager->fire("dispatch:beforeNotFoundAction", $this) === false) {
-                        continue;
-                    }
-
-                    if ($this->finished === false) {
-                        continue;
-                    }
-                }
-
-                /**
-                 * Try to throw an exception when an action isn't defined on the
-                 * object
-                 */
-                $status = $this->throwDispatchException(
-                    "Action '" . $actionName . "' was not found on handler '" . $handlerName . "'",
-                    PhalconException::EXCEPTION_ACTION_NOT_FOUND
-                );
-
-                if ($status === false && $this->finished === false) {
-                    continue;
-                }
-
-                break;
-            }
-
-            /**
-             * In order to ensure that the `initialize()` gets called we'll
-             * destroy the current handlerClass from the DI container in the
-             * event that an error occurs and we continue out of this block.
-             * This is necessary because there is a disjoin between retrieval of
-             * the instance and the execution of the `initialize()` event. From
-             * a coding perspective, it would have made more sense to probably
-             * put the `initialize()` prior to the beforeExecuteRoute which
-             * would have solved this. However, for posterity, and to remain
-             * consistency, we'll ensure the default and documented behavior
-             * works correctly.
-             */
-            if (null !== $eventsManager) {
-                try {
-                    // Calling "dispatch:beforeExecuteRoute" event
-                    if (
-                        $this->fireManagerEvent("dispatch:beforeExecuteRoute", null, true, true) === false ||
-                        $this->finished === false
-                    ) {
-                        $container->remove($handlerClass);
-                        continue;
-                    }
-                } catch (Exception $e) {
-                    if (
-                        $this->handleException($e) === false ||
-                        $this->finished === false
-                    ) {
-                        $container->remove($handlerClass);
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
-
-            if ($hookCache[0]) {
-                try {
-                    // Calling "beforeExecuteRoute" as direct method
-                    if (
-                        $handler->beforeExecuteRoute($this) === false ||
-                        $this->finished === false
-                    ) {
-                        $container->remove($handlerClass);
-                        continue;
-                    }
-                } catch (Exception $e) {
-                    if (
-                        $this->handleException($e) === false ||
-                        $this->finished === false
-                    ) {
-                        $container->remove($handlerClass);
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
-
-            /**
-             * Call the "initialize" method just once per request
-             *
-             * Note: The `dispatch:afterInitialize` event is called regardless
-             *       of the presence of an `initialize()` method. The naming is
-             *       poor; however, the intent is for a more global "constructor
-             *       is ready to go" or similarly "__onConstruct()" methodology.
-             *
-             * Note (historical): the `initialize()` call and the
-             * `dispatch:afterInitialize` event ideally would run *before* the
-             * `beforeExecuteRoute` event/method blocks. This was a bug in the
-             * original design that could not be changed due to widespread
-             * implementation. The reordering was once slated for 4.0 but never
-             * shipped; it remains deferred to a future major version, where the
-             * BC break is acceptable and the container-eviction workaround below
-             * can be removed along with it.
-             *
-             * @see https://github.com/phalcon/cphalcon/pull/13112
-             */
-            if ($isNewHandler) {
-                if ($hookCache[1]) {
-                    try {
-                        $this->isControllerInitialize = true;
-
-                        $handler->initialize();
-                    } catch (Exception $e) {
-                        $this->isControllerInitialize = false;
-
-                        /**
-                         * If this is a dispatch exception (e.g. From
-                         * forwarding) ensure we don't handle this twice. In
-                         * order to ensure this does not happen all other
-                         * exceptions thrown outside this method in this class
-                         * should not call "throwDispatchException" but instead
-                         * throw a normal Exception.
-                         */
-                        if (
-                            $this->handleException($e) === false ||
-                            $this->finished === false
-                        ) {
-                            continue;
-                        }
-
-                        throw $e;
-                    }
-                }
-
-                $this->isControllerInitialize = false;
-
-                /**
-                 * Refresh in case initialize() attached an events manager to
-                 * the dispatcher when none existed at dispatch() entry.
-                 */
-                if (
-                    null === $eventsManager &&
-                    null !== $this->eventsManager
-                ) {
-                    $eventsManager = $this->eventsManager;
-                }
-
-                /**
-                 * Calling "dispatch:afterInitialize" event
-                 */
-                if ($eventsManager) {
-                    try {
-                        if (
-                            $eventsManager->fire("dispatch:afterInitialize", $this) === false ||
-                            $this->finished === false
-                        ) {
-                            continue;
-                        }
-                    } catch (Exception $e) {
-                        if (
-                            $this->handleException($e) === false ||
-                            $this->finished === false
-                        ) {
-                            continue;
-                        }
-
-                        throw $e;
-                    }
-                }
-            }
-
-            if ($this->modelBinding && null !== $this->modelBinder) {
-                $modelBinder  = $this->modelBinder;
-                $bindCacheKey = "_PHMB_" . $handlerClass . "_" . $actionMethod;
-
-                $this->params = $modelBinder->bindToHandler(
-                    $handler,
-                    $this->params,
-                    $bindCacheKey,
-                    $actionMethod
-                );
-            }
-
-            /**
-             * Calling afterBinding
-             *
-             * Note: Unlike every other lifecycle hook, the `afterBinding` event
-             * and method blocks deliberately have no try/catch. Exceptions
-             * raised here are intended to bypass `handleException()` (and the
-             * `dispatch:beforeException` channel) and bubble straight up: at
-             * this point binding has already mutated the parameters and the
-             * action is about to run, so swallowing/forwarding from a binding
-             * listener is intentionally not supported. The only honored signals
-             * are returning `false` (cancel) and `forward()` (`finished` flips
-             * to `false`). This asymmetry is by design, not an oversight.
-             */
-            if (null !== $eventsManager) {
-                if ($eventsManager->fire("dispatch:afterBinding", $this) === false) {
-                    continue;
-                }
-
-                /**
-                 * Check if the user made a forward in the listener
-                 */
-                if ($this->finished === false) {
-                    continue;
-                }
-            }
-
-            /**
-             * Calling afterBinding as callback and event
-             */
-            if ($hookCache[2]) {
-                if ($handler->afterBinding($this) === false) {
-                    continue;
-                }
-
-                /**
-                 * Check if the user made a forward in the listener
-                 */
-                if ($this->finished === false) {
-                    continue;
-                }
-            }
-
-            /**
-             * Save the current handler
-             */
-            $this->lastHandler = $handler;
-
-            try {
-                /**
-                 * We update the latest value produced by the latest handler
-                 */
-                $this->returnedValue = $this->callActionMethod(
-                    $handler,
-                    $actionMethod,
-                    $this->params
-                );
-
-                if ($this->finished === false) {
-                    continue;
-                }
-            } catch (Exception $e) {
-                if (
-                    $this->handleException($e) === false ||
-                    $this->finished === false
-                ) {
-                    continue;
-                }
-
-                throw $e;
-            }
-
-            /**
-             * Calling "dispatch:afterExecuteRoute" event
-             */
-            if (null !== $eventsManager) {
-                try {
-                    if (
-                        $eventsManager->fire("dispatch:afterExecuteRoute", $this, $value) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-                } catch (Exception $e) {
-                    if (
-                        $this->handleException($e) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
-
-            /**
-             * Calling "afterExecuteRoute" as direct method
-             */
-            if ($hookCache[3]) {
-                try {
-                    if (
-                        $handler->afterExecuteRoute($this, $value) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-                } catch (Exception $e) {
-                    if (
-                        $this->handleException($e) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
-
-            // Calling "dispatch:afterDispatch" event
-            if (null !== $eventsManager) {
-                try {
-                    $eventsManager->fire("dispatch:afterDispatch", $this, $value);
-                } catch (Exception $e) {
-                    /**
-                     * Still check for finished here as we want to prioritize
-                     * `forwarding()` calls
-                     */
-                    if (
-                        $this->handleException($e) === false ||
-                        $this->finished === false
-                    ) {
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
         }
-
-        if (null !== $eventsManager) {
-            try {
-                // Calling "dispatch:afterDispatchLoop" event
-                // Note: We don't worry about forwarding in after dispatch loop.
-                $eventsManager->fire("dispatch:afterDispatchLoop", $this);
-            } catch (Exception $e) {
-                // Exception occurred in afterDispatchLoop.
-                if ($this->handleException($e) === false) {
-                    return false;
-                }
-
-                // Otherwise, bubble Exception
-                throw $e;
-            }
-        }
-
-        return $handler;
     }
 
     /**
@@ -1249,6 +748,16 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
     }
 
     /**
+     * Checks if the action of the last handler did not run, because a listener,
+     * a method of the handler or a handled exception canceled it. It is `false`
+     * if the action threw an exception or does not exist.
+     */
+    public function wasCanceled(): bool
+    {
+        return $this->canceled;
+    }
+
+    /**
      * Check if the current executed action was forwarded by another one
      */
     public function wasForwarded(): bool
@@ -1323,5 +832,564 @@ abstract class AbstractDispatcher extends AbstractInjectionAware implements Disp
         }
 
         return $camelCaseInput;
+    }
+
+    /**
+     * Removes the data of the last dispatch. A process can serve more than one
+     * request with the same dispatcher.
+     */
+    private function clearLastDispatch(): void
+    {
+        $this->activeHandler          = null;
+        $this->activeMethodMap        = [];
+        $this->camelCaseMap           = [];
+        $this->canceled               = true;
+        $this->isControllerInitialize = false;
+        $this->lastHandler            = null;
+        $this->returnedValue          = null;
+
+        /**
+         * `initialize()` must run before the next action of these handlers
+         */
+        foreach ($this->failedHandlers as $handler) {
+            $this->initializedHandlers?->offsetUnset($handler);
+        }
+
+        $this->failedHandlers = [];
+
+        /**
+         * A forward() after the last dispatch is for this dispatch
+         */
+        if ($this->finished) {
+            $this->forwarded             = false;
+            $this->previousActionName    = "";
+            $this->previousHandlerName   = "";
+            $this->previousNamespaceName = "";
+        }
+    }
+
+    /**
+     * Runs the handlers until one of them does not forward
+     */
+    private function runDispatchLoop(): mixed
+    {
+        $container = $this->container;
+
+        if (null === $container) {
+            $this->throwDispatchException(
+                "A dependency injection container is required to access related dispatching services",
+                PhalconException::EXCEPTION_NO_DI
+            );
+
+            return false;
+        }
+
+        $this->initializedHandlers ??= new WeakMap();
+
+        $initializedHandlers = $this->initializedHandlers;
+        $eventsManager       = $this->eventsManager;
+        $this->finished      = true;
+
+        if (null !== $eventsManager) {
+            try {
+                // Calling beforeDispatchLoop event
+                // Note: Allow user to forward in the beforeDispatchLoop.
+                if (
+                    $eventsManager->fire("dispatch:beforeDispatchLoop", $this) === false &&
+                    $this->finished !== false
+                ) {
+                    return false;
+                }
+            } catch (Exception $e) {
+                // Exception occurred in beforeDispatchLoop.
+
+                /**
+                 * The user can optionally forward now in the
+                 * `dispatch:beforeException` event or return <tt>false</tt> to
+                 * handle the exception and prevent it from bubbling. In the
+                 * event the user does forward but does or does not return
+                 * false, we assume the forward takes precedence. The returning
+                 * false intuitively makes more sense when inside the dispatch
+                 * loop and technically we are not here. Therefore, returning
+                 * false only impacts whether non-forwarded exceptions are
+                 * silently handled or bubbled up the stack. Note that this
+                 * behavior is slightly different than other subsequent events
+                 * handled inside the dispatch loop.
+                 */
+
+                $status = $this->handleException($e);
+
+                if ($this->finished !== false) {
+                    // No forwarding
+                    if ($status === false) {
+                        return false;
+                    }
+
+                    // Otherwise, bubble Exception
+                    throw $e;
+                }
+
+                // Otherwise, user forwarded, continue
+            }
+        }
+
+        $value            = null;
+        $handler          = null;
+        $numberDispatches = 0;
+        $this->finished   = false;
+
+        while (!$this->finished) {
+            $this->canceled = true;
+            $numberDispatches++;
+
+            // Throw an exception after 256 consecutive forwards
+            if ($numberDispatches === 256) {
+                $this->throwDispatchException(
+                    "Dispatcher has detected a cyclic routing causing stability problems",
+                    PhalconException::EXCEPTION_CYCLIC_ROUTING
+                );
+
+                break;
+            }
+
+            $this->finished = true;
+
+            $this->resolveEmptyProperties();
+
+            if (null !== $eventsManager) {
+                try {
+                    // Calling "dispatch:beforeDispatch" event
+                    if (
+                        $this->fireManagerEvent("dispatch:beforeDispatch", null, true, true) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+                } catch (Exception $e) {
+                    if (
+                        $this->handleException($e) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+
+                    throw $e;
+                }
+            }
+
+            $handlerClass = $this->getHandlerClass();
+
+            /**
+             * Handlers are retrieved as shared instances from the Service
+             * Container
+             */
+            $hasService = (bool) $container->has($handlerClass);
+            if (!$hasService) {
+                /**
+                 * DI does not have a service with that name, try to load it
+                 * using an autoloader
+                 */
+                $hasService = class_exists($handlerClass);
+            }
+
+            // If the service can be loaded we throw an exception
+            if (!$hasService) {
+                $status = $this->throwDispatchException(
+                    $handlerClass . " handler class cannot be loaded",
+                    PhalconException::EXCEPTION_HANDLER_NOT_FOUND
+                );
+
+                if ($status === false && $this->finished === false) {
+                    continue;
+                }
+
+                break;
+            }
+
+            $handler = $container->getShared($handlerClass);
+
+            // Handlers must be only objects
+            if (!is_object($handler)) {
+                $status = $this->throwDispatchException(
+                    "Invalid handler returned from the services container",
+                    PhalconException::EXCEPTION_INVALID_HANDLER
+                );
+
+                if ($status === false && $this->finished === false) {
+                    continue;
+                }
+
+                break;
+            }
+
+            $this->activeHandler = $handler;
+
+            if (!isset($this->handlerHookCache[$handlerClass])) {
+                $this->handlerHookCache[$handlerClass] = [
+                    method_exists($handler, "beforeExecuteRoute"),
+                    method_exists($handler, "initialize"),
+                    method_exists($handler, "afterBinding"),
+                    method_exists($handler, "afterExecuteRoute"),
+                ];
+            }
+
+            $hookCache = $this->handlerHookCache[$handlerClass];
+
+            $namespaceName = $this->namespaceName;
+            $handlerName   = $this->handlerName;
+            $actionName    = $this->actionName;
+
+            /**
+             * Check if the params is an array
+             */
+            if (!is_array($this->params)) {
+                /**
+                 * An invalid parameter variable was passed throw an exception
+                 */
+                $status = $this->throwDispatchException(
+                    "Action parameters must be an Array",
+                    PhalconException::EXCEPTION_INVALID_PARAMS
+                );
+
+                if ($status === false && $this->finished === false) {
+                    continue;
+                }
+
+                break;
+            }
+
+            // Check if the method exists in the handler
+            $actionMethod = $this->getActiveMethod();
+
+            if (!is_callable([$handler, $actionMethod])) {
+                // There is no action, so nobody canceled it
+                $this->canceled = false;
+
+                if (null !== $eventsManager) {
+                    if ($eventsManager->fire("dispatch:beforeNotFoundAction", $this) === false) {
+                        continue;
+                    }
+
+                    if ($this->finished === false) {
+                        continue;
+                    }
+                }
+
+                /**
+                 * Try to throw an exception when an action isn't defined on the
+                 * object
+                 */
+                $status = $this->throwDispatchException(
+                    "Action '" . $actionName . "' was not found on handler '" . $handlerName . "'",
+                    PhalconException::EXCEPTION_ACTION_NOT_FOUND
+                );
+
+                if ($status === false && $this->finished === false) {
+                    continue;
+                }
+
+                break;
+            }
+
+            if (null !== $eventsManager) {
+                try {
+                    // Calling "dispatch:beforeExecuteRoute" event
+                    if (
+                        $this->fireManagerEvent("dispatch:beforeExecuteRoute", null, true, true) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+                } catch (Exception $e) {
+                    if (
+                        $this->handleException($e) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+
+                    throw $e;
+                }
+            }
+
+            if ($hookCache[0]) {
+                try {
+                    // Calling "beforeExecuteRoute" as direct method
+                    if (
+                        $handler->beforeExecuteRoute($this) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+                } catch (Exception $e) {
+                    if (
+                        $this->handleException($e) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+
+                    throw $e;
+                }
+            }
+
+            /**
+             * Call the "initialize" method just once per request
+             *
+             * Note: The `dispatch:afterInitialize` event is called regardless
+             *       of the presence of an `initialize()` method. The naming is
+             *       poor; however, the intent is for a more global "constructor
+             *       is ready to go" or similarly "__onConstruct()" methodology.
+             *
+             * Note (historical): the `initialize()` call and the
+             * `dispatch:afterInitialize` event ideally would run *before* the
+             * `beforeExecuteRoute` event/method blocks. This was a bug in the
+             * original design that could not be changed due to widespread
+             * implementation. The reordering was once slated for 4.0 but never
+             * shipped; it remains deferred to a future major version, where the
+             * BC break is acceptable.
+             *
+             * @see https://github.com/phalcon/cphalcon/pull/13112
+             */
+            if (!$initializedHandlers->offsetExists($handler)) {
+                $initializedHandlers->offsetSet($handler, true);
+
+                if ($hookCache[1]) {
+                    try {
+                        $this->isControllerInitialize = true;
+
+                        $handler->initialize();
+                    } catch (Throwable $e) {
+                        $this->failedHandlers[]       = $handler;
+                        $this->isControllerInitialize = false;
+
+                        if (!$e instanceof Exception) {
+                            throw $e;
+                        }
+
+                        /**
+                         * If this is a dispatch exception (e.g. From
+                         * forwarding) ensure we don't handle this twice. In
+                         * order to ensure this does not happen all other
+                         * exceptions thrown outside this method in this class
+                         * should not call "throwDispatchException" but instead
+                         * throw a normal Exception.
+                         */
+                        if (
+                            $this->handleException($e) === false ||
+                            $this->finished === false
+                        ) {
+                            continue;
+                        }
+
+                        throw $e;
+                    }
+                }
+
+                $this->isControllerInitialize = false;
+
+                /**
+                 * Refresh in case initialize() attached an events manager to
+                 * the dispatcher when none existed at dispatch() entry.
+                 */
+                if (
+                    null === $eventsManager &&
+                    null !== $this->eventsManager
+                ) {
+                    $eventsManager = $this->eventsManager;
+                }
+
+                /**
+                 * Calling "dispatch:afterInitialize" event
+                 */
+                if ($eventsManager) {
+                    try {
+                        if (
+                            $eventsManager->fire("dispatch:afterInitialize", $this) === false ||
+                            $this->finished === false
+                        ) {
+                            continue;
+                        }
+                    } catch (Exception $e) {
+                        if (
+                            $this->handleException($e) === false ||
+                            $this->finished === false
+                        ) {
+                            continue;
+                        }
+
+                        throw $e;
+                    }
+                }
+            }
+
+            if ($this->modelBinding && null !== $this->modelBinder) {
+                $modelBinder  = $this->modelBinder;
+                $bindCacheKey = "_PHMB_" . $handlerClass . "_" . $actionMethod;
+
+                $this->params = $modelBinder->bindToHandler(
+                    $handler,
+                    $this->params,
+                    $bindCacheKey,
+                    $actionMethod
+                );
+            }
+
+            /**
+             * Calling afterBinding
+             *
+             * Note: Unlike every other lifecycle hook, the `afterBinding` event
+             * and method blocks deliberately have no try/catch. Exceptions
+             * raised here are intended to bypass `handleException()` (and the
+             * `dispatch:beforeException` channel) and bubble straight up: at
+             * this point binding has already mutated the parameters and the
+             * action is about to run, so swallowing/forwarding from a binding
+             * listener is intentionally not supported. The only honored signals
+             * are returning `false` (cancel) and `forward()` (`finished` flips
+             * to `false`). This asymmetry is by design, not an oversight.
+             */
+            if (null !== $eventsManager) {
+                if ($eventsManager->fire("dispatch:afterBinding", $this) === false) {
+                    continue;
+                }
+
+                /**
+                 * Check if the user made a forward in the listener
+                 */
+                if ($this->finished === false) {
+                    continue;
+                }
+            }
+
+            /**
+             * Calling afterBinding as callback and event
+             */
+            if ($hookCache[2]) {
+                if ($handler->afterBinding($this) === false) {
+                    continue;
+                }
+
+                /**
+                 * Check if the user made a forward in the listener
+                 */
+                if ($this->finished === false) {
+                    continue;
+                }
+            }
+
+            /**
+             * Save the current handler
+             */
+            $this->lastHandler = $handler;
+            $this->canceled    = false;
+
+            try {
+                /**
+                 * We update the latest value produced by the latest handler
+                 */
+                $this->returnedValue = $this->callActionMethod(
+                    $handler,
+                    $actionMethod,
+                    $this->params
+                );
+
+                if ($this->finished === false) {
+                    continue;
+                }
+            } catch (Exception $e) {
+                if (
+                    $this->handleException($e) === false ||
+                    $this->finished === false
+                ) {
+                    continue;
+                }
+
+                throw $e;
+            }
+
+            /**
+             * Calling "dispatch:afterExecuteRoute" event
+             */
+            if (null !== $eventsManager) {
+                try {
+                    if (
+                        $eventsManager->fire("dispatch:afterExecuteRoute", $this, $value) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+                } catch (Exception $e) {
+                    if (
+                        $this->handleException($e) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+
+                    throw $e;
+                }
+            }
+
+            /**
+             * Calling "afterExecuteRoute" as direct method
+             */
+            if ($hookCache[3]) {
+                try {
+                    if (
+                        $handler->afterExecuteRoute($this, $value) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+                } catch (Exception $e) {
+                    if (
+                        $this->handleException($e) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+
+                    throw $e;
+                }
+            }
+
+            // Calling "dispatch:afterDispatch" event
+            if (null !== $eventsManager) {
+                try {
+                    $eventsManager->fire("dispatch:afterDispatch", $this, $value);
+                } catch (Exception $e) {
+                    /**
+                     * Still check for finished here as we want to prioritize
+                     * `forwarding()` calls
+                     */
+                    if (
+                        $this->handleException($e) === false ||
+                        $this->finished === false
+                    ) {
+                        continue;
+                    }
+
+                    throw $e;
+                }
+            }
+        }
+
+        if (null !== $eventsManager) {
+            try {
+                // Calling "dispatch:afterDispatchLoop" event
+                // Note: We don't worry about forwarding in after dispatch loop.
+                $eventsManager->fire("dispatch:afterDispatchLoop", $this);
+            } catch (Exception $e) {
+                // Exception occurred in afterDispatchLoop.
+                if ($this->handleException($e) === false) {
+                    return false;
+                }
+
+                // Otherwise, bubble Exception
+                throw $e;
+            }
+        }
+
+        return $handler;
     }
 }

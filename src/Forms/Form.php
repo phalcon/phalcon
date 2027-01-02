@@ -14,7 +14,6 @@ declare(strict_types=1);
 namespace Phalcon\Forms;
 
 use Countable;
-use Error;
 use Iterator;
 use Phalcon\Contracts\Forms\FormsTypes;
 use Phalcon\Contracts\Forms\Schema;
@@ -38,9 +37,13 @@ use Phalcon\Support\Traits\WeakTypesTrait;
 use Phalcon\Traits\Support\Helper\Str\CamelizeTrait;
 
 use function array_key_exists;
-use function get_debug_type;
+use function array_keys;
+use function count;
+use function get_object_vars;
+use function in_array;
 use function is_object;
 use function is_string;
+use function str_contains;
 use function strtolower;
 use function trigger_error;
 
@@ -234,6 +237,7 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
          * registered value so the existing bind loop applies it to the
          * entity. See cphalcon issue #16982.
          */
+        $dataKeys = $this->getDataKeys();
         foreach ($this->elements as $elementName => $element) {
             if (
                 $element instanceof Check &&
@@ -241,12 +245,19 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             ) {
                 /** @var string $dataKey */
                 $dataKey = $element->getAttribute('name') ?? $elementName;
-                if (!array_key_exists($dataKey, $data)) {
+                if (
+                    !array_key_exists($dataKey, $data) &&
+                    (
+                        !array_key_exists($elementName, $data) ||
+                        in_array((string) $elementName, $dataKeys, true)
+                    )
+                ) {
                     $data[$dataKey] = $element->getUncheckedValue();
                 }
             }
         }
 
+        $data         = $this->removeElementNames($data);
         $filter       = null;
         $assignData   = [];
         $filteredData = [];
@@ -301,20 +312,8 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             $filteredData[$key] = $filteredValue;
 
             if (null !== $entity) {
-                /**
-                 * As in cphalcon: a value that is not an object has no setter
-                 * and no property. A property write on it gives an Error,
-                 * unless the strict property check is on
-                 */
                 if (!is_object($entity)) {
-                    if (!Settings::get("form.strict_entity_property_check")) {
-                        throw new Error(
-                            'Attempt to assign property "' . $key . '" on '
-                            . get_debug_type($entity)
-                        );
-                    }
-
-                    continue;
+                    throw new InvalidEntity();
                 }
 
                 /**
@@ -323,7 +322,10 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
                 /** @var string $camelized */
                 $camelized = self::weakCallMethod($this, 'toCamelize', [$key]);
                 $method    = "set" . $camelized;
-                if (true === method_exists($entity, $method)) {
+                if (
+                    true === method_exists($entity, $method) &&
+                    !$this->isInternalField($entity, (string) $key)
+                ) {
                     self::weakCall($entity, $method, $filteredValue);
 
                     continue;
@@ -501,7 +503,35 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
      */
     public function getFilteredValue(string $name): mixed
     {
-        return $this->filteredData[$name] ?? $this->getValue($name);
+        $keys = $this->getValueKeys($name);
+        foreach ($keys as $key) {
+            if (isset($this->filteredData[$key])) {
+                return $this->filteredData[$key];
+            }
+        }
+
+        $value   = $this->getValue($name);
+        $filters = isset($this->elements[$name]) ? $this->elements[$name]->getFilters() : [];
+
+        if (null === $value || empty($filters)) {
+            return $value;
+        }
+
+        /**
+         * The value comes from the request and has no filters yet
+         */
+        foreach ($keys as $key) {
+            if ($value === ($this->data[$key] ?? $_POST[$key] ?? null)) {
+                /** @var DiInterface $container */
+                $container = $this->getDI();
+                /** @var FilterInterface $filter */
+                $filter    = $container->getShared("filter");
+
+                return $filter->sanitize($value, $filters);
+            }
+        }
+
+        return $value;
     }
 
     /**
@@ -600,32 +630,50 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
 
         if (is_object($this->entity)) {
             /**
-             * Check if the entity has a getter
+             * The getter of the entity itself is not for the data. `isset()`
+             * of a model also calls this getter.
              */
-            if (true === method_exists($this->entity, $method)) {
-                return $this->entity->{$method}();
-            }
+            if ($this->isInternalField($this->entity, $name)) {
+                $properties = get_object_vars($this->entity);
 
-            /**
-             * Check if the entity has a public property
-             */
-            if (isset($this->entity->{$name})) {
-                return $this->entity->{$name};
+                if (isset($properties[$name])) {
+                    return $properties[$name];
+                }
+            } else {
+                /**
+                 * Check if the entity has a getter
+                 */
+                if (true === method_exists($this->entity, $method)) {
+                    return $this->entity->{$method}();
+                }
+
+                /**
+                 * Check if the entity has a public property
+                 */
+                if (isset($this->entity->{$name})) {
+                    return $this->entity->{$name};
+                }
             }
         }
+
+        $keys = $this->getValueKeys($name);
 
         /**
          * Check if the data is in the data array
          */
-        if (array_key_exists($name, $this->data)) {
-            return $this->data[$name];
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $this->data)) {
+                return $this->data[$key];
+            }
         }
 
         /**
          * Check if the name is in the $_POST superglobal
          */
-        if (isset($_POST[$name])) {
-            return $_POST[$name];
+        foreach ($keys as $key) {
+            if (isset($_POST[$key])) {
+                return $_POST[$key];
+            }
         }
 
         $forbidden = [
@@ -711,8 +759,9 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             return true;
         }
         $whitelist = empty($whitelist) ? $this->whitelist : $whitelist;
-        $data      = empty($data) ? $this->data : $data;
-        $entity    = null === $entity ? $this->entity : $entity;
+        $data      = is_array($data) ? $data : $this->data;
+        $data      = $this->removeElementNames($data);
+        $entity    = !is_object($entity) && is_object($this->entity) ? $this->entity : $entity;
 
         $this->bind($data, $entity, $whitelist);
 
@@ -732,6 +781,23 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
         if (null === $validation) {
             // Create an implicit validation
             $validation = new Validation();
+        }
+
+        /**
+         * The validators get the value of the "name" attribute. The
+         * application can have keys for other fields.
+         */
+        $dataKeys = $validation instanceof Validation ? $validation->getDataKeys() : [];
+        foreach ($this->getDataKeys() as $name => $dataKey) {
+            if ($dataKey === (string) $name) {
+                continue;
+            }
+
+            unset($dataKeys[$name]);
+
+            if (array_key_exists($dataKey, $data)) {
+                $dataKeys[$name] = $dataKey;
+            }
         }
 
         /** @var ElementInterface $element */
@@ -767,10 +833,25 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
             }
         }
 
+        if ($validation instanceof Validation) {
+            $validation->setDataKeys($dataKeys);
+        }
+
         /**
-         * Perform the validation
+         * Perform the validation. Without the setting, the validation writes
+         * all the data to the entity again, also the keys with no element.
          */
-        $validation->validate($data, $entity);
+        if (
+            is_object($entity) &&
+            $validation instanceof Validation &&
+            Settings::get("form.bind_only_elements")
+        ) {
+            $validation->setEntity($entity);
+            $validation->validate($data);
+        } else {
+            $validation->validate($data, $entity, $whitelist);
+        }
+
         $messages = $validation->getMessages();
         if ($messages->count() > 0) {
             // Add validation messages to relevant elements
@@ -1012,5 +1093,94 @@ class Form extends Injectable implements Countable, Iterator, AttributesInterfac
     public function valid(): bool
     {
         return isset($this->elementsIndexed[$this->position]);
+    }
+
+    /**
+     * Returns the key of an element in the request: its "name" attribute, or
+     * the name of the element. An attribute such as "roles[]" is not a key.
+     */
+    private function getDataKey(string $name): string
+    {
+        $key = isset($this->elements[$name]) ? $this->elements[$name]->getAttribute("name") : null;
+
+        if (!is_string($key) || "" === $key || str_contains($key, "[")) {
+            return $name;
+        }
+
+        return $key;
+    }
+
+    /**
+     * Returns the key in the request of each element
+     *
+     * @return array<array-key, string>
+     */
+    private function getDataKeys(): array
+    {
+        $dataKeys = [];
+        foreach ($this->elements as $name => $element) {
+            $dataKeys[$name] = $this->getDataKey((string) $name);
+        }
+
+        return $dataKeys;
+    }
+
+    /**
+     * Returns the keys in the request that can have the value of an element.
+     * The validators use the "name" attribute first. Elements with the same
+     * attribute, such as radio buttons, keep their own values: the submitted
+     * value is not the value of each of them.
+     *
+     * @return list<string>
+     */
+    private function getValueKeys(string $name): array
+    {
+        $dataKey = $this->getDataKey($name);
+
+        if ($dataKey === $name) {
+            return [$name];
+        }
+
+        if (1 === count(array_keys($this->getDataKeys(), $dataKey, true))) {
+            return [$dataKey, $name];
+        }
+
+        return array_key_exists($dataKey, $this->data) || isset($_POST[$dataKey]) ? [] : [$name];
+    }
+
+    /**
+     * Checks if the name of the field belongs to the entity itself. A model
+     * has getters and setters for its own state, such as `setSource()`. They
+     * are not for the data of the record.
+     */
+    private function isInternalField(object $entity, string $field): bool
+    {
+        return true === method_exists($entity, "isInternalSetter") &&
+            true === $entity->isInternalSetter("set" . $this->toCamelize($field));
+    }
+
+    /**
+     * Removes the names of the elements from the data of a request that also
+     * has their "name" attributes. Only one of the two values gets a
+     * validation.
+     *
+     * @phpstan-param forms_data $data
+     *
+     * @phpstan-return forms_data
+     */
+    private function removeElementNames(array $data): array
+    {
+        $dataKeys = $this->getDataKeys();
+        foreach ($dataKeys as $name => $dataKey) {
+            if (
+                $dataKey !== (string) $name &&
+                array_key_exists($dataKey, $data) &&
+                !in_array((string) $name, $dataKeys, true)
+            ) {
+                unset($data[$name]);
+            }
+        }
+
+        return $data;
     }
 }
